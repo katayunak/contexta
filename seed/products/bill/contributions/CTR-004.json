@@ -1,0 +1,62 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Scenarios for customers who retry while a timed-out payment is processing.",
+  "status": "changes_requested",
+  "revision": 3,
+  "id": "CTR-004",
+  "productId": "bill",
+  "itemId": "QA-004",
+  "contributorId": "amara-nwosu",
+  "contributorRole": "qa-engineer",
+  "requestedReviewerId": "maya-chen",
+  "reviewerId": "maya-chen",
+  "reviewerReason": "Reviewer requested by the contributor",
+  "createdAt": "2026-10-11T08:30:00Z",
+  "updatedAt": "2026-10-11T10:00:00Z",
+  "submittedAt": "2026-10-11T08:45:00Z",
+  "reviews": [
+    {
+      "reviewerId": "maya-chen",
+      "decision": "request_changes",
+      "feedback": "These scenarios assume option B from BR-003, which is not decided yet. Cover options A and B separately, or wait for the decision.",
+      "at": "2026-10-11T10:00:00Z"
+    }
+  ],
+  "item": {
+    "id": "QA-004",
+    "title": "Retry-after-timeout scenarios",
+    "summary": "Scenarios for a customer who starts a new payment while an earlier one is processing after a provider timeout.",
+    "product": "bill",
+    "capability": "duplicate-prevention",
+    "category": "qa_scenario",
+    "owner": {
+      "person": "amara-nwosu",
+      "role": "qa-engineer"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "human",
+      "author": "amara-nwosu"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Scenarios\n\n| ID | Given | When | Then |\n|---|---|---|---|\n| R1 | Payment processing after a provider timeout | Customer submits the same bill again | Duplicate warning is shown |\n| R2 | Same as R1, 12 minutes later | Customer submits again | Duplicate warning is still shown |",
+    "relations": [
+      {
+        "type": "validates",
+        "target": "BR-003",
+        "pinnedVersion": 1
+      },
+      {
+        "type": "validates",
+        "target": "INT-001",
+        "pinnedVersion": 4
+      }
+    ]
+  }
+}

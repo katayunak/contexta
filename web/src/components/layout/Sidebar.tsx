@@ -1,0 +1,111 @@
+import {
+  Activity,
+  ArrowLeft,
+  Database,
+  FolderTree,
+  GitPullRequest,
+  LayoutDashboard,
+  PencilLine,
+  Users,
+  Waypoints,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import { Link, NavLink, useLocation } from 'react-router';
+import type { Meta } from '../../api/types';
+import { IconButton } from '../ui/Button';
+import { Logo } from './Logo';
+import { ProductSwitcher } from './ProductSwitcher';
+import { useShell } from './shellContext';
+import styles from './Sidebar.module.css';
+
+interface NavEntry {
+  section: string;
+  label: string;
+  icon: LucideIcon;
+}
+
+const entries: NavEntry[] = [
+  { section: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { section: 'team', label: 'Team & Roles', icon: Users },
+  { section: 'explorer', label: 'Context Explorer', icon: FolderTree },
+  { section: 'contribute', label: 'Contribute', icon: PencilLine },
+  { section: 'reviews', label: 'Review Queue', icon: GitPullRequest },
+  { section: 'impact', label: 'Changes & Impact', icon: Waypoints },
+  { section: 'activity', label: 'Activity', icon: Activity },
+];
+
+interface SidebarProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export function Sidebar({ open, onClose }: SidebarProps) {
+  const { product, summary, meta } = useShell();
+  const location = useLocation();
+  const onItemPage = location.pathname.startsWith(`/p/${product.id}/items/`);
+
+  return (
+    <aside className={styles.sidebar} data-open={open} aria-label="Sidebar">
+      <div className={styles.top}>
+        <Link to="/products" className={styles.brand}>
+          <Logo />
+          <span>Contexta</span>
+        </Link>
+        <IconButton icon={X} label="Close navigation" className={styles.close} onClick={onClose} />
+      </div>
+
+      <div className={styles.productBlock}>
+        <Link to="/products" className={styles.allProducts}>
+          <ArrowLeft size={13} aria-hidden="true" />
+          All products
+        </Link>
+        <ProductSwitcher />
+      </div>
+
+      <nav aria-label={`${product.name} sections`}>
+        <ul className={styles.nav}>
+          {entries.map(({ section, label, icon: Icon }) => (
+            <li key={section}>
+              <NavLink
+                to={`/p/${product.id}/${section}`}
+                className={({ isActive }) =>
+                  isActive || (section === 'explorer' && onItemPage)
+                    ? `${styles.item} ${styles.active}`
+                    : styles.item
+                }
+              >
+                <Icon size={16} aria-hidden="true" />
+                <span>{label}</span>
+                {section === 'reviews' && summary.pendingReviews > 0 && (
+                  <span className={styles.count} aria-label={`${summary.pendingReviews} pending`}>
+                    {summary.pendingReviews}
+                  </span>
+                )}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      {meta && <StorageNotice meta={meta} />}
+    </aside>
+  );
+}
+
+/** Makes it explicit where the data on screen is stored. */
+function StorageNotice({ meta }: { meta: Meta }) {
+  const synced = meta.storage.mode === 'github' && meta.storage.githubConfigured;
+  return (
+    <div className={styles.storage} data-synced={synced} title={meta.storage.description}>
+      <p className={styles.storageTitle}>
+        <Database size={14} aria-hidden="true" />
+        {meta.storage.label}
+      </p>
+      <p className={styles.storageText}>
+        {synced ? 'Synchronized with GitHub' : 'Not synchronized with GitHub'}
+        <span className="visually-hidden">. {meta.storage.description}</span>
+      </p>
+    </div>
+  );
+}

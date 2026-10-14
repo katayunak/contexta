@@ -1,0 +1,64 @@
+:root {
+  /* Surfaces */
+  --bg: #f8f6f2;
+  --bg-sunken: #f2efe9;
+  --surface: #ffffff;
+  --surface-muted: #fbfaf7;
+  --border: #e7e2d9;
+  --border-strong: #d6d0c4;
+
+  /* Text */
+  --text: #1c1a17;
+  --text-secondary: #57524b;
+  --text-tertiary: #8a847a;
+
+  /* Accent (indigo) */
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef0fd;
+  --accent-border: #c5c9f5;
+  --accent-text: #3d34c4;
+  --focus: #6366f1;
+
+  /* Status tones */
+  --ok: #157f3d;
+  --ok-soft: #ebf7ef;
+  --ok-border: #c2e4cd;
+  --warn: #9a5b06;
+  --warn-soft: #fdf4e3;
+  --warn-border: #efd39f;
+  --danger: #b4233c;
+  --danger-soft: #fdeef0;
+  --danger-border: #f2c3cb;
+  --violet: #6a3fcf;
+  --violet-soft: #f4f0fd;
+  --violet-border: #dacff6;
+  --info: #0e6b80;
+  --info-soft: #e9f5f8;
+  --info-border: #bcdde6;
+  --muted: #6b665f;
+  --muted-soft: #f1efea;
+  --muted-border: #dfdad1;
+
+  /* Relationship lines */
+  --rel-depends: #a8a195;
+  --rel-implements: #6366f1;
+  --rel-validates: #0f8f84;
+
+  /* Shape and depth */
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.05);
+  --shadow: 0 1px 3px rgba(28, 25, 23, 0.06), 0 6px 16px rgba(28, 25, 23, 0.05);
+  --shadow-lg: 0 4px 10px rgba(28, 25, 23, 0.06), 0 16px 40px rgba(28, 25, 23, 0.1);
+
+  /* Type */
+  --font-sans: 'Inter', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Layout */
+  --sidebar-width: 236px;
+  --topbar-height: 56px;
+}

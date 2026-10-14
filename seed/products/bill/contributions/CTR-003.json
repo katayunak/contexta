@@ -1,0 +1,69 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Let web customers retry sooner while a payment is processing.",
+  "status": "rejected",
+  "revision": 3,
+  "id": "CTR-003",
+  "productId": "bill",
+  "itemId": "CLI-001",
+  "contributorId": "sofia-rossi",
+  "contributorRole": "frontend-developer",
+  "reviewerId": "marcus-lee",
+  "reviewerReason": "Engineering Manager reviews technical context",
+  "createdAt": "2026-10-10T09:00:00Z",
+  "updatedAt": "2026-10-10T15:20:00Z",
+  "submittedAt": "2026-10-10T09:30:00Z",
+  "decidedAt": "2026-10-10T15:20:00Z",
+  "decidedBy": "marcus-lee",
+  "reviews": [
+    {
+      "reviewerId": "marcus-lee",
+      "decision": "reject",
+      "feedback": "This conflicts with DES-001 (Processing must never offer Try again) and pre-empts the open retry decision in BR-003. Revisit once BR-003 is decided.",
+      "at": "2026-10-10T15:20:00Z"
+    }
+  ],
+  "item": {
+    "id": "CLI-001",
+    "title": "Show a retry link after 10 seconds of processing",
+    "summary": "The web app shows a Try again link once a payment has been Processing for 10 seconds.",
+    "product": "bill",
+    "capability": "payments",
+    "category": "client_behavior",
+    "owner": {
+      "person": "sofia-rossi",
+      "role": "frontend-developer"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "human",
+      "author": "sofia-rossi"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Behavior\n\nAfter 10 seconds in Processing, show **Try again**. Retrying starts a new payment with a new Idempotency-Key.",
+    "facts": [
+      {
+        "key": "processing.retry_allowed",
+        "value": "after 10 seconds"
+      }
+    ],
+    "relations": [
+      {
+        "type": "depends_on",
+        "target": "API-002",
+        "pinnedVersion": 4
+      },
+      {
+        "type": "depends_on",
+        "target": "BR-003",
+        "pinnedVersion": 1
+      }
+    ]
+  }
+}

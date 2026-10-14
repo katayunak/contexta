@@ -1,0 +1,199 @@
+package store_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"contexta/internal/domain"
+	"contexta/internal/store"
+)
+
+var ctx = context.Background()
+
+const seedDir = "../../seed"
+
+func TestOpenSeedsAnEmptyDataDirectory(t *testing.T) {
+	st, err := store.Open(t.TempDir(), seedDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	people, err := st.People(ctx)
+	if err != nil || len(people) == 0 {
+		t.Fatalf("seeded people expected, got %d (%v)", len(people), err)
+	}
+	products, err := st.Products(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{}
+	for _, p := range products {
+		names = append(names, p.ID)
+	}
+	if len(products) != 2 || products[0].ID != "bill" || products[1].ID != "rewards" {
+		t.Fatalf("expected bill and rewards, got %v", names)
+	}
+}
+
+func TestOpenNeverOverwritesExistingData(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(dir, seedDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SavePeople(ctx, []domain.Person{{ID: "solo", Name: "Solo", Kind: domain.ActorHuman}}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := store.Open(dir, seedDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	people, _ := reopened.People(ctx)
+	if len(people) != 1 || people[0].ID != "solo" {
+		t.Fatalf("re-opening must keep existing data, got %+v", people)
+	}
+}
+
+func TestOpenWithoutSeedStartsEmpty(t *testing.T) {
+	st, err := store.Open(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	people, err := st.People(ctx)
+	if err != nil || len(people) != 0 {
+		t.Fatalf("expected no people, got %v (%v)", people, err)
+	}
+	products, err := st.Products(ctx)
+	if err != nil || len(products) != 0 {
+		t.Fatalf("expected no products, got %v (%v)", products, err)
+	}
+}
+
+func emptyStore(t *testing.T) (*store.FS, domain.Product) {
+	t.Helper()
+	st, err := store.Open(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := domain.Product{
+		ID: "bill", Name: "Bill", Description: "Pay bills.",
+		Brief:            domain.Brief{Problem: "Late fees.", TargetUsers: "Customers.", Goals: []string{"Pay on time"}},
+		ProductManagerID: "pm", SupervisorID: "em", SupervisorTitle: "Engineering Manager",
+		Roles:        domain.RoleTemplates(),
+		Capabilities: []domain.Capability{{ID: "payments", Name: "Payments"}},
+		Team: []domain.Membership{
+			{PersonID: "pm", Roles: []string{domain.RoleProductManager}},
+			{PersonID: "em", Roles: []string{domain.RoleEngineeringManager}},
+		},
+		CreatedAt: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), CreatedBy: "pm",
+	}
+	if err := st.SaveProduct(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	return st, p
+}
+
+func approvedItem() domain.Item {
+	at := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	return domain.Item{
+		ID: "BR-001", Product: "bill", Capability: "payments", Category: domain.CategoryBusinessRule,
+		Title: "Payment states", Summary: "Payments end paid or failed.", Body: "Body",
+		Owner:     domain.Owner{PersonID: "pm", RoleID: domain.RoleProductManager},
+		Epistemic: domain.EpistemicDecided, Lifecycle: domain.LifecycleActive, Version: 3,
+		Provenance: domain.Provenance{Kind: domain.ActorHuman, Author: "pm"},
+		Updated:    domain.ChangeRecord{At: at, By: "pm"},
+		Approved:   &domain.ChangeRecord{At: at, By: "em"},
+	}
+}
+
+func TestItemsPersistAsMarkdownFiles(t *testing.T) {
+	st, _ := emptyStore(t)
+	if err := st.SaveItem(ctx, approvedItem()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(st.Root(), "products", "bill", "items", "BR-001.md")); err != nil {
+		t.Fatalf("item file missing: %v", err)
+	}
+	items, err := st.Items(ctx, "bill")
+	if err != nil || len(items) != 1 || items[0].Version != 3 {
+		t.Fatalf("unexpected items %+v (%v)", items, err)
+	}
+}
+
+func TestInvalidProductIDsAreNotFound(t *testing.T) {
+	st, _ := emptyStore(t)
+	for _, id := range []string{"../etc", "Bill", "missing"} {
+		if _, err := st.Product(ctx, id); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("product %q: expected not found, got %v", id, err)
+		}
+	}
+}
+
+func TestContributionsPersistWithReviews(t *testing.T) {
+	st, _ := emptyStore(t)
+	submitted := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
+	draft := approvedItem()
+	draft.ID, draft.Version, draft.Approved = "BR-002", 0, nil
+	c := domain.Contribution{
+		ID: "CTR-001", ProductID: "bill", Kind: domain.KindCreate, ItemID: "BR-002",
+		ContributorID: "pm", ContributorRole: domain.RoleProductManager,
+		ReviewerID: "em", ReviewerReason: "routed", Status: domain.StatusChangesRequested,
+		Item:     draft,
+		Reviews:  []domain.Review{{ReviewerID: "em", Decision: domain.DecisionRequestChanges, Feedback: "Add examples.", At: submitted}},
+		Revision: 3, CreatedAt: submitted, UpdatedAt: submitted, SubmittedAt: &submitted,
+	}
+	if err := st.SaveContribution(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Contribution(ctx, "bill", "CTR-001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != domain.StatusChangesRequested || len(got.Reviews) != 1 || got.Reviews[0].Feedback != "Add examples." || got.Item.Title != draft.Title {
+		t.Fatalf("contribution not persisted faithfully: %+v", got)
+	}
+	all, _ := st.Contributions(ctx, "bill")
+	if len(all) != 1 {
+		t.Fatalf("expected one contribution, got %d", len(all))
+	}
+	if _, err := st.Contribution(ctx, "bill", "CTR-404"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected not found, got %v", err)
+	}
+}
+
+func TestEventsAreAppendedAndReadInOrder(t *testing.T) {
+	st, _ := emptyStore(t)
+	base := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	for i, kind := range []domain.ActivityKind{domain.ActivityContributionCreated, domain.ActivityContributionSubmitted, domain.ActivityReviewApproved} {
+		e := domain.ActivityEvent{ID: string(kind), At: base.Add(time.Duration(i) * time.Minute), ActorID: "pm", Kind: kind, Summary: "s"}
+		if err := st.AppendEvent(ctx, "bill", e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events, err := st.Events(ctx, "bill")
+	if err != nil || len(events) != 3 || events[2].Kind != domain.ActivityReviewApproved {
+		t.Fatalf("unexpected events %+v (%v)", events, err)
+	}
+}
+
+func TestGenerationRecordPersists(t *testing.T) {
+	st, _ := emptyStore(t)
+	rec, err := st.GenerationRecord(ctx, "bill")
+	if err != nil || rec != nil {
+		t.Fatalf("no record expected before the first generation, got %+v (%v)", rec, err)
+	}
+	want := domain.GenerationRecord{
+		Revision: 2, Fingerprint: "abc", GeneratedAt: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
+		Trigger: "CTR-001 approved", Sources: []domain.SourceRef{{ItemID: "BR-001", Version: 3, ContentHash: "h"}},
+	}
+	if err := st.SaveGenerationRecord(ctx, "bill", want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GenerationRecord(ctx, "bill")
+	if err != nil || got == nil || got.Revision != 2 || got.Sources[0].Version != 3 || got.Trigger != want.Trigger {
+		t.Fatalf("unexpected record %+v (%v)", got, err)
+	}
+}

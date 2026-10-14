@@ -1,0 +1,44 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "First business rule for biller management.",
+  "status": "draft",
+  "revision": 2,
+  "id": "CTR-002",
+  "productId": "bill",
+  "itemId": "BR-004",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "createdAt": "2026-10-12T15:00:00Z",
+  "updatedAt": "2026-10-12T15:20:00Z",
+  "item": {
+    "id": "BR-004",
+    "title": "Saved biller limit",
+    "summary": "A customer can save up to 50 billers; the oldest unused biller is suggested for removal at the limit.",
+    "product": "bill",
+    "capability": "biller-management",
+    "category": "business_rule",
+    "owner": {
+      "person": "maya-chen",
+      "role": "product-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "human",
+      "author": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Rule\n\nA customer can save at most **50** billers.\n\n## At the limit\n\n- Adding a 51st biller shows the least recently paid biller and offers to remove it.\n- Billers with a payment in `processing` cannot be removed.",
+    "facts": [
+      {
+        "key": "billers.max_saved",
+        "value": "50"
+      }
+    ]
+  }
+}

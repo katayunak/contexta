@@ -1,0 +1,312 @@
+import type {
+  ActorRef,
+  ContributionDetail,
+  ItemFields,
+  ItemSummary,
+  MainContext,
+  Meta,
+  Overview,
+  Person,
+  ProductDetail,
+  ProductSummary,
+  RoleView,
+} from '../api/types';
+
+const role = (id: string, name: string, custom = false): RoleView => ({ id, name, description: '', custom, memberCount: 1 });
+
+export const actors: Record<string, ActorRef> = {
+  maya: { id: 'maya-chen', name: 'Maya Chen', kind: 'human' },
+  marcus: { id: 'marcus-lee', name: 'Marcus Lee', kind: 'human' },
+  daniel: { id: 'daniel-okafor', name: 'Daniel Okafor', kind: 'human' },
+  amara: { id: 'amara-nwosu', name: 'Amara Nwosu', kind: 'human' },
+  noah: { id: 'noah-kim', name: 'Noah Kim', kind: 'human' },
+};
+
+export const billDetail: ProductDetail = {
+  id: 'bill',
+  name: 'Bill',
+  description: 'Pay bills from one place.',
+  brief: { problem: 'Late fees.', targetUsers: 'Retail customers.', goals: ['Pay on time'], scope: [], nonGoals: [] },
+  productManager: { ...actors.maya!, roleId: 'product-manager', roleName: 'Product Manager' },
+  supervisor: { ...actors.marcus!, roleName: 'Engineering Manager' },
+  supervisorTitle: 'Engineering Manager',
+  roles: [
+    role('product-manager', 'Product Manager'),
+    role('engineering-manager', 'Engineering Manager'),
+    role('backend-developer', 'Backend Developer'),
+    role('qa-engineer', 'QA Engineer'),
+    role('designer', 'Product Designer'),
+  ],
+  capabilities: [
+    { id: 'payments', name: 'Payments', description: 'Paying bills.', itemCount: 3 },
+    { id: 'biller-management', name: 'Biller management', description: '', itemCount: 0 },
+  ],
+  team: [
+    { person: actors.maya!, roles: [{ id: 'product-manager', name: 'Product Manager' }], isProductManager: true, isSupervisor: false, ownedItems: 2 },
+    { person: actors.marcus!, roles: [{ id: 'engineering-manager', name: 'Engineering Manager' }], isProductManager: false, isSupervisor: true, ownedItems: 0 },
+    { person: actors.daniel!, roles: [{ id: 'backend-developer', name: 'Backend Developer' }], isProductManager: false, isSupervisor: false, ownedItems: 1 },
+    { person: actors.amara!, roles: [{ id: 'qa-engineer', name: 'QA Engineer' }], isProductManager: false, isSupervisor: false, ownedItems: 0 },
+  ],
+  createdAt: '2026-06-02T09:00:00Z',
+  createdBy: actors.maya!,
+};
+
+export const rewardsDetail: ProductDetail = {
+  ...billDetail,
+  id: 'rewards',
+  name: 'Rewards',
+  description: 'Earn points.',
+  productManager: { ...actors.noah!, roleId: 'product-manager', roleName: 'Product Manager' },
+  supervisor: { ...actors.daniel!, roleName: 'Tech Lead' },
+  supervisorTitle: 'Tech Lead',
+  roles: [...billDetail.roles, role('tech-lead', 'Tech Lead', true)],
+  team: [
+    { person: actors.noah!, roles: [{ id: 'product-manager', name: 'Product Manager' }], isProductManager: true, isSupervisor: false, ownedItems: 1 },
+    { person: actors.daniel!, roles: [{ id: 'tech-lead', name: 'Tech Lead' }], isProductManager: false, isSupervisor: true, ownedItems: 0 },
+  ],
+};
+
+const summary = (p: ProductDetail, approvedItems: number, pendingReviews: number): ProductSummary => ({
+  id: p.id,
+  name: p.name,
+  description: p.description,
+  productManager: p.productManager,
+  supervisor: p.supervisor,
+  memberCount: p.team.length,
+  capabilityCount: p.capabilities.length,
+  approvedItems,
+  pendingReviews,
+  health: { level: 'attention', headline: 'Needs attention', reasons: ['2 conflicting decisions'] },
+});
+
+export const productSummaries: ProductSummary[] = [summary(billDetail, 21, 1), summary(rewardsDetail, 2, 1)];
+
+export const people: Person[] = [
+  {
+    ...actors.maya!,
+    products: [{ productId: 'bill', productName: 'Bill', roles: [{ id: 'product-manager', name: 'Product Manager' }], isProductManager: true, isSupervisor: false }],
+  },
+  {
+    ...actors.marcus!,
+    products: [{ productId: 'bill', productName: 'Bill', roles: [{ id: 'engineering-manager', name: 'Engineering Manager' }], isProductManager: false, isSupervisor: true }],
+  },
+  {
+    ...actors.daniel!,
+    products: [
+      { productId: 'bill', productName: 'Bill', roles: [{ id: 'backend-developer', name: 'Backend Developer' }], isProductManager: false, isSupervisor: false },
+      { productId: 'rewards', productName: 'Rewards', roles: [{ id: 'tech-lead', name: 'Tech Lead' }], isProductManager: false, isSupervisor: true },
+    ],
+  },
+  {
+    ...actors.amara!,
+    products: [{ productId: 'bill', productName: 'Bill', roles: [{ id: 'qa-engineer', name: 'QA Engineer' }], isProductManager: false, isSupervisor: false }],
+  },
+  {
+    ...actors.noah!,
+    products: [{ productId: 'rewards', productName: 'Rewards', roles: [{ id: 'product-manager', name: 'Product Manager' }], isProductManager: true, isSupervisor: false }],
+  },
+];
+
+export const meta: Meta = {
+  version: 'test',
+  storage: { mode: 'local', label: 'Local file storage', description: 'Stored in .contexta.', githubConfigured: false },
+};
+
+/** Routes every product page needs: people, products, product details and meta. */
+export function baseRoutes() {
+  return {
+    'GET /api/people': { people },
+    'GET /api/products': { products: productSummaries },
+    'GET /api/products/bill': billDetail,
+    'GET /api/products/rewards': rewardsDetail,
+    'GET /api/meta': meta,
+  };
+}
+
+export function itemSummary(partial: Partial<ItemSummary> & Pick<ItemSummary, 'id' | 'title'>): ItemSummary {
+  return {
+    summary: `${partial.title}.`,
+    category: 'business_rule',
+    capability: 'payments',
+    owner: { ...actors.maya!, roleId: 'product-manager', roleName: 'Product Manager' },
+    status: 'approved',
+    official: true,
+    lifecycle: 'active',
+    epistemic: 'decided',
+    validation: { state: 'validated', currentBy: ['QA-001'], outdatedBy: [] },
+    version: 1,
+    contentHash: 'abc123def456',
+    staleLinkCount: 0,
+    linkCount: 0,
+    openQuestionCount: 0,
+    facts: [],
+    ...partial,
+  };
+}
+
+export const emptyItemFields: ItemFields = {
+  title: '',
+  summary: '',
+  body: '',
+  capability: 'payments',
+  category: 'business_rule',
+  owner: { personId: 'daniel-okafor', roleId: 'backend-developer' },
+  epistemic: 'decided',
+  lifecycle: 'active',
+  references: [],
+  facts: [],
+  relations: [],
+  assumptions: [],
+  openQuestions: [],
+};
+
+export function contributionDetail(partial: Partial<ContributionDetail> = {}): ContributionDetail {
+  return {
+    id: 'CTR-009',
+    kind: 'create',
+    itemId: 'BR-009',
+    title: 'Saved biller limit',
+    category: 'business_rule',
+    capability: 'payments',
+    summary: '',
+    status: 'draft',
+    contributor: { ...actors.daniel!, roleId: 'backend-developer', roleName: 'Backend Developer' },
+    reviewer: null,
+    baseVersion: 0,
+    revision: 1,
+    createdAt: '2026-10-14T09:00:00Z',
+    updatedAt: '2026-10-14T09:00:00Z',
+    pullRequest: null,
+    item: { ...emptyItemFields, title: 'Saved biller limit', summary: 'At most 50 billers.' },
+    currentVersion: 0,
+    outdated: false,
+    reviews: [],
+    factChanges: [],
+    permissions: { canEdit: true, canSubmit: true, canReview: false, canAssign: false, canArchive: true },
+    ...partial,
+  };
+}
+
+/** A pending revision of INT-001 (the 5 s → 8 s timeout change), reviewed by Marcus. */
+export function pendingRevision(partial: Partial<ContributionDetail> = {}): ContributionDetail {
+  const before: ItemFields = {
+    ...emptyItemFields,
+    title: 'Provider timeouts and retries',
+    summary: 'Submit calls time out after 5 seconds.',
+    category: 'integration',
+    capability: 'payments',
+    facts: [{ key: 'provider.submit_timeout_seconds', value: '5' }],
+    body: 'Submit: 5 s',
+  };
+  return contributionDetail({
+    id: 'CTR-001',
+    kind: 'update',
+    itemId: 'INT-001',
+    title: 'Provider timeouts and retries',
+    category: 'integration',
+    summary: 'BillerHub latency rose to 7.2 s.',
+    status: 'pending_review',
+    reviewer: actors.marcus!,
+    reviewerReason: 'Engineering Manager reviews technical context',
+    baseVersion: 4,
+    currentVersion: 4,
+    revision: 3,
+    submittedAt: '2026-10-13T10:05:00Z',
+    baseItem: before,
+    item: {
+      ...before,
+      summary: 'Submit calls time out after 8 seconds.',
+      facts: [{ key: 'provider.submit_timeout_seconds', value: '8' }],
+      body: 'Submit: 8 s',
+    },
+    factChanges: [{ key: 'provider.submit_timeout_seconds', before: '5', after: '8' }],
+    permissions: { canEdit: false, canSubmit: false, canReview: false, canAssign: false, canArchive: false },
+    ...partial,
+  });
+}
+
+export function mainContext(partial: Partial<MainContext> = {}): MainContext {
+  const sections: MainContext['sections'] = [
+    { id: 'purpose', title: 'Product purpose', missing: false, entries: [{ itemId: 'GOAL-001', version: 1, title: 'Pay bills on time', summary: 'One place to pay.', category: 'product_goal', capability: 'payments', epistemic: 'decided', facts: [], staleLinks: 0 }] },
+    { id: 'users', title: 'Users and needs', missing: true, entries: [] },
+    { id: 'scope', title: 'Scope', missing: true, entries: [] },
+    {
+      id: 'business_rules',
+      title: 'Business rules and decisions',
+      missing: false,
+      entries: [{ itemId: 'BR-002', version: 3, title: 'Duplicate payment detection', summary: 'Ten-minute window.', category: 'business_rule', capability: 'payments', epistemic: 'decided', facts: [{ key: 'duplicate.window_minutes', value: '10' }], staleLinks: 0 }],
+    },
+    { id: 'capabilities', title: 'Capabilities', missing: false, entries: [] },
+    { id: 'ux', title: 'UX and user flows', missing: true, entries: [] },
+    { id: 'technical_contracts', title: 'Technical contracts', missing: true, entries: [] },
+    { id: 'quality_constraints', title: 'Quality constraints', missing: true, entries: [] },
+    {
+      id: 'qa_acceptance',
+      title: 'QA and acceptance criteria',
+      missing: false,
+      entries: [{ itemId: 'QA-002', version: 2, title: 'Duplicate payment scenarios', summary: 'Scenarios.', category: 'qa_scenario', capability: 'payments', epistemic: 'decided', facts: [{ key: 'duplicate.window_minutes', value: '5' }], staleLinks: 1 }],
+    },
+  ];
+  return {
+    productId: 'bill',
+    revision: 4,
+    generatedAt: '2026-10-14T09:00:00Z',
+    trigger: 'CTR-001 approved',
+    generator: 'deterministic-v1',
+    fingerprint: '0123456789abcdef',
+    sources: [
+      { itemId: 'GOAL-001', title: 'Pay bills on time', version: 1, contentHash: 'aaaaaaaaaaaa' },
+      { itemId: 'BR-002', title: 'Duplicate payment detection', version: 3, contentHash: 'bbbbbbbbbbbb' },
+      { itemId: 'QA-002', title: 'Duplicate payment scenarios', version: 2, contentHash: 'cccccccccccc' },
+    ],
+    sections,
+    capabilities: [
+      { id: 'payments', name: 'Payments', description: '', itemIds: ['GOAL-001', 'BR-002', 'QA-002'], missing: false },
+      { id: 'biller-management', name: 'Biller management', description: '', itemIds: [], missing: true },
+    ],
+    assumptions: [],
+    openQuestions: [{ itemId: 'BR-003', itemTitle: 'Retrying after a timeout', owner: actors.maya!, text: 'May customers retry while processing?' }],
+    conflicts: [
+      {
+        key: 'duplicate.window_minutes',
+        claims: [
+          { itemId: 'BR-002', itemTitle: 'Duplicate payment detection', version: 3, value: '10' },
+          { itemId: 'QA-002', itemTitle: 'Duplicate payment scenarios', version: 2, value: '5' },
+        ],
+      },
+    ],
+    gaps: [{ kind: 'capability_without_context', section: 'capabilities', capabilityId: 'biller-management', message: 'Capability "Biller management" has no approved context.' }],
+    staleLinks: [
+      { from: 'QA-002', to: 'BR-002', type: 'validates', pinnedVersion: 2, currentVersion: 3, stale: true, staleReason: 'BR-002 changed from v2 to v3 after QA-002 was last checked against it.' },
+    ],
+    ...partial,
+  };
+}
+
+export function overview(partial: Partial<Overview> = {}): Overview {
+  return {
+    product: billDetail,
+    health: { level: 'attention', headline: 'Needs attention', reasons: ['1 conflicting decision'] },
+    counts: {
+      approved: 3,
+      deprecated: 0,
+      archived: 0,
+      drafts: 1,
+      pendingReview: 1,
+      changesRequested: 0,
+      rejected: 0,
+      staleLinks: 1,
+      openQuestions: 1,
+      assumptions: 0,
+      conflicts: 1,
+      missingSections: 5,
+      gaps: 6,
+      issues: 0,
+    },
+    mainContext: mainContext(),
+    pendingReviews: [],
+    issues: [],
+    recentActivity: [],
+    ...partial,
+  };
+}

@@ -1,0 +1,97 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-weight: 550;
+  font-size: 13.5px;
+  white-space: nowrap;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+
+.button[data-size='sm'] {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+.button[data-variant='primary'] {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(49, 46, 129, 0.25);
+}
+
+.button[data-variant='primary']:hover {
+  background: var(--accent-hover);
+}
+
+.button[data-variant='secondary'] {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+.button[data-variant='secondary']:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
+}
+
+.button[data-variant='ghost'] {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.button[data-variant='ghost']:hover {
+  background: var(--muted-soft);
+  color: var(--text);
+}
+
+.button[data-variant='danger'] {
+  background: var(--surface);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.button[data-variant='danger']:hover {
+  background: var(--danger-soft);
+}
+
+a.button:hover {
+  text-decoration: none;
+}
+
+.button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.button[aria-busy='true'] {
+  cursor: progress;
+}
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.iconButton:hover {
+  background: var(--muted-soft);
+  color: var(--text);
+}

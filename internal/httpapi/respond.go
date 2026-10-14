@@ -1,0 +1,156 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"runtime/debug"
+	"strings"
+	"time"
+
+	"contexta/internal/domain"
+)
+
+const maxBodyBytes = 1 << 20 // 1 MiB
+
+type errorEnvelope struct {
+	Error errorBody `json:"error"`
+}
+
+type errorBody struct {
+	Code    string       `json:"code"`
+	Message string       `json:"message"`
+	Fields  []fieldError `json:"fields,omitempty"`
+}
+
+type fieldError struct {
+	Field   string `json:"field"`
+	Message string `json:"message"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErrorBody(w http.ResponseWriter, status int, code, message string, fields []fieldError) {
+	writeJSON(w, status, errorEnvelope{Error: errorBody{Code: code, Message: message, Fields: fields}})
+}
+
+func writeBadRequest(w http.ResponseWriter, message string) {
+	writeErrorBody(w, http.StatusBadRequest, "bad_request", message, nil)
+}
+
+// decode reads a JSON request body strictly: JSON content type, at most
+// 1 MiB, no unknown fields and nothing after the object. It writes the error
+// response itself and reports whether decoding succeeded.
+func (h *handler) decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		writeErrorBody(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Send the request body as application/json.", nil)
+		return false
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		var tooLarge *http.MaxBytesError
+		switch {
+		case errors.As(err, &tooLarge):
+			writeErrorBody(w, http.StatusRequestEntityTooLarge, "too_large", "The request body is larger than 1 MiB.", nil)
+		case errors.Is(err, io.EOF):
+			writeBadRequest(w, "The request body is empty.")
+		default:
+			writeBadRequest(w, "The request body is not valid JSON for this endpoint: "+err.Error())
+		}
+		return false
+	}
+	if dec.More() {
+		writeBadRequest(w, "The request body must contain a single JSON object.")
+		return false
+	}
+	return true
+}
+
+func (h *handler) respond(w http.ResponseWriter, r *http.Request, status int, v any, err error) {
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, status, v)
+}
+
+// writeError maps service errors to HTTP responses. Unexpected errors are
+// logged in full and reported without internal details.
+func (h *handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	var verr *domain.ValidationError
+	switch {
+	case errors.As(err, &verr):
+		fields := make([]fieldError, len(verr.Fields))
+		for i, f := range verr.Fields {
+			fields[i] = fieldError{Field: f.Field, Message: f.Message}
+		}
+		writeErrorBody(w, http.StatusUnprocessableEntity, "validation_failed", "Some fields need attention.", fields)
+	case errors.Is(err, domain.ErrNotFound):
+		writeErrorBody(w, http.StatusNotFound, "not_found", err.Error(), nil)
+	case errors.Is(err, domain.ErrUnauthenticated):
+		writeErrorBody(w, http.StatusUnauthorized, "unauthenticated", userMessage(err, domain.ErrUnauthenticated), nil)
+	case errors.Is(err, domain.ErrForbidden):
+		writeErrorBody(w, http.StatusForbidden, "forbidden", userMessage(err, domain.ErrForbidden), nil)
+	case errors.Is(err, domain.ErrConflict):
+		writeErrorBody(w, http.StatusConflict, "conflict", userMessage(err, domain.ErrConflict), nil)
+	default:
+		h.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+		writeErrorBody(w, http.StatusInternalServerError, "internal", "Something went wrong on the server. Check the server log for details.", nil)
+	}
+}
+
+// userMessage strips the sentinel prefix ("forbidden: ") from a wrapped error.
+func userMessage(err, sentinel error) string {
+	msg := err.Error()
+	if i := strings.Index(msg, sentinel.Error()+": "); i >= 0 {
+		msg = msg[:i] + msg[i+len(sentinel.Error())+2:]
+	}
+	if msg == "" {
+		return sentinel.Error()
+	}
+	return strings.ToUpper(msg[:1]) + msg[1:]
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func (h *handler) logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		h.log.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status,
+			"actor", actor(r), "duration", time.Since(start).Round(time.Microsecond))
+	})
+}
+
+func (h *handler) recoverPanics(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v)
+				}
+				h.log.Error("panic", "method", r.Method, "path", r.URL.Path, "panic", v, "stack", string(debug.Stack()))
+				writeErrorBody(w, http.StatusInternalServerError, "internal", "Something went wrong on the server.", nil)
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}

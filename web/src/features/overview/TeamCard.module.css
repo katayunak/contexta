@@ -1,0 +1,74 @@
+.leads {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.leads li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.role {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.members {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.members li {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.memberName {
+  font-weight: 550;
+}
+
+.memberRole {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.reviews {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.reviews li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.reviewLink {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.reviewMeta {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}

@@ -1,0 +1,411 @@
+// Mirrors the JSON returned by the Go API (internal/app/*.go view models).
+
+export type Category =
+  | 'product_goal'
+  | 'user_need'
+  | 'scope'
+  | 'business_rule'
+  | 'product_decision'
+  | 'acceptance_criteria'
+  | 'ux_design'
+  | 'client_behavior'
+  | 'architecture'
+  | 'api_contract'
+  | 'data_model'
+  | 'integration'
+  | 'technical_decision'
+  | 'technical_constraint'
+  | 'operations'
+  | 'qa_scenario';
+
+export type ActorKind = 'human' | 'agent';
+export type Epistemic = 'decided' | 'assumption' | 'unresolved';
+export type Lifecycle = 'active' | 'deprecated' | 'archived';
+export type ValidationState = 'validated' | 'outdated' | 'unvalidated' | 'not_applicable';
+export type RelationType = 'depends_on' | 'implements' | 'validates';
+export type ContributionStatus =
+  | 'draft'
+  | 'pending_review'
+  | 'changes_requested'
+  | 'approved'
+  | 'rejected'
+  | 'archived';
+/** Explorer status: official items are approved or archived; others carry their contribution status. */
+export type ItemStatus = ContributionStatus;
+export type ContributionKind = 'create' | 'update';
+export type ReviewDecision = 'approve' | 'reject' | 'request_changes';
+export type HealthLevel = 'attention' | 'review' | 'healthy';
+export type SectionId =
+  | 'purpose'
+  | 'users'
+  | 'scope'
+  | 'business_rules'
+  | 'capabilities'
+  | 'ux'
+  | 'technical_contracts'
+  | 'quality_constraints'
+  | 'qa_acceptance';
+export type GapKind = 'empty_section' | 'capability_without_context' | 'missing_validation' | 'outdated_validation';
+
+export type ActivityKind =
+  | 'product_created'
+  | 'brief_updated'
+  | 'leadership_changed'
+  | 'member_added'
+  | 'member_updated'
+  | 'member_removed'
+  | 'role_created'
+  | 'capability_added'
+  | 'contribution_created'
+  | 'contribution_submitted'
+  | 'contribution_archived'
+  | 'reviewer_assigned'
+  | 'review_approved'
+  | 'review_rejected'
+  | 'review_changes_requested'
+  | 'item_archived'
+  | 'link_verified'
+  | 'main_context_generated';
+
+export interface ActorRef {
+  id: string;
+  name: string;
+  kind: ActorKind;
+  roleId?: string;
+  roleName?: string;
+}
+
+export interface RoleRef {
+  id: string;
+  name: string;
+}
+
+export interface ChangeView {
+  at: string;
+  by: ActorRef;
+  note?: string;
+}
+
+export interface Meta {
+  version: string;
+  storage: { mode: 'local' | 'github'; label: string; description: string; githubConfigured: boolean };
+}
+
+export interface Health {
+  level: HealthLevel;
+  headline: string;
+  reasons: string[];
+}
+
+export interface PersonProduct {
+  productId: string;
+  productName: string;
+  roles: RoleRef[];
+  isProductManager: boolean;
+  isSupervisor: boolean;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  email?: string;
+  kind: ActorKind;
+  products: PersonProduct[];
+}
+
+export interface ProductSummary {
+  id: string;
+  name: string;
+  description: string;
+  productManager: ActorRef;
+  supervisor: ActorRef;
+  memberCount: number;
+  capabilityCount: number;
+  approvedItems: number;
+  pendingReviews: number;
+  health: Health;
+}
+
+export interface Brief {
+  problem: string;
+  targetUsers: string;
+  goals: string[];
+  scope: string[];
+  nonGoals: string[];
+}
+
+export interface RoleView {
+  id: string;
+  name: string;
+  description: string;
+  custom: boolean;
+  memberCount: number;
+}
+
+export interface CapabilityView {
+  id: string;
+  name: string;
+  description: string;
+  itemCount: number;
+}
+
+export interface Member {
+  person: ActorRef;
+  roles: RoleRef[];
+  isProductManager: boolean;
+  isSupervisor: boolean;
+  ownedItems: number;
+}
+
+export interface ProductDetail {
+  id: string;
+  name: string;
+  description: string;
+  brief: Brief;
+  productManager: ActorRef;
+  supervisor: ActorRef;
+  supervisorTitle: string;
+  roles: RoleView[];
+  capabilities: CapabilityView[];
+  team: Member[];
+  createdAt: string;
+  createdBy: ActorRef;
+}
+
+export interface Fact {
+  key: string;
+  value: string;
+}
+
+export interface Reference {
+  label: string;
+  url?: string;
+}
+
+export interface Validation {
+  state: ValidationState;
+  currentBy: string[];
+  outdatedBy: string[];
+}
+
+export interface ItemSummary {
+  id: string;
+  title: string;
+  summary: string;
+  category: Category;
+  capability: string;
+  owner: ActorRef;
+  status: ItemStatus;
+  official: boolean;
+  lifecycle: Lifecycle;
+  epistemic: Epistemic;
+  validation: Validation;
+  version: number;
+  contentHash: string;
+  contributionId?: string;
+  pendingRevisionId?: string;
+  staleLinkCount: number;
+  linkCount: number;
+  updated?: ChangeView;
+  approved?: ChangeView;
+  openQuestionCount: number;
+  facts: Fact[];
+}
+
+export interface LinkView {
+  from: string;
+  to: string;
+  type: RelationType;
+  pinnedVersion: number;
+  currentVersion: number;
+  stale: boolean;
+  staleReason?: string;
+  other?: { id: string; title: string; category: Category; lifecycle: Lifecycle };
+}
+
+export interface ItemDetail extends ItemSummary {
+  body: string;
+  references: Reference[];
+  assumptions: string[];
+  openQuestions: string[];
+  provenance: { kind: ActorKind; author: ActorRef; onBehalfOf?: ActorRef };
+  outgoing: LinkView[];
+  incoming: LinkView[];
+  archived?: ChangeView;
+  contributions: ContributionSummary[];
+  history: ActivityEvent[];
+  permissions: { canProposeChange: boolean; canArchive: boolean; canVerifyLinks: boolean };
+}
+
+export interface ItemList {
+  items: ItemSummary[];
+  total: number;
+}
+
+export interface Graph {
+  nodes: ItemSummary[];
+  edges: LinkView[];
+}
+
+export interface ItemFields {
+  title: string;
+  summary: string;
+  body: string;
+  capability: string;
+  category: Category | '';
+  owner: { personId: string; roleId: string };
+  epistemic: Epistemic;
+  lifecycle: Lifecycle;
+  references: Reference[];
+  facts: Fact[];
+  relations: { type: RelationType; target: string; pinnedVersion?: number }[];
+  assumptions: string[];
+  openQuestions: string[];
+}
+
+export interface ContributionSummary {
+  id: string;
+  kind: ContributionKind;
+  itemId: string;
+  title: string;
+  category: Category;
+  capability: string;
+  summary: string;
+  status: ContributionStatus;
+  contributor: ActorRef;
+  reviewer: ActorRef | null;
+  reviewerReason?: string;
+  lastFeedback?: string;
+  baseVersion: number;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  submittedAt?: string;
+  decidedAt?: string;
+  decidedBy?: ActorRef;
+  pullRequest: { provider: string; number: number; url: string; branch: string } | null;
+}
+
+export interface ContributionDetail extends ContributionSummary {
+  requestedReviewerId?: string;
+  item: ItemFields;
+  baseItem?: ItemFields;
+  currentVersion: number;
+  outdated: boolean;
+  reviews: { reviewer: ActorRef; decision: ReviewDecision; feedback?: string; at: string }[];
+  factChanges: { key: string; before?: string; after?: string }[];
+  reviewerPreview?: ActorRef;
+  reviewerPreviewReason?: string;
+  permissions: { canEdit: boolean; canSubmit: boolean; canReview: boolean; canAssign: boolean; canArchive: boolean };
+}
+
+export interface ContributionInput {
+  kind?: ContributionKind;
+  itemId?: string;
+  item: ItemFields;
+  summary: string;
+  contributorRole: string;
+  requestedReviewerId: string;
+  revision?: number;
+  rebase?: boolean;
+}
+
+export interface NoteView {
+  itemId: string;
+  itemTitle: string;
+  owner: ActorRef;
+  text: string;
+}
+
+export interface MainContext {
+  productId: string;
+  revision: number;
+  generatedAt: string;
+  trigger: string;
+  generator: string;
+  fingerprint: string;
+  sources: { itemId: string; title: string; version: number; contentHash: string }[];
+  sections: {
+    id: SectionId;
+    title: string;
+    missing: boolean;
+    entries: {
+      itemId: string;
+      version: number;
+      title: string;
+      summary: string;
+      category: Category;
+      capability: string;
+      epistemic: Epistemic;
+      facts: Fact[];
+      staleLinks: number;
+    }[];
+  }[];
+  capabilities: { id: string; name: string; description: string; itemIds: string[]; missing: boolean }[];
+  assumptions: NoteView[];
+  openQuestions: NoteView[];
+  conflicts: { key: string; claims: { itemId: string; itemTitle: string; version: number; value: string }[] }[];
+  gaps: { kind: GapKind; section?: SectionId; capabilityId?: string; itemId?: string; message: string }[];
+  staleLinks: LinkView[];
+}
+
+export interface ActivityEvent {
+  id: string;
+  at: string;
+  actor: ActorRef;
+  kind: ActivityKind;
+  itemId?: string;
+  itemTitle?: string;
+  contributionId?: string;
+  summary: string;
+}
+
+export interface OverviewCounts {
+  approved: number;
+  deprecated: number;
+  archived: number;
+  drafts: number;
+  pendingReview: number;
+  changesRequested: number;
+  rejected: number;
+  staleLinks: number;
+  openQuestions: number;
+  assumptions: number;
+  conflicts: number;
+  missingSections: number;
+  gaps: number;
+  issues: number;
+}
+
+export interface Overview {
+  product: ProductDetail;
+  health: Health;
+  counts: OverviewCounts;
+  mainContext: MainContext;
+  pendingReviews: ContributionSummary[];
+  issues: { kind: string; itemId: string; message: string }[];
+  recentActivity: ActivityEvent[];
+}
+
+export interface ImpactEntry {
+  item: ItemSummary;
+  depth: number;
+  path: string[];
+  via: LinkView;
+  reason: string;
+  certainty: 'explicit' | 'needs_review';
+}
+
+export interface Impact {
+  origin: ItemSummary;
+  contribution?: ContributionSummary;
+  factChanges: { key: string; before?: string; after?: string }[];
+  direct: ImpactEntry[];
+  indirect: ImpactEntry[];
+  owners: { person: ActorRef; roles: RoleRef[]; itemIds: string[] }[];
+  staleLinks: LinkView[];
+  projectedStale: LinkView[];
+  qaScenarios: ItemSummary[];
+  openQuestions: NoteView[];
+  method: string;
+}

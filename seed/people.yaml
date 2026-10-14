@@ -1,0 +1,12 @@
+people:
+  - { id: maya-chen, name: Maya Chen, email: maya.chen@example.com }
+  - { id: marcus-lee, name: Marcus Lee, email: marcus.lee@example.com }
+  - { id: daniel-okafor, name: Daniel Okafor, email: daniel.okafor@example.com }
+  - { id: sofia-rossi, name: Sofia Rossi, email: sofia.rossi@example.com }
+  - { id: kenji-watanabe, name: Kenji Watanabe, email: kenji.watanabe@example.com }
+  - { id: priya-raman, name: Priya Raman, email: priya.raman@example.com }
+  - { id: amara-nwosu, name: Amara Nwosu, email: amara.nwosu@example.com }
+  - { id: lena-park, name: Lena Park, email: lena.park@example.com }
+  - { id: lucas-meyer, name: Lucas Meyer, email: lucas.meyer@example.com }
+  - { id: noah-kim, name: Noah Kim, email: noah.kim@example.com }
+  - { id: claude-code, name: Claude Code, kind: agent }

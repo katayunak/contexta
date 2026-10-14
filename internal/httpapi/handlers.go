@@ -1,0 +1,270 @@
+package httpapi
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+
+	"contexta/internal/app"
+)
+
+func actor(r *http.Request) string {
+	return strings.TrimSpace(r.Header.Get(ActorHeader))
+}
+
+// People
+
+func (h *handler) listPeople(w http.ResponseWriter, r *http.Request) {
+	people, err := h.svc.ListPeople(r.Context())
+	h.respond(w, r, http.StatusOK, map[string]any{"people": people}, err)
+}
+
+func (h *handler) createPerson(w http.ResponseWriter, r *http.Request) {
+	var in app.PersonInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	person, err := h.svc.CreatePerson(r.Context(), in)
+	h.respond(w, r, http.StatusCreated, person, err)
+}
+
+// Products, team and roles
+
+func (h *handler) listProducts(w http.ResponseWriter, r *http.Request) {
+	products, err := h.svc.ListProducts(r.Context())
+	h.respond(w, r, http.StatusOK, map[string]any{"products": products}, err)
+}
+
+func (h *handler) createProduct(w http.ResponseWriter, r *http.Request) {
+	var in app.CreateProductInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	product, err := h.svc.CreateProduct(r.Context(), actor(r), in)
+	h.respond(w, r, http.StatusCreated, product, err)
+}
+
+func (h *handler) getProduct(w http.ResponseWriter, r *http.Request) {
+	product, err := h.svc.GetProduct(r.Context(), r.PathValue("product"))
+	h.respond(w, r, http.StatusOK, product, err)
+}
+
+func (h *handler) updateBrief(w http.ResponseWriter, r *http.Request) {
+	var in app.BriefInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	product, err := h.svc.UpdateBrief(r.Context(), actor(r), r.PathValue("product"), in)
+	h.respond(w, r, http.StatusOK, product, err)
+}
+
+func (h *handler) setLeadership(w http.ResponseWriter, r *http.Request) {
+	var in app.LeadershipInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	product, err := h.svc.SetLeadership(r.Context(), actor(r), r.PathValue("product"), in)
+	h.respond(w, r, http.StatusOK, product, err)
+}
+
+func (h *handler) createRole(w http.ResponseWriter, r *http.Request) {
+	var in app.RoleInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	product, err := h.svc.CreateRole(r.Context(), actor(r), r.PathValue("product"), in)
+	h.respond(w, r, http.StatusCreated, product, err)
+}
+
+func (h *handler) addCapability(w http.ResponseWriter, r *http.Request) {
+	var in app.CapabilityInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	product, err := h.svc.AddCapability(r.Context(), actor(r), r.PathValue("product"), in)
+	h.respond(w, r, http.StatusCreated, product, err)
+}
+
+func (h *handler) setMember(w http.ResponseWriter, r *http.Request) {
+	var in app.MemberInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	product, err := h.svc.SetMember(r.Context(), actor(r), r.PathValue("product"), r.PathValue("person"), in)
+	h.respond(w, r, http.StatusOK, product, err)
+}
+
+func (h *handler) removeMember(w http.ResponseWriter, r *http.Request) {
+	product, err := h.svc.RemoveMember(r.Context(), actor(r), r.PathValue("product"), r.PathValue("person"))
+	h.respond(w, r, http.StatusOK, product, err)
+}
+
+// Overview and main context
+
+func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
+	ov, err := h.svc.Overview(r.Context(), r.PathValue("product"))
+	h.respond(w, r, http.StatusOK, ov, err)
+}
+
+func (h *handler) mainContext(w http.ResponseWriter, r *http.Request) {
+	mc, err := h.svc.MainContext(r.Context(), r.PathValue("product"))
+	h.respond(w, r, http.StatusOK, mc, err)
+}
+
+func (h *handler) regenerateMainContext(w http.ResponseWriter, r *http.Request) {
+	result, err := h.svc.RegenerateMainContext(r.Context(), actor(r), r.PathValue("product"))
+	h.respond(w, r, http.StatusOK, result, err)
+}
+
+func (h *handler) graph(w http.ResponseWriter, r *http.Request) {
+	g, err := h.svc.Graph(r.Context(), r.PathValue("product"))
+	h.respond(w, r, http.StatusOK, g, err)
+}
+
+// Items
+
+func (h *handler) listItems(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	text := strings.TrimSpace(q.Get("q"))
+	if len(text) > 200 {
+		writeBadRequest(w, "q must be at most 200 characters")
+		return
+	}
+	limit, ok := parseLimit(w, q.Get("limit"), 500)
+	if !ok {
+		return
+	}
+	list, err := h.svc.ListItems(r.Context(), r.PathValue("product"), app.ItemFilter{
+		Text:       text,
+		Capability: q.Get("capability"),
+		Category:   q.Get("category"),
+		Role:       q.Get("role"),
+		Status:     q.Get("status"),
+		Relation:   q.Get("relation"),
+		RelatedTo:  q.Get("relatedTo"),
+		Limit:      limit,
+	})
+	h.respond(w, r, http.StatusOK, list, err)
+}
+
+func (h *handler) getItem(w http.ResponseWriter, r *http.Request) {
+	item, err := h.svc.GetItem(r.Context(), actor(r), r.PathValue("product"), r.PathValue("item"))
+	h.respond(w, r, http.StatusOK, item, err)
+}
+
+func (h *handler) verifyLink(w http.ResponseWriter, r *http.Request) {
+	var in app.VerifyLinkInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	item, err := h.svc.VerifyLink(r.Context(), actor(r), r.PathValue("product"), r.PathValue("item"), in)
+	h.respond(w, r, http.StatusOK, item, err)
+}
+
+func (h *handler) archiveItem(w http.ResponseWriter, r *http.Request) {
+	var in app.ArchiveInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	item, err := h.svc.ArchiveItem(r.Context(), actor(r), r.PathValue("product"), r.PathValue("item"), in)
+	h.respond(w, r, http.StatusOK, item, err)
+}
+
+// Contributions and reviews
+
+func (h *handler) listContributions(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	list, err := h.svc.ListContributions(r.Context(), r.PathValue("product"), app.ContributionFilter{
+		Status:        q.Get("status"),
+		ContributorID: q.Get("contributor"),
+		ReviewerID:    q.Get("reviewer"),
+		ItemID:        q.Get("item"),
+	})
+	h.respond(w, r, http.StatusOK, map[string]any{"contributions": list}, err)
+}
+
+func (h *handler) createContribution(w http.ResponseWriter, r *http.Request) {
+	var in app.ContributionInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	c, err := h.svc.CreateContribution(r.Context(), actor(r), r.PathValue("product"), in)
+	h.respond(w, r, http.StatusCreated, c, err)
+}
+
+func (h *handler) getContribution(w http.ResponseWriter, r *http.Request) {
+	c, err := h.svc.GetContribution(r.Context(), actor(r), r.PathValue("product"), r.PathValue("contribution"))
+	h.respond(w, r, http.StatusOK, c, err)
+}
+
+func (h *handler) updateContribution(w http.ResponseWriter, r *http.Request) {
+	var in app.ContributionInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	c, err := h.svc.UpdateContribution(r.Context(), actor(r), r.PathValue("product"), r.PathValue("contribution"), in)
+	h.respond(w, r, http.StatusOK, c, err)
+}
+
+func (h *handler) submitContribution(w http.ResponseWriter, r *http.Request) {
+	c, err := h.svc.SubmitContribution(r.Context(), actor(r), r.PathValue("product"), r.PathValue("contribution"))
+	h.respond(w, r, http.StatusOK, c, err)
+}
+
+func (h *handler) reviewContribution(w http.ResponseWriter, r *http.Request) {
+	var in app.ReviewInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	c, err := h.svc.ReviewContribution(r.Context(), actor(r), r.PathValue("product"), r.PathValue("contribution"), in)
+	h.respond(w, r, http.StatusOK, c, err)
+}
+
+func (h *handler) assignReviewer(w http.ResponseWriter, r *http.Request) {
+	var in app.AssignInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	c, err := h.svc.AssignReviewer(r.Context(), actor(r), r.PathValue("product"), r.PathValue("contribution"), in)
+	h.respond(w, r, http.StatusOK, c, err)
+}
+
+func (h *handler) archiveContribution(w http.ResponseWriter, r *http.Request) {
+	c, err := h.svc.ArchiveContribution(r.Context(), actor(r), r.PathValue("product"), r.PathValue("contribution"))
+	h.respond(w, r, http.StatusOK, c, err)
+}
+
+// Impact and activity
+
+func (h *handler) impact(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	report, err := h.svc.Impact(r.Context(), r.PathValue("product"), q.Get("item"), q.Get("contribution"))
+	h.respond(w, r, http.StatusOK, report, err)
+}
+
+func (h *handler) activity(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, ok := parseLimit(w, q.Get("limit"), 500)
+	if !ok {
+		return
+	}
+	events, err := h.svc.Activity(r.Context(), r.PathValue("product"), app.ActivityFilter{
+		Group:   q.Get("group"),
+		ActorID: q.Get("actor"),
+		ItemID:  q.Get("item"),
+		Limit:   limit,
+	})
+	h.respond(w, r, http.StatusOK, map[string]any{"events": events}, err)
+}
+
+func parseLimit(w http.ResponseWriter, raw string, max int) (int, bool) {
+	if raw == "" {
+		return 0, true
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > max {
+		writeBadRequest(w, "limit must be a number between 1 and "+strconv.Itoa(max))
+		return 0, false
+	}
+	return n, true
+}

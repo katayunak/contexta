@@ -1,0 +1,54 @@
+.badge {
+  --badge-bg: var(--muted-soft);
+  --badge-fg: var(--text-secondary);
+  --badge-border: var(--muted-border);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--badge-border);
+  border-radius: 999px;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.badge[data-tone='accent'] {
+  --badge-bg: var(--accent-soft);
+  --badge-fg: var(--accent-text);
+  --badge-border: var(--accent-border);
+}
+
+.badge[data-tone='ok'] {
+  --badge-bg: var(--ok-soft);
+  --badge-fg: var(--ok);
+  --badge-border: var(--ok-border);
+}
+
+.badge[data-tone='warn'] {
+  --badge-bg: var(--warn-soft);
+  --badge-fg: var(--warn);
+  --badge-border: var(--warn-border);
+}
+
+.badge[data-tone='danger'] {
+  --badge-bg: var(--danger-soft);
+  --badge-fg: var(--danger);
+  --badge-border: var(--danger-border);
+}
+
+.badge[data-tone='violet'] {
+  --badge-bg: var(--violet-soft);
+  --badge-fg: var(--violet);
+  --badge-border: var(--violet-border);
+}
+
+.badge[data-tone='info'] {
+  --badge-bg: var(--info-soft);
+  --badge-fg: var(--info);
+  --badge-border: var(--info-border);
+}

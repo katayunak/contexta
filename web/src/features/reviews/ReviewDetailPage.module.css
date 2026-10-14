@@ -1,0 +1,258 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kind {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.headerMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  font-size: 13px;
+}
+
+.person {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.muted {
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+}
+
+.headerActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.banner {
+  --b-bg: var(--muted-soft);
+  --b-border: var(--muted-border);
+  --b-fg: var(--muted);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--b-border);
+  border-radius: var(--radius);
+  background: var(--b-bg);
+  font-size: 13.5px;
+}
+
+.banner > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--b-fg);
+}
+
+.banner[data-tone='ok'] {
+  --b-bg: var(--ok-soft);
+  --b-border: var(--ok-border);
+  --b-fg: var(--ok);
+}
+
+.banner[data-tone='violet'] {
+  --b-bg: var(--violet-soft);
+  --b-border: var(--violet-border);
+  --b-fg: var(--violet);
+}
+
+.banner[data-tone='warn'] {
+  --b-bg: var(--warn-soft);
+  --b-border: var(--warn-border);
+  --b-fg: var(--warn);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.main,
+.aside {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.actionsHint {
+  margin-top: -6px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.proposed {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.proposedMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.proposedSummary {
+  font-size: 14.5px;
+  font-weight: 550;
+}
+
+.subTitle {
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.facts li {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+}
+
+.relations {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.changes {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.diff {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.diff caption {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.diff th,
+.diff td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.diff thead th {
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.before {
+  color: var(--danger);
+  text-decoration: line-through;
+  text-decoration-color: rgba(180, 35, 60, 0.4);
+}
+
+.after {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.previous summary {
+  color: var(--accent-text);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.previous > div {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.feedback {
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+}
+
+.timeline {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  gap: 4px 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+}
+
+.timeline dt {
+  color: var(--text-tertiary);
+}
+
+@media (max-width: 1050px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

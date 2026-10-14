@@ -1,0 +1,75 @@
+# Contexta
+
+Contexta keeps product knowledge consistent across a team. Each **product** (for example *Bill*) has its own team and roles, capabilities (for example *Payments*), and context items contributed by any role. Every item goes through review, and the product's **main context is generated from approved items only**, with links back to every source.
+
+| Area | What it does |
+|---|---|
+| Product Catalog | List products; create one with its brief, Product Manager, supervisor and capabilities |
+| Overview | Brief, team, status and the generated main context: sources, conflicts, gaps, open questions |
+| Team & Roles | Product-specific members and roles (templates plus custom); designate the PM and supervisor |
+| Context Explorer | Browse by capability as a list or a map; filter; inspect items and their relationships |
+| Contribute | Drafts with references, facts, relationships, assumptions and open questions; submit for review |
+| Review Queue | Approve, reject, request changes, reassign reviewers |
+| Changes & Impact | Direct and possible downstream impact, stale relationships, owners and QA scenarios for a change |
+| Activity | Contribution, review, team and main-context generation events |
+
+## Prerequisites
+
+Go 1.26+ and Node.js 20+ with npm. No accounts, credentials or external services are needed.
+
+## Run locally
+
+Start the API from the repository root:
+
+```bash
+go run ./cmd/contexta
+```
+
+In a second terminal, start the web app:
+
+```bash
+cd web && npm install && npm run dev
+```
+
+Open http://localhost:5173. The first start copies `seed/` (the Bill and Rewards demo products) into `.contexta/`. All changes are saved there. To reset the demo, stop the server and delete `.contexta/`.
+
+There is no sign-in yet. Choose who you are acting as in the top bar; the server enforces what that person may do.
+
+## Key commands
+
+| Command | Purpose |
+|---|---|
+| `go run ./cmd/contexta` | API on `127.0.0.1:8080` |
+| `cd web && npm run dev` | Web app on `5173`, proxying `/api` to the API |
+| `go test ./...` | Go tests (see [docs/testing.md](docs/testing.md)) |
+| `cd web && npm test` | Frontend tests |
+| `cd web && npm run typecheck` | TypeScript checks |
+| `cd web && npm run build` | Production build into `web/dist` |
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `CONTEXTA_ADDR` | `127.0.0.1:8080` | Listen address. Loopback because there is no authentication. |
+| `CONTEXTA_DATA_DIR` | `.contexta` | Persistent data directory |
+| `CONTEXTA_SEED_DIR` | `seed` | Copied into an empty data directory on first start; `off` disables it |
+| `CONTEXTA_STORAGE_MODE` | `local` | Only `local` exists; `github` refuses to start |
+| `CONTEXTA_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
+| `CONTEXTA_SHUTDOWN_TIMEOUT` | `10s` | Grace period on SIGINT/SIGTERM |
+
+## Known limitations
+
+- **No authentication.** "Acting as" is a demo identity sent in the `X-Contexta-Actor` header. Do not expose the server beyond localhost.
+- **No GitHub integration.** Approved content is stored as Markdown files, but no branches, commits or pull requests are created. Contributions show "no pull request".
+- **No MCP or agent API**, and **no AI summary**: the main context is generated deterministically.
+- Single-process file storage. Writes are serialized in memory, so do not run several servers on one data directory.
+- The web bundle is about 580 kB (mostly Markdown rendering), so Vite warns about chunk size.
+- The automated tests are written but **have not been run yet**.
+
+## Documentation
+
+- [Product model](docs/product-model.md): products, roles, capabilities, ownership
+- [Context lifecycle](docs/context-lifecycle.md): review, relationships, main-context generation
+- [Architecture](docs/architecture.md): components, storage, data flow
+- [Testing](docs/testing.md): coverage and commands
+- [Product discovery](docs/01-product-discovery.md): the original Phase 1 analysis

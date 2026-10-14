@@ -1,0 +1,72 @@
+{
+  "kind": "update",
+  "baseVersion": 4,
+  "summary": "BillerHub's migration to a new clearing platform raised p99 submit latency for utility billers to 7.2 s. With the current 5 s timeout, 3.1% of submissions time out and wait in reconciliation, delaying the customer's outcome by up to 15 minutes.",
+  "status": "pending_review",
+  "revision": 3,
+  "id": "CTR-001",
+  "productId": "bill",
+  "itemId": "INT-001",
+  "contributorId": "daniel-okafor",
+  "contributorRole": "backend-developer",
+  "reviewerId": "marcus-lee",
+  "reviewerReason": "Engineering Manager reviews technical context",
+  "createdAt": "2026-10-13T09:40:00Z",
+  "updatedAt": "2026-10-13T10:05:00Z",
+  "submittedAt": "2026-10-13T10:05:00Z",
+  "item": {
+    "id": "INT-001",
+    "title": "Provider timeouts and retries",
+    "summary": "BillerHub submit calls time out after 8 seconds; only connection failures are retried, at most twice.",
+    "product": "bill",
+    "capability": "provider-integration",
+    "category": "integration",
+    "owner": {
+      "person": "daniel-okafor",
+      "role": "backend-developer"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "human",
+      "author": "daniel-okafor"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Timeouts\n\n| Call | Timeout |\n|---|---|\n| `POST /bh/v3/payments` (submit) | **8 s** total, 1 s to connect |\n| `GET /bh/v3/payments/{ref}` (status) | 3 s |\n\nWhen the submit call times out, the payment moves to `processing` (BR-001). The reconciliation worker (ARCH-002) then resolves it.\n\n## Retries\n\n- Retry **only** on connection errors where no bytes were sent: at most 2 retries, with 200 ms and 800 ms backoff.\n- Never retry after the request body has been sent, even on a timeout, because the provider may already have accepted it. Poll the status endpoint instead.\n- `429 Too Many Requests` counts as a connection error for retry purposes.\n- Every retry reuses the same `X-BH-Request-Id` (INT-002).\n\n## Provider characteristics\n\n- Since BillerHub moved to its new clearing platform (notice BH-2026-114), p99 submit latency for **utility billers is 7.2 s**. Telecom billers remain at 3.8 s.\n- Rate limit: 50 requests per second per merchant ID.",
+    "references": [
+      {
+        "label": "BillerHub API reference v3, §4.2 Timeouts",
+        "url": "https://docs.billerhub.example/v3/timeouts"
+      },
+      {
+        "label": "Incident review INC-2291 (duplicate charges after retry)",
+        "url": "https://wiki.example.com/incidents/INC-2291"
+      },
+      {
+        "label": "BillerHub notice BH-2026-114 (clearing platform migration)",
+        "url": "https://status.billerhub.example/notices/BH-2026-114"
+      }
+    ],
+    "facts": [
+      {
+        "key": "provider.submit_timeout_seconds",
+        "value": "8"
+      },
+      {
+        "key": "provider.max_retries",
+        "value": "2"
+      }
+    ],
+    "relations": [
+      {
+        "type": "depends_on",
+        "target": "INT-002",
+        "pinnedVersion": 1
+      }
+    ]
+  }
+}

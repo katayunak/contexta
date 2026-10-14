@@ -1,0 +1,281 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.pickerField {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pickerField > span,
+.revisions > span {
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.revisions {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.revisions ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.revisions button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+  text-align: left;
+}
+
+.revisions button:hover {
+  border-color: var(--accent-border);
+}
+
+.revisions button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.revisions svg {
+  flex: none;
+  color: var(--violet);
+}
+
+.method {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.method svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--info);
+}
+
+.report {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.origin {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.originTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.version {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.contribution {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.facts {
+  margin-top: 6px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.facts caption {
+  margin-bottom: 4px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.facts th,
+.facts td {
+  padding: 4px 12px 4px 0;
+  text-align: left;
+}
+
+.before {
+  color: var(--danger);
+  text-decoration: line-through;
+}
+
+.after {
+  color: var(--ok);
+  font-weight: 650;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.section {
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.sectionTitle {
+  --s-fg: var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+}
+
+.sectionTitle svg {
+  color: var(--s-fg);
+}
+
+.sectionTitle[data-tone='violet'] {
+  --s-fg: var(--violet);
+}
+.sectionTitle[data-tone='warn'] {
+  --s-fg: var(--warn);
+}
+.sectionTitle[data-tone='ok'] {
+  --s-fg: var(--ok);
+}
+.sectionTitle[data-tone='danger'] {
+  --s-fg: var(--danger);
+}
+
+.count {
+  margin-left: auto;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--muted-soft);
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+}
+
+.hint {
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.empty {
+  margin-top: 10px;
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 0;
+  font-size: 13px;
+}
+
+.row + .row,
+.owner + .owner {
+  border-top: 1px solid var(--border);
+}
+
+.rowHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.reason {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.pair {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.owner {
+  display: flex;
+  gap: 10px;
+  padding: 9px 0;
+}
+
+.ownerName {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.ownerItems {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 2px;
+}
+
+.muted {
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+}
+
+@media (max-width: 960px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

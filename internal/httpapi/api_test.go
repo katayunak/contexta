@@ -1,0 +1,246 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"contexta/internal/app"
+	"contexta/internal/httpapi"
+	"contexta/internal/store"
+)
+
+type apiClient struct {
+	t       *testing.T
+	handler http.Handler
+}
+
+func newAPI(t *testing.T) *apiClient {
+	t.Helper()
+	st, err := store.Open(t.TempDir(), "../../seed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)
+	svc := app.NewService(st, app.WithClock(func() time.Time {
+		clock = clock.Add(time.Minute)
+		return clock
+	}))
+	if err := svc.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	return &apiClient{t: t, handler: httpapi.New(svc, httpapi.Meta{Version: "test", Storage: httpapi.StorageMeta{Mode: "local"}}, logger)}
+}
+
+// do sends a request. A non-empty body is sent as application/json.
+func (c *apiClient) do(method, path, actor, body string) *httptest.ResponseRecorder {
+	c.t.Helper()
+	var r io.Reader
+	if body != "" {
+		r = strings.NewReader(body)
+	}
+	req := httptest.NewRequest(method, path, r)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if actor != "" {
+		req.Header.Set(httpapi.ActorHeader, actor)
+	}
+	rec := httptest.NewRecorder()
+	c.handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatalf("decode %q: %v", rec.Body.String(), err)
+	}
+	return v
+}
+
+type errorResponse struct {
+	Error struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+		Fields  []struct {
+			Field   string `json:"field"`
+			Message string `json:"message"`
+		} `json:"fields"`
+	} `json:"error"`
+}
+
+func expectError(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) errorResponse {
+	t.Helper()
+	if rec.Code != status {
+		t.Fatalf("expected %d, got %d: %s", status, rec.Code, rec.Body.String())
+	}
+	e := decode[errorResponse](t, rec)
+	if e.Error.Code != code || e.Error.Message == "" {
+		t.Fatalf("expected error code %q with a message, got %+v", code, e.Error)
+	}
+	return e
+}
+
+const newRule = `{"item":{"title":"Saved biller limit","summary":"At most 50 saved billers.","body":"Rule","capability":"biller-management","category":"business_rule"}}`
+
+func TestHealthMetaAndProducts(t *testing.T) {
+	api := newAPI(t)
+	if rec := api.do("GET", "/api/health", "", ""); rec.Code != http.StatusOK {
+		t.Fatalf("health: %d", rec.Code)
+	}
+	meta := decode[httpapi.Meta](t, api.do("GET", "/api/meta", "", ""))
+	if meta.Storage.Mode != "local" || meta.Storage.GitHubConfigured {
+		t.Fatalf("meta must not claim GitHub: %+v", meta)
+	}
+	rec := api.do("GET", "/api/products", "", "")
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json; charset=utf-8" {
+		t.Fatalf("products: %d %s", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if got := decode[map[string][]app.ProductSummary](t, rec)["products"]; len(got) != 2 {
+		t.Fatalf("expected two products, got %d", len(got))
+	}
+	ov := decode[app.Overview](t, api.do("GET", "/api/products/bill/overview", "", ""))
+	if ov.MainContext.Revision != 1 || len(ov.MainContext.Sources) != 21 {
+		t.Fatalf("overview main context: r%d with %d sources", ov.MainContext.Revision, len(ov.MainContext.Sources))
+	}
+}
+
+func TestNotFound(t *testing.T) {
+	api := newAPI(t)
+	expectError(t, api.do("GET", "/api/products/missing/overview", "", ""), http.StatusNotFound, "not_found")
+	expectError(t, api.do("GET", "/api/products/bill/items/BR-999", "", ""), http.StatusNotFound, "not_found")
+	expectError(t, api.do("GET", "/api/products/bill/contributions/CTR-999", "", ""), http.StatusNotFound, "not_found")
+	expectError(t, api.do("GET", "/api/nothing-here", "", ""), http.StatusNotFound, "not_found")
+}
+
+func TestMutationsNeedAKnownActor(t *testing.T) {
+	api := newAPI(t)
+	expectError(t, api.do("POST", "/api/products/bill/contributions", "", newRule), http.StatusUnauthorized, "unauthenticated")
+	expectError(t, api.do("POST", "/api/products/bill/contributions", "nobody", newRule), http.StatusUnauthorized, "unauthenticated")
+}
+
+func TestPermissionsAreEnforced(t *testing.T) {
+	api := newAPI(t)
+	// Technical context is reviewed by the supervisor, not the PM.
+	e := expectError(t, api.do("POST", "/api/products/bill/contributions/CTR-001/review", "maya-chen", `{"decision":"approve"}`), http.StatusForbidden, "forbidden")
+	if strings.HasPrefix(e.Error.Message, "forbidden") {
+		t.Fatalf("the sentinel prefix should be stripped from messages: %q", e.Error.Message)
+	}
+	// Only leads manage the team; only members contribute.
+	expectError(t, api.do("PUT", "/api/products/bill/members/noah-kim", "daniel-okafor", `{"roles":["qa-engineer"]}`), http.StatusForbidden, "forbidden")
+	expectError(t, api.do("POST", "/api/products/bill/contributions", "noah-kim", newRule), http.StatusForbidden, "forbidden")
+}
+
+func TestValidationErrorsListFields(t *testing.T) {
+	api := newAPI(t)
+	body := `{"item":{"title":"","category":"business_rule","capability":"nope","references":[{"label":"x","url":"javascript:alert(1)"}]}}`
+	e := expectError(t, api.do("POST", "/api/products/bill/contributions", "daniel-okafor", body), http.StatusUnprocessableEntity, "validation_failed")
+	fields := map[string]bool{}
+	for _, f := range e.Error.Fields {
+		fields[f.Field] = true
+	}
+	for _, f := range []string{"title", "capability", "references[0].url"} {
+		if !fields[f] {
+			t.Errorf("expected a field error on %s, got %+v", f, e.Error.Fields)
+		}
+	}
+	expectError(t, api.do("POST", "/api/products/bill/contributions/CTR-003/review", "marcus-lee", `{"decision":"approve"}`), http.StatusConflict, "conflict")
+}
+
+func TestMalformedRequests(t *testing.T) {
+	api := newAPI(t)
+	req := httptest.NewRequest("POST", "/api/products/bill/contributions", strings.NewReader(newRule))
+	req.Header.Set(httpapi.ActorHeader, "daniel-okafor")
+	req.Header.Set("Content-Type", "text/plain")
+	rec := httptest.NewRecorder()
+	api.handler.ServeHTTP(rec, req)
+	expectError(t, rec, http.StatusUnsupportedMediaType, "unsupported_media_type")
+
+	expectError(t, api.do("POST", "/api/products/bill/contributions", "daniel-okafor", `{"item":`), http.StatusBadRequest, "bad_request")
+	expectError(t, api.do("POST", "/api/products/bill/contributions", "daniel-okafor", `{"item":{},"approved":true}`), http.StatusBadRequest, "bad_request")
+	expectError(t, api.do("POST", "/api/products/bill/contributions", "daniel-okafor", newRule+`{}`), http.StatusBadRequest, "bad_request")
+	expectError(t, api.do("GET", "/api/products/bill/items?limit=0", "", ""), http.StatusBadRequest, "bad_request")
+	expectError(t, api.do("GET", "/api/products/bill/items?q="+strings.Repeat("a", 201), "", ""), http.StatusBadRequest, "bad_request")
+	expectError(t, api.do("GET", "/api/products/bill/activity?group=everything", "", ""), http.StatusUnprocessableEntity, "validation_failed")
+}
+
+func TestConflicts(t *testing.T) {
+	api := newAPI(t)
+	// CTR-001 is pending review, so it can no longer be edited.
+	expectError(t, api.do("PUT", "/api/products/bill/contributions/CTR-001", "daniel-okafor", `{"item":{"title":"x","category":"integration"},"revision":3}`), http.StatusConflict, "conflict")
+	// INT-001 already has an open revision.
+	expectError(t, api.do("POST", "/api/products/bill/contributions", "daniel-okafor", `{"kind":"update","itemId":"INT-001","item":{"title":"x","category":"integration"}}`), http.StatusConflict, "conflict")
+}
+
+func TestContributionWorkflowOverHTTP(t *testing.T) {
+	api := newAPI(t)
+
+	rec := api.do("POST", "/api/products/bill/contributions", "maya-chen", newRule)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	created := decode[app.ContributionDetail](t, rec)
+	if created.ItemID != "BR-005" { // BR-004 is already taken by the seeded draft
+		t.Fatalf("expected BR-005, got %s", created.ItemID)
+	}
+
+	rec = api.do("POST", "/api/products/bill/contributions/"+created.ID+"/submit", "maya-chen", "")
+	submitted := decode[app.ContributionDetail](t, rec)
+	if rec.Code != http.StatusOK || submitted.Reviewer == nil || submitted.Reviewer.ID != "marcus-lee" {
+		t.Fatalf("the PM's own business rule goes to the supervisor: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = api.do("GET", "/api/products/bill/items?status=approved&capability=biller-management", "", "")
+	if list := decode[app.ItemList](t, rec); list.Total != 0 {
+		t.Fatalf("pending items are not approved context: %+v", list.Items)
+	}
+
+	rec = api.do("POST", "/api/products/bill/contributions/"+created.ID+"/review", "marcus-lee", `{"decision":"approve"}`)
+	if rec.Code != http.StatusOK || decode[app.ContributionDetail](t, rec).Status != "approved" {
+		t.Fatalf("approve: %d %s", rec.Code, rec.Body.String())
+	}
+
+	item := decode[app.ItemDetail](t, api.do("GET", "/api/products/bill/items/BR-005", "maya-chen", ""))
+	if !item.Official || item.Version != 1 || item.Approved == nil || item.Approved.By.ID != "marcus-lee" {
+		t.Fatalf("BR-005 should be official: %+v", item.ItemSummary)
+	}
+	mc := decode[app.MainContextView](t, api.do("GET", "/api/products/bill/main-context", "", ""))
+	if mc.Revision != 2 {
+		t.Fatalf("approval should regenerate the main context, got revision %d", mc.Revision)
+	}
+	for _, capability := range mc.Capabilities {
+		if capability.ID == "biller-management" && capability.Missing {
+			t.Fatalf("biller management now has approved context")
+		}
+	}
+	events := decode[map[string][]app.ActivityView](t, api.do("GET", "/api/products/bill/activity?group=reviews&limit=5", "", ""))["events"]
+	if len(events) == 0 || events[0].Kind != "review_approved" {
+		t.Fatalf("approval should be the latest review event: %+v", events)
+	}
+}
+
+func TestCreateProductOverHTTP(t *testing.T) {
+	api := newAPI(t)
+	body := `{"name":"Wallet","description":"Store cards.","problem":"Cards are scattered.","targetUsers":"Customers.","goals":["One wallet"],"productManagerId":"noah-kim","supervisorId":"marcus-lee","capabilities":[{"name":"Cards","description":""}]}`
+	rec := api.do("POST", "/api/products", "noah-kim", body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create product: %d %s", rec.Code, rec.Body.String())
+	}
+	p := decode[app.ProductDetail](t, rec)
+	if p.ID != "wallet" || p.ProductManager.ID != "noah-kim" || len(p.Capabilities) != 1 {
+		t.Fatalf("unexpected product %+v", p)
+	}
+	e := expectError(t, api.do("POST", "/api/products", "noah-kim", `{"name":"x"}`), http.StatusUnprocessableEntity, "validation_failed")
+	if len(e.Error.Fields) == 0 {
+		t.Fatalf("validation errors must list fields")
+	}
+}

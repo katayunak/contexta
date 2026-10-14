@@ -1,0 +1,48 @@
+import type { ActorRef, Category, ProductDetail } from '../api/types';
+import { categoryDomain } from './labels';
+
+export interface ReviewerPreview {
+  reviewer: ActorRef;
+  reason: string;
+}
+
+/**
+ * Previews who will review a contribution. Mirrors domain.RouteReviewer:
+ * product context → Product Manager, technical context → supervisor, other
+ * context → the requested reviewer or the supervisor; nobody reviews their own work.
+ */
+export function previewReviewer(
+  product: ProductDetail,
+  category: Category | '',
+  contributorId: string,
+  requestedId: string,
+): ReviewerPreview | undefined {
+  if (!category) return undefined;
+  const person = (id: string) => product.team.find((m) => m.person.id === id)?.person;
+  let id: string;
+  let reason: string;
+  switch (categoryDomain[category]) {
+    case 'product':
+      id = product.productManager.id;
+      reason = 'Product Manager reviews product and business context';
+      break;
+    case 'technical':
+      id = product.supervisor.id;
+      reason = `${product.supervisorTitle} reviews technical context`;
+      break;
+    default:
+      if (requestedId) {
+        id = requestedId;
+        reason = 'Reviewer requested by the contributor';
+      } else {
+        id = product.supervisor.id;
+        reason = `${product.supervisorTitle} is the default reviewer`;
+      }
+  }
+  if (id === contributorId) {
+    id = id === product.supervisor.id ? product.productManager.id : product.supervisor.id;
+    reason = 'Routed to the other product lead to avoid self-review';
+  }
+  const reviewer = person(id);
+  return reviewer ? { reviewer, reason } : undefined;
+}

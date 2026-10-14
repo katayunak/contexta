@@ -1,0 +1,94 @@
+// Package httpapi exposes the application service as a JSON HTTP API.
+// Handlers only parse requests, call the service and encode responses.
+package httpapi
+
+import (
+	"log/slog"
+	"net/http"
+
+	"contexta/internal/app"
+)
+
+// ActorHeader carries the acting person's ID. Contexta has no authentication
+// yet: the UI lets a user choose who they act as. Replace this with a
+// session identity before any shared deployment.
+const ActorHeader = "X-Contexta-Actor"
+
+// Meta describes the running instance, most importantly where its data
+// lives, so the UI never presents local data as GitHub-backed.
+type Meta struct {
+	Version string      `json:"version"`
+	Storage StorageMeta `json:"storage"`
+}
+
+type StorageMeta struct {
+	Mode             string `json:"mode"`
+	Label            string `json:"label"`
+	Description      string `json:"description"`
+	GitHubConfigured bool   `json:"githubConfigured"`
+}
+
+type handler struct {
+	svc  *app.Service
+	meta Meta
+	log  *slog.Logger
+}
+
+// New returns the API's root handler.
+func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
+	h := &handler{svc: svc, meta: meta, log: log}
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /api/health", h.health)
+	mux.HandleFunc("GET /api/meta", h.getMeta)
+
+	mux.HandleFunc("GET /api/people", h.listPeople)
+	mux.HandleFunc("POST /api/people", h.createPerson)
+
+	mux.HandleFunc("GET /api/products", h.listProducts)
+	mux.HandleFunc("POST /api/products", h.createProduct)
+	mux.HandleFunc("GET /api/products/{product}", h.getProduct)
+	mux.HandleFunc("PUT /api/products/{product}/brief", h.updateBrief)
+	mux.HandleFunc("PUT /api/products/{product}/leadership", h.setLeadership)
+	mux.HandleFunc("POST /api/products/{product}/roles", h.createRole)
+	mux.HandleFunc("POST /api/products/{product}/capabilities", h.addCapability)
+	mux.HandleFunc("PUT /api/products/{product}/members/{person}", h.setMember)
+	mux.HandleFunc("DELETE /api/products/{product}/members/{person}", h.removeMember)
+
+	mux.HandleFunc("GET /api/products/{product}/overview", h.overview)
+	mux.HandleFunc("GET /api/products/{product}/main-context", h.mainContext)
+	mux.HandleFunc("POST /api/products/{product}/main-context/regenerate", h.regenerateMainContext)
+	mux.HandleFunc("GET /api/products/{product}/graph", h.graph)
+
+	mux.HandleFunc("GET /api/products/{product}/items", h.listItems)
+	mux.HandleFunc("GET /api/products/{product}/items/{item}", h.getItem)
+	mux.HandleFunc("POST /api/products/{product}/items/{item}/verify-link", h.verifyLink)
+	mux.HandleFunc("POST /api/products/{product}/items/{item}/archive", h.archiveItem)
+
+	mux.HandleFunc("GET /api/products/{product}/contributions", h.listContributions)
+	mux.HandleFunc("POST /api/products/{product}/contributions", h.createContribution)
+	mux.HandleFunc("GET /api/products/{product}/contributions/{contribution}", h.getContribution)
+	mux.HandleFunc("PUT /api/products/{product}/contributions/{contribution}", h.updateContribution)
+	mux.HandleFunc("POST /api/products/{product}/contributions/{contribution}/submit", h.submitContribution)
+	mux.HandleFunc("POST /api/products/{product}/contributions/{contribution}/review", h.reviewContribution)
+	mux.HandleFunc("POST /api/products/{product}/contributions/{contribution}/assign", h.assignReviewer)
+	mux.HandleFunc("POST /api/products/{product}/contributions/{contribution}/archive", h.archiveContribution)
+
+	mux.HandleFunc("GET /api/products/{product}/impact", h.impact)
+	mux.HandleFunc("GET /api/products/{product}/activity", h.activity)
+
+	mux.HandleFunc("/api/", h.notFound)
+	return h.recoverPanics(h.logRequests(mux))
+}
+
+func (h *handler) health(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *handler) getMeta(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.meta)
+}
+
+func (h *handler) notFound(w http.ResponseWriter, r *http.Request) {
+	writeErrorBody(w, http.StatusNotFound, "not_found", "No API route matches "+r.Method+" "+r.URL.Path, nil)
+}

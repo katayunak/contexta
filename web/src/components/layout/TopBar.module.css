@@ -1,0 +1,44 @@
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: var(--topbar-height);
+  padding: 0 32px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(248, 246, 242, 0.88);
+  backdrop-filter: saturate(1.4) blur(8px);
+}
+
+.menuButton {
+  display: none;
+}
+
+.search {
+  flex: 0 1 420px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .topbar {
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .menuButton {
+    display: inline-flex;
+  }
+
+  .search {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar > nav {
+    display: none;
+  }
+}

@@ -1,0 +1,14 @@
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+
+# Frontend
+web/node_modules/
+web/dist/
+
+# Local runtime data (drafts, proposals, local working copy)
+.contexta/
+
+# Go build output
+/bin/

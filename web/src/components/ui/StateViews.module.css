@@ -1,0 +1,62 @@
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 460px;
+  margin: 64px auto;
+  text-align: center;
+}
+
+.state[data-compact] {
+  margin: 12px auto;
+  gap: 4px;
+}
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 4px;
+  border-radius: 12px;
+  background: var(--muted-soft);
+  color: var(--text-secondary);
+}
+
+.state[data-compact] .icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.icon[data-tone='danger'] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.title {
+  font-size: 15px;
+}
+
+.state[data-compact] .title {
+  font-size: 13.5px;
+}
+
+.message {
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  margin-bottom: 8px;
+}
+
+.spinner {
+  color: var(--accent);
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

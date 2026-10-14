@@ -1,0 +1,6 @@
+{"id": "EV-seed-001", "at": "2026-09-01T08:30:00Z", "actorId": "noah-kim", "kind": "product_created", "summary": "Created Rewards with Noah Kim as Product Manager and Daniel Okafor as Tech Lead."}
+{"id": "EV-seed-002", "at": "2026-09-01T08:40:00Z", "actorId": "noah-kim", "kind": "role_created", "summary": "Added custom role Tech Lead."}
+{"id": "EV-seed-003", "at": "2026-09-15T11:00:00Z", "actorId": "daniel-okafor", "kind": "review_approved", "summary": "Approved GOAL-001 v1: Make rewards visible at the moment of purchase.", "itemId": "GOAL-001"}
+{"id": "EV-seed-004", "at": "2026-09-22T16:00:00Z", "actorId": "daniel-okafor", "kind": "review_approved", "summary": "Approved BR-001 v1: Points per dollar.", "itemId": "BR-001"}
+{"id": "EV-seed-005", "at": "2026-10-08T13:00:00Z", "actorId": "daniel-okafor", "kind": "contribution_created", "summary": "Started a draft for new api contract API-001: GET /v1/points/balance.", "itemId": "API-001", "contributionId": "CTR-001"}
+{"id": "EV-seed-006", "at": "2026-10-08T13:30:00Z", "actorId": "daniel-okafor", "kind": "contribution_submitted", "summary": "Submitted API-001 for review by Noah Kim. Routed to the other product lead to avoid self-review.", "itemId": "API-001", "contributionId": "CTR-001"}

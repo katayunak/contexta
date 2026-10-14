@@ -1,0 +1,204 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.readOnly {
+  padding: 10px 14px;
+  border: 1px solid var(--info-border);
+  border-radius: var(--radius);
+  background: var(--info-soft);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.main,
+.aside {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.leads {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.leads li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-muted);
+}
+
+.leadRole {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.leadName {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.members {
+  display: flex;
+  flex-direction: column;
+}
+
+.member {
+  padding: 10px 0;
+}
+
+.member + .member {
+  border-top: 1px solid var(--border);
+}
+
+.memberMain {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.memberText {
+  flex: 1;
+  min-width: 0;
+}
+
+.memberName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.memberRoles {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.memberActions {
+  display: flex;
+  gap: 4px;
+}
+
+.memberEdit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0 0 38px;
+}
+
+.addForm {
+  margin-bottom: 14px;
+  padding: 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+}
+
+.roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.roles legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.roleOption {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.roleOption input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+
+.custom {
+  color: var(--info);
+  font-size: 11px;
+}
+
+.roleList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.roleName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.roleCount {
+  margin-left: auto;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.roleDescription {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.inlineForm {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.empty {
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+@media (max-width: 1000px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .leads {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .memberEdit {
+    margin-left: 0;
+  }
+}

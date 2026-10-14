@@ -1,0 +1,82 @@
+id: bill
+name: Bill
+description: >-
+  Lets customers view and pay their utility, telecom and credit-card bills from one place
+  on web, iOS and Android.
+brief:
+  problem: >-
+    Customers miss due dates and pay late fees because their bills arrive through different
+    channels and paying them means visiting each biller's website.
+  target_users: >-
+    Retail banking customers who pay recurring household bills, most of them on mobile.
+  goals:
+    - Customers pay their bills on time from one place.
+    - Every payment reaches a definitive outcome the customer can see.
+    - No customer is charged twice for the same bill.
+  scope:
+    - Paying billers on the BillerHub network from saved funding accounts
+    - Payment status tracking and notifications
+    - Duplicate-payment prevention
+  non_goals:
+    - Scheduled and recurring payments (planned for next quarter)
+    - Billers outside the BillerHub network
+    - Electronic bill presentment
+product_manager: maya-chen
+supervisor: marcus-lee
+supervisor_title: Engineering Manager
+roles:
+  - id: product-manager
+    name: Product Manager
+    description: "Owns product direction: goals, users, scope, business rules and acceptance criteria."
+  - id: engineering-manager
+    name: Engineering Manager
+    description: Supervises context governance and reviews technical context.
+  - id: backend-developer
+    name: Backend Developer
+    description: Architecture, APIs, data models and implementation constraints.
+  - id: frontend-developer
+    name: Frontend Developer
+    description: Web interfaces, user flows and client contracts.
+  - id: ios-developer
+    name: iOS Developer
+    description: iOS behavior and platform constraints.
+  - id: android-developer
+    name: Android Developer
+    description: Android behavior and platform constraints.
+  - id: qa-engineer
+    name: QA Engineer
+    description: Test scenarios, validation rules and acceptance coverage.
+  - id: designer
+    name: Product Designer
+    description: UX decisions and design specifications.
+  - id: devops-engineer
+    name: DevOps Engineer
+    description: Deployment, observability, reliability and operational constraints.
+capabilities:
+  - id: payments
+    name: Payments
+    description: Creating, submitting and processing bill payments and reporting their outcome.
+  - id: duplicate-prevention
+    name: Duplicate prevention
+    description: Detecting and blocking accidental repeat payments across retries, devices and channels.
+  - id: provider-integration
+    name: Provider integration
+    description: Timeouts, retries, idempotency and reconciliation with the BillerHub provider network.
+  - id: biller-management
+    name: Biller management
+    description: Adding, naming and removing the billers a customer pays.
+  - id: operations
+    name: Operations
+    description: SLOs, alerting and runbooks that keep payment processing healthy.
+team:
+  - { person: maya-chen, roles: [product-manager] }
+  - { person: marcus-lee, roles: [engineering-manager] }
+  - { person: daniel-okafor, roles: [backend-developer] }
+  - { person: sofia-rossi, roles: [frontend-developer] }
+  - { person: kenji-watanabe, roles: [ios-developer] }
+  - { person: priya-raman, roles: [android-developer] }
+  - { person: amara-nwosu, roles: [qa-engineer] }
+  - { person: lena-park, roles: [designer] }
+  - { person: lucas-meyer, roles: [devops-engineer] }
+created_at: 2026-06-02T09:00:00Z
+created_by: maya-chen
