@@ -4,30 +4,86 @@ import type {
   ContributionStatus,
   Epistemic,
   Lifecycle,
+  Platform,
   RelationType,
   ReviewDecision,
 } from '../api/types';
 
 export type ReviewDomain = 'product' | 'technical' | 'other';
+export type CategoryGroup = 'product' | 'engineering' | 'backend' | 'client' | 'qa';
 
-/** Mirrors internal/domain/category.go. */
-export const categories: { id: Category; label: string; domain: ReviewDomain }[] = [
-  { id: 'product_goal', label: 'Product goal', domain: 'product' },
-  { id: 'user_need', label: 'User need', domain: 'product' },
-  { id: 'scope', label: 'Scope and priorities', domain: 'product' },
-  { id: 'business_rule', label: 'Business rule', domain: 'product' },
-  { id: 'product_decision', label: 'Product decision', domain: 'product' },
-  { id: 'acceptance_criteria', label: 'Acceptance criteria', domain: 'product' },
-  { id: 'ux_design', label: 'UX design', domain: 'other' },
-  { id: 'client_behavior', label: 'Client behavior', domain: 'technical' },
-  { id: 'architecture', label: 'Architecture', domain: 'technical' },
-  { id: 'api_contract', label: 'API contract', domain: 'technical' },
-  { id: 'data_model', label: 'Data model', domain: 'technical' },
-  { id: 'integration', label: 'Integration', domain: 'technical' },
-  { id: 'technical_decision', label: 'Technical decision', domain: 'technical' },
-  { id: 'technical_constraint', label: 'Technical constraint', domain: 'technical' },
-  { id: 'operations', label: 'Operations', domain: 'technical' },
-  { id: 'qa_scenario', label: 'QA scenario', domain: 'other' },
+/** Mirrors domain.CategoryGroups: the part of the product a category describes. */
+export const categoryGroups: { id: CategoryGroup; label: string }[] = [
+  { id: 'product', label: 'Product' },
+  { id: 'engineering', label: 'Engineering practices' },
+  { id: 'backend', label: 'Backend' },
+  { id: 'client', label: 'Frontend and mobile' },
+  { id: 'qa', label: 'QA' },
+];
+
+interface CategoryDef {
+  id: Category;
+  label: string;
+  group: CategoryGroup;
+  domain: ReviewDomain;
+  description: string;
+}
+
+const P = (id: Category, label: string, description: string): CategoryDef => ({ id, label, group: 'product', domain: 'product', description });
+const E = (id: Category, label: string, description: string): CategoryDef => ({ id, label, group: 'engineering', domain: 'technical', description });
+const B = (id: Category, label: string, description: string): CategoryDef => ({ id, label, group: 'backend', domain: 'technical', description });
+const C = (id: Category, label: string, description: string): CategoryDef => ({ id, label, group: 'client', domain: 'technical', description });
+const Q = (id: Category, label: string, description: string): CategoryDef => ({ id, label, group: 'qa', domain: 'other', description });
+
+/** Mirrors internal/domain/category.go, in display order. */
+export const categories: CategoryDef[] = [
+  P('product_goal', 'Product goal', 'Why the product exists and what it must achieve.'),
+  P('user_need', 'User need', 'Who the users are and what they need from the product.'),
+  P('scope', 'Scope and priorities', 'What is in and out of a release, and in which order.'),
+  P('business_rule', 'Business rule', 'A rule the product must enforce, such as limits, fees or allowed states.'),
+  P('product_decision', 'Product decision', 'A product choice and the reasons behind it.'),
+  P('acceptance_criteria', 'Acceptance criteria', 'Conditions a feature must meet to be accepted.'),
+  P('ux_design', 'UI/UX design', 'Screens, user flows, interaction and visual design decisions.'),
+
+  E('code_structure', 'Code structure', 'How repositories, modules, packages and layers are organized.'),
+  E('coding_conventions', 'Coding conventions and naming', 'Naming, patterns, error handling and other rules for writing code.'),
+  E('code_style', 'Code style and formatting', 'Formatters, linters and style rules enforced in reviews and CI.'),
+  E('testing_strategy', 'Testing strategy', 'How code is tested: unit, integration and end-to-end tests, mocks, coverage.'),
+  E('dev_workflow', 'Development workflow', 'Branching, commits, code review and definition of done.'),
+  E('build_release', 'Build, CI and release', 'Build tooling, CI pipelines, environments and how releases ship.'),
+  E('dependencies', 'Dependencies and tooling', 'Libraries, frameworks and tools in use, their versions and why.'),
+  E('security', 'Security and privacy', 'Secrets, personal data, threat model and secure coding rules.'),
+  E('technical_decision', 'Technical decision', 'An architecture decision record: the choice, options and trade-offs.'),
+  E('technical_constraint', 'Technical constraint', 'A limit the implementation must respect, such as a timeout or a quota.'),
+
+  B('architecture', 'Architecture', 'Services, components and how requests flow between them.'),
+  B('api_contract', 'API contract', 'Endpoints, requests, responses, errors and versioning.'),
+  B('data_model', 'Data model', 'Domain entities, their fields, relationships and states.'),
+  B('database', 'Database and migrations', 'Schemas, indexes, queries, transactions and migration rules.'),
+  B('caching', 'Caching', 'What is cached where, keys, expiry and invalidation.'),
+  B('messaging', 'Messaging and events', 'Queues, topics, event schemas and delivery guarantees.'),
+  B('background_jobs', 'Background jobs and scheduling', 'Workers, cron jobs, retries and idempotency.'),
+  B('integration', 'Third-party integration', 'External providers and services: contracts, timeouts and retries.'),
+  B('auth', 'Authentication and authorization', 'Sign-in, tokens, sessions, roles and permissions.'),
+  B('performance', 'Performance and scaling', 'Latency budgets, load, capacity and scaling behavior.'),
+  B('operations', 'Operations and observability', 'Deployment, infrastructure, logs, metrics, alerts and runbooks.'),
+
+  C('client_architecture', 'App architecture', 'How the web, iOS or Android app is structured: modules, layers, patterns.'),
+  C('client_behavior', 'Screen and flow behavior', 'What a screen or flow does, its states, errors and edge cases.'),
+  C('ui_components', 'UI components and design system', 'Shared components, design tokens, theming and usage rules.'),
+  C('state_management', 'State management', 'Where state lives, how it changes and how screens stay in sync.'),
+  C('navigation', 'Navigation and deep links', 'Routes, screen navigation, deep and universal links.'),
+  C('client_networking', 'Networking and API client', 'How the app calls the backend: clients, timeouts, retries, auth tokens.'),
+  C('local_storage', 'Local storage and offline', 'What is stored on the device, caching, offline mode and sync.'),
+  C('push_background', 'Push notifications and background work', 'Notifications, background refresh and app lifecycle handling.'),
+  C('accessibility', 'Accessibility', 'Screen readers, contrast, dynamic type and keyboard support.'),
+  C('localization', 'Localization', 'Languages, translations, formats for dates, numbers and currency.'),
+  C('app_release', 'App release and distribution', 'App store and web releases, versioning, feature flags and rollouts.'),
+
+  Q('qa_scenario', 'QA scenario', 'Test cases with steps and expected results.'),
+  Q('test_plan', 'Test plan', 'What will be tested for a release or feature, how and by whom.'),
+  Q('test_environment', 'Test data and environments', 'Test accounts, data sets, devices and environments.'),
+  Q('known_issue', 'Known issue', 'A known bug or limitation, its impact and any workaround.'),
 ];
 
 export const categoryLabel = Object.fromEntries(categories.map((c) => [c.id, c.label])) as Record<Category, string>;
@@ -35,12 +91,70 @@ export const categoryDomain = Object.fromEntries(categories.map((c) => [c.id, c.
   Category,
   ReviewDomain
 >;
+export const categoryDescription = Object.fromEntries(categories.map((c) => [c.id, c.description])) as Record<Category, string>;
 
-export const domainLabel: Record<ReviewDomain, string> = {
-  product: 'Product and business context',
-  technical: 'Technical context',
-  other: 'Other context',
+/** The category groups most relevant to a platform section, so they can be listed first. */
+export function sectionGroups(section: PlatformSection): CategoryGroup[] {
+  switch (section) {
+    case 'backend':
+      return ['backend', 'engineering'];
+    case 'frontend':
+    case 'android':
+    case 'ios':
+      return ['client', 'engineering'];
+    default:
+      return [];
+  }
+}
+
+/** Mirrors internal/domain/platform.go. */
+export const platforms: { id: Platform; label: string; description: string }[] = [
+  { id: 'backend', label: 'Backend', description: 'Services, APIs, data models, integrations and operations.' },
+  { id: 'frontend', label: 'Frontend', description: 'Web app screens, flows and client contracts.' },
+  { id: 'android', label: 'Android', description: 'Android app behavior and platform constraints.' },
+  { id: 'ios', label: 'iOS', description: 'iOS app behavior and platform constraints.' },
+];
+
+export const platformLabel = Object.fromEntries(platforms.map((p) => [p.id, p.label])) as Record<Platform, string>;
+
+/** Context sections for adding context: shared context plus one per platform. */
+export type PlatformSection = Platform | 'shared';
+
+export const platformSections: { id: PlatformSection; label: string; description: string }[] = [
+  { id: 'shared', label: 'Shared', description: 'Applies to every platform: goals, business rules, UX, QA scenarios.' },
+  ...platforms,
+];
+
+export function isPlatformSection(value: string | null): value is PlatformSection {
+  return platformSections.some((s) => s.id === value);
+}
+
+/** The platforms a section stands for: none for shared context. */
+export function sectionPlatforms(section: PlatformSection): Platform[] {
+  return section === 'shared' ? [] : [section];
+}
+
+/** Mirrors domain.RolePlatform: the platform a standard role usually works on. */
+const rolePlatform: Record<string, Platform> = {
+  'backend-developer': 'backend',
+  'frontend-developer': 'frontend',
+  'android-developer': 'android',
+  'ios-developer': 'ios',
 };
+
+/** The section someone most likely adds context for, from their roles. */
+export function defaultSection(roleIds: string[]): PlatformSection {
+  for (const id of roleIds) {
+    const p = rolePlatform[id];
+    if (p) return p;
+  }
+  return 'shared';
+}
+
+/** Orders platforms as the server does, without duplicates. */
+export function normalizePlatforms(values: Platform[]): Platform[] {
+  return platforms.map((p) => p.id).filter((id) => values.includes(id));
+}
 
 export const contributionStatusLabel: Record<ContributionStatus, string> = {
   draft: 'Draft',

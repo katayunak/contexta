@@ -6,6 +6,7 @@ import { CreateProductPage } from './features/catalog/CreateProductPage';
 import { ProductCatalogPage } from './features/catalog/ProductCatalogPage';
 import { ContributePage } from './features/contribute/ContributePage';
 import { ContributionEditorPage } from './features/contribute/ContributionEditorPage';
+import { ImportPage } from './features/contribute/ImportPage';
 import { ExplorerPage } from './features/explorer/ExplorerPage';
 import { ItemDetailPage } from './features/explorer/ItemDetailPage';
 import { ImpactPage } from './features/impact/ImpactPage';
@@ -31,6 +32,7 @@ export function AppRoutes() {
         <Route path="items/:itemId" element={<ItemDetailPage />} />
         <Route path="contribute" element={<ContributePage />} />
         <Route path="contribute/new" element={<ContributionEditorPage />} />
+        <Route path="contribute/import" element={<ImportPage />} />
         <Route path="contribute/:contributionId" element={<ContributionEditorPage />} />
         <Route path="reviews" element={<ReviewQueuePage />} />
         <Route path="reviews/:contributionId" element={<ReviewDetailPage />} />

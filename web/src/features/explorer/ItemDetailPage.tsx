@@ -9,6 +9,8 @@ import { useActor } from '../../app/actor';
 import { ActivityList } from '../../components/activity/ActivityList';
 import { CategoryIcon } from '../../components/items/CategoryIcon';
 import { ItemLink } from '../../components/items/ItemLink';
+import { capabilityName } from '../../components/items/CapabilityOptions';
+import { PlatformBadges } from '../../components/items/Platforms';
 import { ApprovalStatusBadge, ItemBadges, ValidationBadge } from '../../components/items/StatusBadges';
 import { useShell } from '../../components/layout/shellContext';
 import { Badge } from '../../components/ui/Badge';
@@ -46,7 +48,6 @@ export function ItemDetailPage() {
   }
   if (!item) return null;
 
-  const capability = product.capabilities.find((c) => c.id === item.capability);
   const openContribution = item.contributions.find((c) => ['draft', 'pending_review', 'changes_requested'].includes(c.status));
   const afterChange = () => {
     refresh();
@@ -189,7 +190,11 @@ export function ItemDetailPage() {
                 {item.owner.name} <span className={styles.muted}>{item.owner.roleName}</span>
               </dd>
               <dt>Capability</dt>
-              <dd>{capability?.name ?? item.capability}</dd>
+              <dd>{capabilityName(product, item.capability)}</dd>
+              <dt>Platforms</dt>
+              <dd>
+                <PlatformBadges platforms={item.platforms} showShared />
+              </dd>
               <dt>Approval</dt>
               <dd>
                 {item.approved ? (

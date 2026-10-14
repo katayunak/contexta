@@ -12,10 +12,13 @@ func TestDraftValidationIsRelaxedButSubmissionIsStrict(t *testing.T) {
 		t.Fatalf("a titled draft should be valid, got %v", err)
 	}
 	fields := fieldErrors(t, draft.Validate())
-	for _, f := range []string{"summary", "capability", "owner.person", "owner.role", "version", "provenance.author", "updated.at"} {
+	for _, f := range []string{"summary", "owner.person", "owner.role", "version", "provenance.author", "updated.at"} {
 		if _, ok := fields[f]; !ok {
 			t.Errorf("strict validation should require %s, got %v", f, fields)
 		}
+	}
+	if _, ok := fields["capability"]; ok {
+		t.Errorf("a capability is optional: items without one apply to the whole product")
 	}
 }
 

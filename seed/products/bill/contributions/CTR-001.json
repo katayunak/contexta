@@ -21,6 +21,7 @@
     "product": "bill",
     "capability": "provider-integration",
     "category": "integration",
+    "platforms": ["backend"],
     "owner": {
       "person": "daniel-okafor",
       "role": "backend-developer"

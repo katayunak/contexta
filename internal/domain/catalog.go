@@ -79,7 +79,7 @@ func NewCatalog(product Product, items []Item) *Catalog {
 		if it.Lifecycle == LifecycleArchived {
 			continue
 		}
-		if _, ok := product.Capability(it.Capability); !ok {
+		if _, ok := product.Capability(it.Capability); it.Capability != "" && !ok {
 			c.addIssue(IssueUnknownCapability, it.ID, fmt.Sprintf("capability %q is not defined for %s", it.Capability, product.Name))
 		}
 		if !product.HasRole(it.Owner.PersonID, it.Owner.RoleID) {

@@ -138,6 +138,7 @@ func (h *handler) listItems(w http.ResponseWriter, r *http.Request) {
 		Text:       text,
 		Capability: q.Get("capability"),
 		Category:   q.Get("category"),
+		Platform:   q.Get("platform"),
 		Role:       q.Get("role"),
 		Status:     q.Get("status"),
 		Relation:   q.Get("relation"),
@@ -232,6 +233,26 @@ func (h *handler) assignReviewer(w http.ResponseWriter, r *http.Request) {
 func (h *handler) archiveContribution(w http.ResponseWriter, r *http.Request) {
 	c, err := h.svc.ArchiveContribution(r.Context(), actor(r), r.PathValue("product"), r.PathValue("contribution"))
 	h.respond(w, r, http.StatusOK, c, err)
+}
+
+// Imports
+
+func (h *handler) previewImport(w http.ResponseWriter, r *http.Request) {
+	var in app.ImportPreviewInput
+	if !h.decodeLimit(w, r, &in, maxImportBytes) {
+		return
+	}
+	preview, err := h.svc.PreviewImport(r.Context(), actor(r), r.PathValue("product"), in)
+	h.respond(w, r, http.StatusOK, preview, err)
+}
+
+func (h *handler) importDrafts(w http.ResponseWriter, r *http.Request) {
+	var in app.ImportInput
+	if !h.decodeLimit(w, r, &in, maxImportBytes) {
+		return
+	}
+	result, err := h.svc.Import(r.Context(), actor(r), r.PathValue("product"), in)
+	h.respond(w, r, http.StatusCreated, result, err)
 }
 
 // Impact and activity

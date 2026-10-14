@@ -119,7 +119,7 @@ func TestRejectedContributionsNeverBecomeContext(t *testing.T) {
 	}
 
 	mc, _ := svc.MainContext(ctx, "bill")
-	if !section(t, mc, domain.SectionTechnical).Missing || len(mc.Sources) != 0 {
+	if !section(t, mc, domain.SectionBackend).Missing || len(mc.Sources) != 0 {
 		t.Fatalf("rejected content must not enter the main context")
 	}
 	list, _ := svc.ListItems(ctx, "bill", app.ItemFilter{})

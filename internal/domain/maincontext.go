@@ -28,6 +28,7 @@ type ContextEntry struct {
 	Summary    string
 	Category   Category
 	Capability string
+	Platforms  []Platform
 	Epistemic  Epistemic
 	Facts      []Fact
 	StaleLinks int
@@ -151,6 +152,7 @@ func (MainContextGenerator) Generate(c *Catalog) MainContext {
 			Summary:    it.Summary,
 			Category:   it.Category,
 			Capability: it.Capability,
+			Platforms:  it.Platforms,
 			Epistemic:  it.Epistemic,
 			Facts:      it.Facts,
 			StaleLinks: c.StaleCount(it.ID),
@@ -225,7 +227,11 @@ func (MainContextGenerator) Generate(c *Catalog) MainContext {
 	return mc
 }
 
+// capRank orders whole-product items first, then items by capability.
 func capRank(order map[string]int, id string) int {
+	if id == "" {
+		return -1
+	}
 	if r, ok := order[id]; ok {
 		return r
 	}

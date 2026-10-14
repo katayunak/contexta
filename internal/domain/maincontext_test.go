@@ -63,7 +63,7 @@ func TestMainContextMarksMissingSectionsInsteadOfInventing(t *testing.T) {
 	if section(t, mc, domain.SectionPurpose).Missing {
 		t.Fatalf("purpose has an approved goal")
 	}
-	for _, id := range []domain.SectionID{domain.SectionUsers, domain.SectionScope, domain.SectionBusinessRule, domain.SectionTechnical, domain.SectionQA} {
+	for _, id := range []domain.SectionID{domain.SectionUsers, domain.SectionScope, domain.SectionBusinessRule, domain.SectionEngineering, domain.SectionBackend, domain.SectionClients, domain.SectionQA} {
 		s := section(t, mc, id)
 		if !s.Missing || len(s.Entries) != 0 {
 			t.Errorf("%s should be missing with no entries, got %+v", id, s)
@@ -85,8 +85,9 @@ func TestMainContextGroupsCategoriesIntoSections(t *testing.T) {
 		item("USER-001", domain.CategoryUserNeed, 1),
 		item("DEC-001", domain.CategoryProductDecision, 1),
 		item("DES-001", domain.CategoryUXDesign, 1),
-		item("API-001", domain.CategoryAPIContract, 1),
-		item("OPS-001", domain.CategoryOperations, 1),
+		item("CONV-001", domain.CategoryCodingConventions, 1),
+		item("DB-001", domain.CategoryDatabase, 1),
+		item("NAV-001", domain.CategoryNavigation, 1),
 		item("REQ-001", domain.CategoryAcceptanceCriteria, 1),
 		item("QA-001", domain.CategoryQAScenario, 1),
 	)
@@ -94,8 +95,9 @@ func TestMainContextGroupsCategoriesIntoSections(t *testing.T) {
 		domain.SectionUsers:        "USER-001",
 		domain.SectionBusinessRule: "DEC-001",
 		domain.SectionUX:           "DES-001",
-		domain.SectionTechnical:    "API-001",
-		domain.SectionQuality:      "OPS-001",
+		domain.SectionEngineering:  "CONV-001",
+		domain.SectionBackend:      "DB-001",
+		domain.SectionClients:      "NAV-001",
 	}
 	for id, itemID := range want {
 		if e := section(t, mc, id).Entries; len(e) != 1 || e[0].ItemID != itemID {

@@ -18,7 +18,8 @@ export function Breadcrumbs() {
   const crumbs: Crumb[] = [{ label: product.name, to: `${base}/overview` }];
   const sectionPath = section === 'items' ? 'explorer' : section;
   crumbs.push({ label: sectionLabel[section] ?? 'Not found', to: `${base}/${sectionPath}` });
-  if (sub) crumbs.push({ label: sub === 'new' ? 'New contribution' : decodeURIComponent(sub), mono: sub !== 'new' });
+  const named: Record<string, string> = { new: 'New contribution', import: 'Add context' };
+  if (sub) crumbs.push({ label: named[sub] ?? decodeURIComponent(sub), mono: !named[sub] });
 
   return (
     <nav aria-label="Breadcrumb" className={styles.breadcrumbs}>

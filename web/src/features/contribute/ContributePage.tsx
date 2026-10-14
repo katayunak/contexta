@@ -1,9 +1,10 @@
-import { PencilLine, Plus } from 'lucide-react';
-import { Link } from 'react-router';
+import { CircleCheck, FileUp, PencilLine, Plus } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router';
 import type { ContributionStatus, ContributionSummary } from '../../api/types';
 import { useApi } from '../../api/useApi';
 import { useActor } from '../../app/actor';
 import { CategoryIcon } from '../../components/items/CategoryIcon';
+import { PlatformBadges, platformIcon } from '../../components/items/Platforms';
 import { ApprovalStatusBadge } from '../../components/items/StatusBadges';
 import { useShell } from '../../components/layout/shellContext';
 import { ButtonLink } from '../../components/ui/Button';
@@ -11,7 +12,7 @@ import { Card } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { formatRelative } from '../../lib/format';
-import { categoryLabel } from '../../lib/labels';
+import { categoryLabel, defaultSection, platformSections, plural } from '../../lib/labels';
 import styles from './ContributePage.module.css';
 
 const groups: { title: string; statuses: ContributionStatus[]; hint: string }[] = [
@@ -25,10 +26,12 @@ const groups: { title: string; statuses: ContributionStatus[]; hint: string }[] 
 export function ContributePage() {
   const { product, membership } = useShell();
   const { actorId, actor } = useActor();
+  const [params] = useSearchParams();
   const { data, error, loading, reload } = useApi<{ contributions: ContributionSummary[] }>(
     actorId ? `/api/products/${product.id}/contributions?contributor=${encodeURIComponent(actorId)}` : null,
   );
   const contributions = data?.contributions ?? [];
+  const imported = Number(params.get('imported') ?? 0);
 
   return (
     <div className={styles.page}>
@@ -38,12 +41,47 @@ export function ContributePage() {
         description="Add context from your own work: requirements, decisions, contracts, behaviors, scenarios and constraints. Drafts are reviewed before they become official."
         actions={
           membership && (
-            <ButtonLink to={`/p/${product.id}/contribute/new`} variant="primary" icon={Plus}>
-              New contribution
-            </ButtonLink>
+            <>
+              <ButtonLink to={`/p/${product.id}/contribute/new`} icon={Plus}>
+                Write manually
+              </ButtonLink>
+              <ButtonLink
+                to={`/p/${product.id}/contribute/import?platform=${defaultSection(membership.roles.map((r) => r.id))}`}
+                variant="primary"
+                icon={FileUp}
+              >
+                Upload or paste context
+              </ButtonLink>
+            </>
           )
         }
       />
+      {imported > 0 && (
+        <p className={styles.notice} role="status">
+          <CircleCheck size={16} aria-hidden="true" />
+          {params.get('submitted')
+            ? `Imported ${plural(imported, 'draft', 'drafts')} and submitted them for review.`
+            : `Imported ${plural(imported, 'draft', 'drafts')}. Check them, then submit each for review.`}
+        </p>
+      )}
+      {membership && (
+        <Card title="Add context" description="Upload or paste files you already have. Each file becomes a draft in the section you choose.">
+          <ul className={styles.sections}>
+            {platformSections.map((s) => {
+              const Icon = platformIcon[s.id];
+              return (
+                <li key={s.id}>
+                  <Link to={`/p/${product.id}/contribute/import?platform=${s.id}`} className={styles.sectionLink}>
+                    <Icon size={18} aria-hidden="true" />
+                    <span className={styles.sectionName}>{s.label}</span>
+                    <span className={styles.sectionText}>{s.description}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      )}
       {!membership ? (
         <EmptyState
           icon={PencilLine}
@@ -58,10 +96,10 @@ export function ContributePage() {
         <EmptyState
           icon={PencilLine}
           title="You have no contributions yet"
-          message="Start with what you know best. Your role does not limit the category you can contribute."
+          message="Start with what you know best: upload or paste a file in one of the sections above, or write a contribution by hand. Your role does not limit the category you can contribute."
           action={
-            <ButtonLink to={`/p/${product.id}/contribute/new`} variant="primary" icon={Plus}>
-              New contribution
+            <ButtonLink to={`/p/${product.id}/contribute/new`} icon={Plus}>
+              Write manually
             </ButtonLink>
           }
         />
@@ -97,7 +135,7 @@ function ContributionRow({ contribution: c, productId }: { contribution: Contrib
           {c.title || 'Untitled'}
         </Link>
         <p className={styles.meta}>
-          <CategoryIcon category={c.category} size={13} /> {categoryLabel[c.category]} ·{' '}
+          <PlatformBadges platforms={c.platforms} /> <CategoryIcon category={c.category} size={13} /> {categoryLabel[c.category]} ·{' '}
           {c.kind === 'update' ? `revision of v${c.baseVersion}` : 'new item'} · as {c.contributor.roleName} · updated{' '}
           {formatRelative(c.updatedAt)}
           {c.reviewer && <> · reviewer {c.reviewer.name}</>}

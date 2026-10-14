@@ -38,7 +38,7 @@ React + TypeScript (web/)  ──/api (JSON, X-Contexta-Actor)──▶  Go API 
 
 - There is no authentication. The acting person comes from a header and must exist; the domain enforces membership, lead and reviewer rules. Replace the header with a session identity before any shared deployment.
 - The server binds to loopback by default. Mutations require a JSON content type and a custom header, which blocks simple cross-site form posts.
-- Request bodies are capped at 1 MiB and reject unknown fields. Reference links must be http(s), and Markdown is rendered without raw HTML.
+- Request bodies are capped at 1 MiB (4 MiB for `/imports`) and reject unknown fields. Reference links must be http(s), and Markdown is rendered without raw HTML.
 
 ## Frontend
 

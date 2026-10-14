@@ -35,3 +35,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.startActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}

@@ -31,6 +31,7 @@
     "product": "bill",
     "capability": "payments",
     "category": "client_behavior",
+    "platforms": ["frontend"],
     "owner": {
       "person": "sofia-rossi",
       "role": "frontend-developer"

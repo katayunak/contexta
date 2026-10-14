@@ -4,6 +4,8 @@ import { Link } from 'react-router';
 import { apiSend } from '../../api/client';
 import type { Category, MainContext, SectionId } from '../../api/types';
 import { useSubmit } from '../../api/useSubmit';
+import { capabilityName } from '../../components/items/CapabilityOptions';
+import { PlatformBadges } from '../../components/items/Platforms';
 import { EpistemicBadge } from '../../components/items/StatusBadges';
 import { ItemLink } from '../../components/items/ItemLink';
 import { useShell } from '../../components/layout/shellContext';
@@ -21,8 +23,9 @@ const sectionCategory: Partial<Record<SectionId, Category>> = {
   scope: 'scope',
   business_rules: 'business_rule',
   ux: 'ux_design',
-  technical_contracts: 'api_contract',
-  quality_constraints: 'operations',
+  engineering: 'coding_conventions',
+  backend: 'architecture',
+  clients: 'client_architecture',
   qa_acceptance: 'acceptance_criteria',
 };
 
@@ -39,7 +42,6 @@ interface MainContextPanelProps {
 export function MainContextPanel({ mainContext: mc, onRegenerated }: MainContextPanelProps) {
   const { product, membership } = useShell();
   const regenerate = useSubmit();
-  const capabilityName = (id: string) => product.capabilities.find((c) => c.id === id)?.name ?? id;
 
   const onRegenerate = async () => {
     const result = await regenerate.run(() =>
@@ -145,6 +147,7 @@ export function MainContextPanel({ mainContext: mc, onRegenerated }: MainContext
                     <div className={styles.entryHead}>
                       <ItemLink id={e.itemId} title={e.title} />
                       <span className={styles.version}>v{e.version}</span>
+                      <PlatformBadges platforms={e.platforms} />
                       {e.epistemic !== 'decided' && <EpistemicBadge state={e.epistemic} />}
                       {e.staleLinks > 0 && (
                         <Badge tone="warn" icon={TriangleAlert}>
@@ -153,7 +156,7 @@ export function MainContextPanel({ mainContext: mc, onRegenerated }: MainContext
                       )}
                     </div>
                     <p className={styles.entrySummary}>{e.summary}</p>
-                    <p className={styles.entryMeta}>{capabilityName(e.capability)}</p>
+                    <p className={styles.entryMeta}>{capabilityName(product, e.capability)}</p>
                     {e.facts.length > 0 && (
                       <ul className={styles.facts} aria-label="Key facts">
                         {e.facts.map((f) => (

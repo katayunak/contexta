@@ -5,6 +5,7 @@ summary: The payments service persists each payment, calls BillerHub within the 
 product: bill
 capability: payments
 category: architecture
+platforms: [backend]
 owner: { person: daniel-okafor, role: backend-developer }
 epistemic: decided
 lifecycle: active

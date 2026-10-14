@@ -42,15 +42,16 @@ type SectionView struct {
 }
 
 type EntryView struct {
-	ItemID     string           `json:"itemId"`
-	Version    int              `json:"version"`
-	Title      string           `json:"title"`
-	Summary    string           `json:"summary"`
-	Category   domain.Category  `json:"category"`
-	Capability string           `json:"capability"`
-	Epistemic  domain.Epistemic `json:"epistemic"`
-	Facts      []FactView       `json:"facts"`
-	StaleLinks int              `json:"staleLinks"`
+	ItemID     string            `json:"itemId"`
+	Version    int               `json:"version"`
+	Title      string            `json:"title"`
+	Summary    string            `json:"summary"`
+	Category   domain.Category   `json:"category"`
+	Capability string            `json:"capability"`
+	Platforms  []domain.Platform `json:"platforms"`
+	Epistemic  domain.Epistemic  `json:"epistemic"`
+	Facts      []FactView        `json:"facts"`
+	StaleLinks int               `json:"staleLinks"`
 }
 
 type CapabilityCoverageView struct {
@@ -174,7 +175,7 @@ func (v views) mainContext(mc domain.MainContext) MainContextView {
 		for _, e := range sec.Entries {
 			sv.Entries = append(sv.Entries, EntryView{
 				ItemID: e.ItemID, Version: e.Version, Title: e.Title, Summary: e.Summary, Category: e.Category,
-				Capability: e.Capability, Epistemic: e.Epistemic, Facts: v.facts(e.Facts), StaleLinks: e.StaleLinks,
+				Capability: e.Capability, Platforms: orEmpty(e.Platforms), Epistemic: e.Epistemic, Facts: v.facts(e.Facts), StaleLinks: e.StaleLinks,
 			})
 		}
 		out.Sections = append(out.Sections, sv)

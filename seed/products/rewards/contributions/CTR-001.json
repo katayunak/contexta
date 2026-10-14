@@ -21,6 +21,7 @@
     "product": "rewards",
     "capability": "points-earning",
     "category": "api_contract",
+    "platforms": ["backend"],
     "owner": {
       "person": "daniel-okafor",
       "role": "backend-developer"

@@ -5,6 +5,7 @@ summary: Background worker that resolves Processing payments by polling BillerHu
 product: bill
 capability: provider-integration
 category: architecture
+platforms: [backend]
 owner: { person: daniel-okafor, role: backend-developer }
 epistemic: decided
 lifecycle: active

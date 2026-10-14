@@ -8,6 +8,8 @@ import { useSubmit } from '../../api/useSubmit';
 import { useActor } from '../../app/actor';
 import { CategoryIcon } from '../../components/items/CategoryIcon';
 import { ItemLink } from '../../components/items/ItemLink';
+import { capabilityName } from '../../components/items/CapabilityOptions';
+import { PlatformBadges } from '../../components/items/Platforms';
 import { ApprovalStatusBadge, EpistemicBadge } from '../../components/items/StatusBadges';
 import { useShell } from '../../components/layout/shellContext';
 import { Avatar } from '../../components/ui/Avatar';
@@ -17,7 +19,7 @@ import { FormError } from '../../components/ui/Field';
 import { Markdown } from '../../components/ui/Markdown';
 import { ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { formatDateTime, formatRelative } from '../../lib/format';
-import { categoryLabel, decisionLabel, lifecycleLabel, outgoingRelationLabel } from '../../lib/labels';
+import { categoryLabel, decisionLabel, lifecycleLabel, outgoingRelationLabel, platformLabel } from '../../lib/labels';
 import { AssignReviewer, ReviewActions } from './ReviewActions';
 import styles from './ReviewDetailPage.module.css';
 
@@ -58,6 +60,7 @@ export function ReviewDetailPage() {
         <h1 id="contribution-title">{c.title || 'Untitled'}</h1>
         <div className={styles.headerMeta}>
           <ApprovalStatusBadge status={c.status} />
+          <PlatformBadges platforms={c.item.platforms} showShared />
           <span className={styles.person}>
             <Avatar person={c.contributor} size={22} /> {c.contributor.name}
             <span className={styles.muted}>as {c.contributor.roleName}</span>
@@ -176,7 +179,6 @@ export function ReviewDetailPage() {
 
 function ProposedContent({ item, contribution }: { item: ItemFields; contribution: ContributionDetail }) {
   const { product } = useShell();
-  const capability = product.capabilities.find((x) => x.id === item.capability);
   const owner = product.team.find((m) => m.person.id === item.owner.personId);
   return (
     <Card title={contribution.kind === 'update' ? 'Proposed version' : 'Proposed item'} description={contribution.summary || undefined}>
@@ -187,7 +189,7 @@ function ProposedContent({ item, contribution }: { item: ItemFields; contributio
               <CategoryIcon category={item.category} /> {categoryLabel[item.category]}
             </>
           )}{' '}
-          · {capability?.name ?? 'No capability'} · owner {owner?.person.name ?? item.owner.personId}
+          · {capabilityName(product, item.capability)} · owner {owner?.person.name ?? item.owner.personId}
           {item.epistemic !== 'decided' && (
             <>
               {' '}
@@ -258,12 +260,17 @@ function ProposedContent({ item, contribution }: { item: ItemFields; contributio
   );
 }
 
+function platformList(platforms: ItemFields['platforms'] = []): string {
+  return platforms.length === 0 ? 'Shared' : platforms.map((p) => platformLabel[p]).join(', ');
+}
+
 function ChangesCard({ before, after, contribution }: { before: ItemFields; after: ItemFields; contribution: ContributionDetail }) {
   const fields: { label: string; before: string; after: string }[] = [
     { label: 'Title', before: before.title, after: after.title },
     { label: 'Summary', before: before.summary, after: after.summary },
     { label: 'Category', before: before.category ? categoryLabel[before.category] : '', after: after.category ? categoryLabel[after.category] : '' },
     { label: 'Capability', before: before.capability, after: after.capability },
+    { label: 'Platforms', before: platformList(before.platforms), after: platformList(after.platforms) },
     { label: 'Certainty', before: before.epistemic, after: after.epistemic },
     { label: 'Lifecycle', before: lifecycleLabel[before.lifecycle], after: lifecycleLabel[after.lifecycle] },
     { label: 'Owner', before: before.owner.personId, after: after.owner.personId },

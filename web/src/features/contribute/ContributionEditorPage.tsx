@@ -9,11 +9,15 @@ import type {
   ItemDetail,
   ItemFields,
   ItemList,
+  Platform,
   ProductDetail,
 } from '../../api/types';
 import { useApi } from '../../api/useApi';
 import { useSubmit } from '../../api/useSubmit';
 import { useActor } from '../../app/actor';
+import { CapabilityHint, CapabilityOptions } from '../../components/items/CapabilityOptions';
+import { CategoryOptions } from '../../components/items/CategoryOptions';
+import { PlatformPicker } from '../../components/items/Platforms';
 import { ApprovalStatusBadge } from '../../components/items/StatusBadges';
 import { useShell } from '../../components/layout/shellContext';
 import { Avatar } from '../../components/ui/Avatar';
@@ -23,12 +27,12 @@ import form from '../../components/ui/Form.module.css';
 import { Markdown } from '../../components/ui/Markdown';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
-import { categories, categoryDomain, domainLabel } from '../../lib/labels';
+import { categoryDescription, categoryDomain, isPlatformSection, sectionPlatforms } from '../../lib/labels';
 import { previewReviewer } from '../../lib/review';
 import { FactsEditor, ListEditor, ReferencesEditor, RelationsEditor } from './editors';
 import styles from './ContributionEditorPage.module.css';
 
-/** Route: /p/:productId/contribute/new (optionally ?revise=ID, ?category=…) and /contribute/:contributionId. */
+/** Route: /p/:productId/contribute/new (optionally ?revise=ID, ?category=…, ?platform=…) and /contribute/:contributionId. */
 export function ContributionEditorPage() {
   const { contributionId } = useParams();
   const [params] = useSearchParams();
@@ -73,6 +77,9 @@ export function ContributionEditorPage() {
   }
 
   const key = existing.data ? `${existing.data.id}` : `new-${reviseId ?? ''}`;
+  const platformParam = params.get('platform');
+  // New items are shared unless the contributor came from a platform section.
+  const section = isPlatformSection(platformParam) ? platformParam : 'shared';
   return (
     <EditorForm
       key={key}
@@ -82,6 +89,7 @@ export function ContributionEditorPage() {
       candidates={candidates.data?.items ?? []}
       defaultCategory={(params.get('category') as Category | null) ?? ''}
       defaultCapability={params.get('capability') ?? ''}
+      defaultPlatforms={sectionPlatforms(section)}
     />
   );
 }
@@ -94,7 +102,7 @@ interface FormState {
 }
 
 function initialState(
-  props: Pick<EditorFormProps, 'contribution' | 'baseItem' | 'defaultCategory' | 'defaultCapability'>,
+  props: Pick<EditorFormProps, 'contribution' | 'baseItem' | 'defaultCategory' | 'defaultCapability' | 'defaultPlatforms'>,
   actorId: string,
   actorRole: string,
 ): FormState {
@@ -115,6 +123,7 @@ function initialState(
         body: baseItem.body,
         capability: baseItem.capability,
         category: baseItem.category,
+        platforms: baseItem.platforms,
         owner: { personId: baseItem.owner.id, roleId: baseItem.owner.roleId ?? '' },
         epistemic: baseItem.epistemic,
         lifecycle: baseItem.lifecycle,
@@ -136,6 +145,7 @@ function initialState(
       body: '',
       capability: props.defaultCapability,
       category: props.defaultCategory,
+      platforms: props.defaultPlatforms,
       owner: { personId: actorId, roleId: actorRole },
       epistemic: 'decided',
       lifecycle: 'active',
@@ -158,6 +168,7 @@ interface EditorFormProps {
   candidates: ItemList['items'];
   defaultCategory: Category | '';
   defaultCapability: string;
+  defaultPlatforms: Platform[];
 }
 
 function EditorForm(props: EditorFormProps) {
@@ -318,37 +329,31 @@ function EditorForm(props: EditorFormProps) {
               What are you contributing?
             </h2>
             <div className={form.row}>
-              <Field label="Category" required error={errorFor('category')} hint="Categories are independent of your role.">
+              <Field
+                label="Category"
+                required
+                error={errorFor('category')}
+                hint={item.category ? categoryDescription[item.category] : 'What kind of knowledge this is. Categories are independent of your role.'}
+              >
                 {(p) => (
                   <Select {...p} value={item.category} onChange={(e) => setItem({ category: e.target.value as Category })}>
-                    <option value="">Choose a category</option>
-                    {(['product', 'technical', 'other'] as const).map((d) => (
-                      <optgroup key={d} label={domainLabel[d]}>
-                        {categories
-                          .filter((c) => c.domain === d)
-                          .map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.label}
-                            </option>
-                          ))}
-                      </optgroup>
-                    ))}
+                    <CategoryOptions />
                   </Select>
                 )}
               </Field>
-              <Field label="Capability" required error={errorFor('capability')}>
+              <Field label="Capability" error={errorFor('capability')} hint={<CapabilityHint />}>
                 {(p) => (
                   <Select {...p} value={item.capability} onChange={(e) => setItem({ capability: e.target.value })}>
-                    <option value="">Choose a capability</option>
-                    {product.capabilities.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
+                    <CapabilityOptions product={product} />
                   </Select>
                 )}
               </Field>
             </div>
+            <PlatformPicker
+              value={item.platforms}
+              onChange={(platforms) => setItem({ platforms })}
+              error={errorFor('platforms') ?? errorFor('platforms[0]')}
+            />
             <Field label="Title" required error={errorFor('title')}>
               {(p) => <TextInput {...p} value={item.title} onChange={(e) => setItem({ title: e.target.value })} maxLength={120} />}
             </Field>

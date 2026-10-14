@@ -19,7 +19,7 @@ func TestSeededBillOverview(t *testing.T) {
 	}
 	c := ov.Counts
 	want := app.OverviewCounts{
-		Approved: 21, Deprecated: 1, Drafts: 1, PendingReview: 1, ChangesRequested: 1, Rejected: 1,
+		Approved: 22, Deprecated: 1, Drafts: 1, PendingReview: 1, ChangesRequested: 1, Rejected: 1,
 		StaleLinks: 1, OpenQuestions: 1, Assumptions: 1, Conflicts: 2, MissingSections: 0, Gaps: 3, Issues: 0,
 	}
 	if c != want {
@@ -162,7 +162,7 @@ func TestSeededRewardsProduct(t *testing.T) {
 			missing++
 		}
 	}
-	if missing != 6 {
+	if missing != 7 {
 		t.Fatalf("Rewards has approved context for purpose, business rules and capabilities only; %d sections missing", missing)
 	}
 }

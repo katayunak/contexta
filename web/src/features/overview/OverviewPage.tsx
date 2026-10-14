@@ -1,10 +1,13 @@
+import { FileUp, PencilLine } from 'lucide-react';
 import { Link } from 'react-router';
 import type { Overview } from '../../api/types';
 import { useApi } from '../../api/useApi';
 import { ActivityList } from '../../components/activity/ActivityList';
 import { useShell } from '../../components/layout/shellContext';
+import { ButtonLink } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
+import { defaultSection } from '../../lib/labels';
 import { BriefCard } from './BriefCard';
 import { MainContextPanel } from './MainContextPanel';
 import { OverviewHeader, StatTiles } from './OverviewHeader';
@@ -12,7 +15,7 @@ import { PendingReviewsCard, TeamCard } from './TeamCard';
 import styles from './OverviewPage.module.css';
 
 export function OverviewPage() {
-  const { product, refreshProduct } = useShell();
+  const { product, membership, refreshProduct } = useShell();
   const { data, error, loading, reload, refresh } = useApi<Overview>(`/api/products/${product.id}/overview`);
 
   if (loading) return <LoadingState label="Generating the product overview…" />;
@@ -23,6 +26,27 @@ export function OverviewPage() {
     <div className={styles.page}>
       <OverviewHeader overview={data} />
       <StatTiles overview={data} />
+      {membership && data.counts.approved + data.counts.drafts + data.counts.pendingReview + data.counts.changesRequested === 0 && (
+        <EmptyState
+          icon={FileUp}
+          title={`${product.name} has no context yet`}
+          message="Start with what the team already has: upload or paste specs, decisions and notes. Each file becomes a draft for review."
+          action={
+            <span className={styles.startActions}>
+              <ButtonLink
+                to={`/p/${product.id}/contribute/import?platform=${defaultSection(membership.roles.map((r) => r.id))}`}
+                variant="primary"
+                icon={FileUp}
+              >
+                Upload or paste context
+              </ButtonLink>
+              <ButtonLink to={`/p/${product.id}/contribute/new`} icon={PencilLine}>
+                Write manually
+              </ButtonLink>
+            </span>
+          }
+        />
+      )}
       <div className={styles.columns}>
         <MainContextPanel mainContext={data.mainContext} onRegenerated={refresh} />
         <div className={styles.aside}>

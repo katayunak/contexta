@@ -10,16 +10,21 @@ describe('reviewer preview', () => {
   it('routes product and business context to the Product Manager', () => {
     expect(who('business_rule', 'daniel-okafor', '')).toBe('maya-chen');
     expect(who('acceptance_criteria', 'amara-nwosu', '')).toBe('maya-chen');
+    expect(who('ux_design', 'amara-nwosu', '')).toBe('maya-chen');
   });
 
   it('routes technical context to the supervisor', () => {
     expect(who('api_contract', 'daniel-okafor', '')).toBe('marcus-lee');
     expect(who('operations', 'daniel-okafor', '')).toBe('marcus-lee');
+    expect(who('database', 'daniel-okafor', '')).toBe('marcus-lee');
+    expect(who('coding_conventions', 'daniel-okafor', '')).toBe('marcus-lee');
+    expect(who('state_management', 'daniel-okafor', '')).toBe('marcus-lee');
   });
 
   it('routes other context to the requested reviewer, else the supervisor', () => {
     expect(who('qa_scenario', 'amara-nwosu', 'daniel-okafor')).toBe('daniel-okafor');
     expect(who('qa_scenario', 'amara-nwosu', '')).toBe('marcus-lee');
+    expect(who('known_issue', 'amara-nwosu', 'daniel-okafor')).toBe('daniel-okafor');
   });
 
   it('never lets someone review their own contribution', () => {

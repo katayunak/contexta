@@ -18,6 +18,18 @@ draft | changes_requested | rejected ──archive──▶ archived
 - A revision written against an older version cannot be approved (409). The contributor must rebase onto the current version first.
 - Drafts, pending, rejected and archived contributions are visible with their status, but **never** count as approved context or influence the main context.
 
+## Adding context from files
+
+**Add context** (`/p/:id/contribute/import`) turns uploaded or pasted files into drafts, one draft per file, in a platform section (Shared, Backend, Frontend, Android, iOS). Parsing is deterministic and happens on the server (`internal/content/importer.go`):
+
+- `.md`, `.markdown` and `.txt` files, and pasted text, are read as Markdown. YAML frontmatter may set `title`, `summary`, `category`, `capability`, `platforms`, `facts`, `references`, `assumptions`, `open_questions` and `epistemic`. Keys Contexta controls (`id`, `version`, `owner`, `relations`, …) are ignored with a warning.
+- Without a frontmatter title, a `# heading` on the first line becomes the title (and is removed from the body), else the file name. Without a summary, the first paragraph of prose is used, shortened to 280 characters.
+- `.json`, `.yaml` and `.yml` files are kept verbatim in a fenced code block.
+- Files that are empty, not UTF-8, of another type or over 50,000 characters are listed as unusable and never saved. At most 20 files per batch.
+- Files without platforms take the section's; the owner is the contributor in their role for that platform.
+
+The contributor reviews each draft (title, category, capability, platforms, summary, content), then saves them as drafts or saves and submits them. Either every draft is created or none is; problems are reported per draft (`drafts[2].summary`).
+
 Approved items are archived directly by a product lead, with a reason. Archived items leave the main context; items that depend on them are flagged.
 
 ## Relationships
@@ -41,7 +53,7 @@ No AI is involved and no connection is guessed.
 `MainContextGenerator` (in `internal/domain/maincontext.go`) is deterministic:
 
 1. Collect **approved, active** items of the product.
-2. Group them into sections by category: purpose, users and needs, scope, business rules, capabilities, UX, technical contracts, quality constraints, QA and acceptance.
+2. Group them into sections by category: purpose, users and needs, scope, business rules and decisions, capabilities, UI/UX and user flows, engineering practices, backend, frontend and mobile, QA and acceptance. Whole-product items (no capability) are listed first in each section.
 3. Each entry links to its item and shows its version, summary and facts.
 4. Report **assumptions**, **open questions**, **conflicts** (approved items stating different values for the same fact key; both values are shown, none is chosen), **gaps** (empty sections, capabilities without context, missing or outdated QA coverage) and stale links.
 5. Record the source item IDs, versions and content hashes, plus a fingerprint.

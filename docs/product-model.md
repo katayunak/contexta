@@ -32,20 +32,29 @@ Rules: both are required, they must be different people, and the PM always holds
 
 ## Context items
 
-Each item has a stable ID (`BR-002`), a **category**, a capability, an owner (person + role), Markdown content, references, structured **facts** (`duplicate.window_minutes = 10`), relationships, assumptions and open questions.
+Each item has a stable ID (`BR-002`), a **category**, an optional **capability**, optional **platforms**, an owner (person + role), Markdown content, references, structured **facts** (`duplicate.window_minutes = 10`), relationships, assumptions and open questions.
 
-| Category | Reviewed by | Main-context section |
-|---|---|---|
-| Product goal | PM | Product purpose |
-| User need | PM | Users and needs |
-| Scope and priorities | PM | Scope |
-| Business rule, product decision | PM | Business rules and decisions |
-| Acceptance criteria | PM | QA and acceptance criteria |
-| UX design | Requested reviewer, else supervisor | UX and user flows |
-| Client behavior | Supervisor | UX and user flows |
-| Architecture, API contract, data model, integration, technical decision | Supervisor | Technical contracts |
-| Technical constraint, operations | Supervisor | Quality constraints |
-| QA scenario | Requested reviewer, else supervisor | QA and acceptance criteria |
+### Capabilities
+
+A capability is a functional area of the product, such as Payments or Biller management in Bill. Leads define them when creating the product or later in Team & Roles. An item about one area belongs to its capability; the main context reports capabilities that have no approved context. Capability is **optional**: an item without one applies to the **whole product**, which fits code structure, conventions, CI or the overall architecture.
+
+### Platforms
+
+An item can be specific to one or more of **Backend, Frontend (web), Android and iOS**, for example MOB-001 is `[android, ios]`. An item with no platforms is **shared**: it applies to every platform, like a business rule or a QA scenario. The set is fixed; platforms are stored in the frontmatter (`platforms: [android, ios]`, omitted when shared) and count toward the content hash only when set. The explorer filters by platform, and platform badges appear on items, contributions and main-context entries.
+
+### Categories
+
+Categories are grouped by the part of the product they describe. The group decides the main-context section and, by default, the reviewer.
+
+| Group | Categories | Reviewed by | Main-context section |
+|---|---|---|---|
+| **Product** | Product goal, user need, scope and priorities, business rule, product decision, acceptance criteria, UI/UX design | PM | Purpose, users, scope, business rules and decisions, UI/UX and user flows (acceptance criteria: QA and acceptance) |
+| **Engineering practices** | Code structure; coding conventions and naming; code style and formatting; testing strategy; development workflow; build, CI and release; dependencies and tooling; security and privacy; technical decision; technical constraint | Supervisor | Engineering practices |
+| **Backend** | Architecture; API contract; data model; database and migrations; caching; messaging and events; background jobs and scheduling; third-party integration; authentication and authorization; performance and scaling; operations and observability | Supervisor | Backend |
+| **Frontend and mobile** | App architecture; screen and flow behavior; UI components and design system; state management; navigation and deep links; networking and API client; local storage and offline; push notifications and background work; accessibility; localization; app release and distribution | Supervisor | Frontend and mobile |
+| **QA** | QA scenario, test plan, test data and environments, known issue | Requested reviewer, else supervisor | QA and acceptance |
+
+Frontend and mobile covers the web app and the iOS and Android apps with one set of categories, because they need the same kinds of knowledge. The item's **platforms** say which app it is about. The category list lives in `internal/domain/category.go` and is mirrored in `web/src/lib/labels.ts`.
 
 Business rules, acceptance criteria, API contracts and integrations are expected to be covered by a QA scenario. A missing or outdated QA link is reported as a gap.
 

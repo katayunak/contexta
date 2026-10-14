@@ -128,6 +128,7 @@ export function itemSummary(partial: Partial<ItemSummary> & Pick<ItemSummary, 'i
     summary: `${partial.title}.`,
     category: 'business_rule',
     capability: 'payments',
+    platforms: [],
     owner: { ...actors.maya!, roleId: 'product-manager', roleName: 'Product Manager' },
     status: 'approved',
     official: true,
@@ -150,6 +151,7 @@ export const emptyItemFields: ItemFields = {
   body: '',
   capability: 'payments',
   category: 'business_rule',
+  platforms: [],
   owner: { personId: 'daniel-okafor', roleId: 'backend-developer' },
   epistemic: 'decided',
   lifecycle: 'active',
@@ -168,6 +170,7 @@ export function contributionDetail(partial: Partial<ContributionDetail> = {}): C
     title: 'Saved biller limit',
     category: 'business_rule',
     capability: 'payments',
+    platforms: [],
     summary: '',
     status: 'draft',
     contributor: { ...actors.daniel!, roleId: 'backend-developer', roleName: 'Backend Developer' },
@@ -227,24 +230,25 @@ export function pendingRevision(partial: Partial<ContributionDetail> = {}): Cont
 
 export function mainContext(partial: Partial<MainContext> = {}): MainContext {
   const sections: MainContext['sections'] = [
-    { id: 'purpose', title: 'Product purpose', missing: false, entries: [{ itemId: 'GOAL-001', version: 1, title: 'Pay bills on time', summary: 'One place to pay.', category: 'product_goal', capability: 'payments', epistemic: 'decided', facts: [], staleLinks: 0 }] },
+    { id: 'purpose', title: 'Product purpose', missing: false, entries: [{ itemId: 'GOAL-001', version: 1, title: 'Pay bills on time', summary: 'One place to pay.', category: 'product_goal', capability: 'payments', platforms: [], epistemic: 'decided', facts: [], staleLinks: 0 }] },
     { id: 'users', title: 'Users and needs', missing: true, entries: [] },
     { id: 'scope', title: 'Scope', missing: true, entries: [] },
     {
       id: 'business_rules',
       title: 'Business rules and decisions',
       missing: false,
-      entries: [{ itemId: 'BR-002', version: 3, title: 'Duplicate payment detection', summary: 'Ten-minute window.', category: 'business_rule', capability: 'payments', epistemic: 'decided', facts: [{ key: 'duplicate.window_minutes', value: '10' }], staleLinks: 0 }],
+      entries: [{ itemId: 'BR-002', version: 3, title: 'Duplicate payment detection', summary: 'Ten-minute window.', category: 'business_rule', capability: 'payments', platforms: [], epistemic: 'decided', facts: [{ key: 'duplicate.window_minutes', value: '10' }], staleLinks: 0 }],
     },
     { id: 'capabilities', title: 'Capabilities', missing: false, entries: [] },
     { id: 'ux', title: 'UX and user flows', missing: true, entries: [] },
-    { id: 'technical_contracts', title: 'Technical contracts', missing: true, entries: [] },
-    { id: 'quality_constraints', title: 'Quality constraints', missing: true, entries: [] },
+    { id: 'engineering', title: 'Engineering practices', missing: true, entries: [] },
+    { id: 'backend', title: 'Backend', missing: true, entries: [] },
+    { id: 'clients', title: 'Frontend and mobile', missing: true, entries: [] },
     {
       id: 'qa_acceptance',
       title: 'QA and acceptance criteria',
       missing: false,
-      entries: [{ itemId: 'QA-002', version: 2, title: 'Duplicate payment scenarios', summary: 'Scenarios.', category: 'qa_scenario', capability: 'payments', epistemic: 'decided', facts: [{ key: 'duplicate.window_minutes', value: '5' }], staleLinks: 1 }],
+      entries: [{ itemId: 'QA-002', version: 2, title: 'Duplicate payment scenarios', summary: 'Scenarios.', category: 'qa_scenario', capability: 'payments', platforms: [], epistemic: 'decided', facts: [{ key: 'duplicate.window_minutes', value: '5' }], staleLinks: 1 }],
     },
   ];
   return {

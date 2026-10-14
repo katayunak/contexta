@@ -12,8 +12,9 @@ import (
 // ItemFilter narrows the context explorer. Empty fields do not filter.
 type ItemFilter struct {
 	Text       string
-	Capability string
+	Capability string // a capability, or "_none" for whole-product items (never a valid capability ID)
 	Category   string
+	Platform   string // a platform, or "shared" for items that apply to every platform
 	Role       string // owner's role, or the contributor's role for contributions
 	Status     string // approved, archived, a contribution status, or "all"; empty hides archived
 	Relation   string // depends_on, implements, validates, stale or none
@@ -80,8 +81,9 @@ func (s *Service) ListItems(ctx context.Context, productID string, f ItemFilter)
 	var matches []match
 	for _, e := range entries {
 		if !statusMatches(e.summary.Status, f.Status) ||
-			(f.Capability != "" && e.item.Capability != f.Capability) ||
+			!capabilityMatches(e.item, f.Capability) ||
 			(f.Category != "" && string(e.item.Category) != f.Category) ||
+			!platformMatches(e.item, f.Platform) ||
 			(f.Role != "" && !domain.ContainsString(e.roles, f.Role)) ||
 			(f.RelatedTo != "" && !e.linked[f.RelatedTo]) ||
 			!relationMatches(e, f.Relation) {
@@ -135,6 +137,26 @@ func statusMatches(status, filter string) bool {
 		return true
 	}
 	return status == filter
+}
+
+func capabilityMatches(it domain.Item, filter string) bool {
+	switch filter {
+	case "":
+		return true
+	case "_none":
+		return it.Capability == ""
+	}
+	return it.Capability == filter
+}
+
+func platformMatches(it domain.Item, filter string) bool {
+	switch filter {
+	case "":
+		return true
+	case "shared":
+		return len(it.Platforms) == 0
+	}
+	return it.HasPlatform(domain.Platform(filter))
 }
 
 func relationMatches(e explorerEntry, filter string) bool {

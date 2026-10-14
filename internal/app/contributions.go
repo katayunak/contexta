@@ -424,6 +424,7 @@ func buildItem(f ItemFields, productID, itemID, actorID, role string) domain.Ite
 		Product:       productID,
 		Capability:    strings.TrimSpace(f.Capability),
 		Category:      f.Category,
+		Platforms:     domain.NormalizePlatforms(f.Platforms),
 		Title:         strings.TrimSpace(f.Title),
 		Summary:       strings.TrimSpace(f.Summary),
 		Body:          strings.TrimSpace(f.Body),

@@ -18,6 +18,9 @@ func MatchScore(it Item, query, extra string) int {
 	for _, f := range it.Facts {
 		factText = append(factText, f.Key, f.Value)
 	}
+	for _, p := range it.Platforms {
+		factText = append(factText, string(p))
+	}
 	meta := strings.ToLower(strings.Join(append([]string{
 		extra,
 		it.Capability,

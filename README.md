@@ -8,7 +8,7 @@ Contexta keeps product knowledge consistent across a team. Each **product** (for
 | Overview | Brief, team, status and the generated main context: sources, conflicts, gaps, open questions |
 | Team & Roles | Product-specific members and roles (templates plus custom); designate the PM and supervisor |
 | Context Explorer | Browse by capability as a list or a map; filter; inspect items and their relationships |
-| Contribute | Drafts with references, facts, relationships, assumptions and open questions; submit for review |
+| Contribute | **Add context**: upload or paste files in Shared, Backend, Frontend, Android or iOS sections, one draft per file. Or write drafts with references, facts, relationships, assumptions and open questions; submit for review |
 | Review Queue | Approve, reject, request changes, reassign reviewers |
 | Changes & Impact | Direct and possible downstream impact, stale relationships, owners and QA scenarios for a change |
 | Activity | Contribution, review, team and main-context generation events |
@@ -64,7 +64,6 @@ There is no sign-in yet. Choose who you are acting as in the top bar; the server
 - **No MCP or agent API**, and **no AI summary**: the main context is generated deterministically.
 - Single-process file storage. Writes are serialized in memory, so do not run several servers on one data directory.
 - The web bundle is about 580 kB (mostly Markdown rendering), so Vite warns about chunk size.
-- The automated tests are written but **have not been run yet**.
 
 ## Documentation
 

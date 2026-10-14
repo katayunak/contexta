@@ -80,8 +80,9 @@ type ChangeRecord struct {
 type Item struct {
 	ID            string
 	Product       string
-	Capability    string
+	Capability    string // empty: applies to the whole product, e.g. code style
 	Category      Category
+	Platforms     []Platform // empty: shared by every platform
 	Title         string
 	Summary       string
 	Body          string
@@ -131,6 +132,9 @@ func (it Item) ContentHash() string {
 	write(string(it.Category))
 	write(string(it.Epistemic))
 	write(string(it.Lifecycle))
+	for _, p := range it.Platforms {
+		write("platform:" + string(p))
+	}
 	for _, f := range it.Facts {
 		write("fact:" + f.Key + "=" + f.Value)
 	}
@@ -182,6 +186,7 @@ func (it Item) validate(strict bool) error {
 	if it.Epistemic != "" && !it.Epistemic.Valid() {
 		errs.Add("epistemic", "must be decided, assumption or unresolved")
 	}
+	validatePlatforms(it.Platforms, &errs)
 	validateReferences(it.References, &errs)
 	validateFacts(it.Facts, &errs)
 	validateRelations(it, &errs)
@@ -189,9 +194,6 @@ func (it Item) validate(strict bool) error {
 	if strict {
 		if strings.TrimSpace(it.Summary) == "" {
 			errs.Add("summary", "is required")
-		}
-		if it.Capability == "" {
-			errs.Add("capability", "is required")
 		}
 		if it.Owner.PersonID == "" {
 			errs.Add("owner.person", "is required")

@@ -74,6 +74,9 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 	mux.HandleFunc("POST /api/products/{product}/contributions/{contribution}/assign", h.assignReviewer)
 	mux.HandleFunc("POST /api/products/{product}/contributions/{contribution}/archive", h.archiveContribution)
 
+	mux.HandleFunc("POST /api/products/{product}/imports/preview", h.previewImport)
+	mux.HandleFunc("POST /api/products/{product}/imports", h.importDrafts)
+
 	mux.HandleFunc("GET /api/products/{product}/impact", h.impact)
 	mux.HandleFunc("GET /api/products/{product}/activity", h.activity)
 

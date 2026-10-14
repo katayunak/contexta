@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -13,7 +14,10 @@ import (
 	"contexta/internal/domain"
 )
 
-const maxBodyBytes = 1 << 20 // 1 MiB
+const (
+	maxBodyBytes   = 1 << 20 // 1 MiB
+	maxImportBytes = 4 << 20 // 4 MiB: imports carry up to 20 files of 50,000 characters
+)
 
 type errorEnvelope struct {
 	Error errorBody `json:"error"`
@@ -50,17 +54,22 @@ func writeBadRequest(w http.ResponseWriter, message string) {
 // 1 MiB, no unknown fields and nothing after the object. It writes the error
 // response itself and reports whether decoding succeeded.
 func (h *handler) decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	return h.decodeLimit(w, r, v, maxBodyBytes)
+}
+
+// decodeLimit is decode with a different size limit, in bytes.
+func (h *handler) decodeLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
 		writeErrorBody(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Send the request body as application/json.", nil)
 		return false
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		var tooLarge *http.MaxBytesError
 		switch {
 		case errors.As(err, &tooLarge):
-			writeErrorBody(w, http.StatusRequestEntityTooLarge, "too_large", "The request body is larger than 1 MiB.", nil)
+			writeErrorBody(w, http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("The request body is larger than %d MiB.", limit>>20), nil)
 		case errors.Is(err, io.EOF):
 			writeBadRequest(w, "The request body is empty.")
 		default:

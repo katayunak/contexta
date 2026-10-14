@@ -1,6 +1,6 @@
 # Testing
 
-> **Status:** the tests below are written but **have not been executed yet**. They compile and type-check (`go vet ./...`, `npm run typecheck`). Run them with the commands at the end and expect to fix whatever they reveal.
+> **Status:** all Go packages and the 42 Vitest tests pass (last run 2026-10-14, Go 1.26, Node 25). On Node 25, `src/test/setup.ts` replaces Node's built-in `localStorage`, which hides jsdom's; Node may print a harmless `--localstorage-file` warning.
 
 All tests are deterministic. They use temporary directories, a fixed clock and mocked HTTP, and need no network or credentials.
 
@@ -8,11 +8,11 @@ All tests are deterministic. They use temporary directories, a fixed clock and m
 
 | Package | Covers |
 |---|---|
-| `internal/domain` | Item validation (draft vs. submission, certainty consistency, safe URLs, QA-only `validates`); product governance (PM role, distinct supervisor); reviewer routing incl. self-review; submit, decide, assign, archive state machine and permissions; version conflicts on approval; stale links, issues, derived validation; main-context generation (active approved items only, sections, missing sections, conflicts, assumptions, questions, gaps, source versions, fingerprint); impact analysis and fact diffs; search and IDs |
-| `internal/content` | Markdown and YAML round trips; strict parsing (typos, missing frontmatter) |
+| `internal/domain` | Category table (unique prefixes, groups, sections, review domains); item validation (draft vs. submission, optional capability, certainty consistency, safe URLs, QA-only `validates`, platforms); product governance (PM role, distinct supervisor); reviewer routing incl. self-review; submit, decide, assign, archive state machine and permissions; version conflicts on approval; stale links, issues, derived validation; main-context generation (active approved items only, sections, missing sections, conflicts, assumptions, questions, gaps, source versions, fingerprint); impact analysis and fact diffs; search and IDs |
+| `internal/content` | Markdown and YAML round trips incl. platforms; strict parsing (typos, missing frontmatter); importing files (frontmatter, leading heading and first paragraph, file-name titles, fenced JSON/YAML, warnings for ignored keys and invalid values, unreadable frontmatter, rejected files, long summaries) |
 | `internal/store` | Seeding, no overwrite on restart, items, contributions, events, generation records, path-safe IDs |
-| `internal/app` | End-to-end workflows on a real file store: product creation, team and role governance, PM and supervisor responsibilities; draft → changes requested → approved; rejection; drafts and pending items excluded; regeneration triggers; stale links and re-verification; rebasing outdated revisions; archiving; explorer filters; persistence across restarts; the seeded Bill and Rewards data (counts, conflicts, timeout-change impact, approval) |
-| `internal/httpapi` | Status codes and error shape: 401, 403, 404, 409, 415, 400, 422 with fields; full contribution workflow and product creation over HTTP |
+| `internal/app` | End-to-end workflows on a real file store: product creation, team and role governance, PM and supervisor responsibilities; draft → changes requested → approved; rejection; drafts and pending items excluded; regeneration triggers; stale links and re-verification; rebasing outdated revisions; archiving; explorer filters incl. platform and whole-product capability; whole-product engineering context in the main context; review routing by category group; import preview (one draft per file, section platforms, owner role, cleared capabilities) and import (all-or-nothing, ID allocation, optional submit and routing, membership, limits); persistence across restarts; the seeded Bill and Rewards data (counts, conflicts, timeout-change impact, approval) |
+| `internal/httpapi` | Status codes and error shape: 401, 403, 404, 409, 415, 400, 422 with fields; full contribution workflow, product creation and import (preview, create, platform filter, 4 MiB limit) over HTTP |
 | `internal/config` | Defaults, overrides, rejected GitHub mode |
 
 The `internal/app` and `internal/httpapi` tests load `seed/`, so they also guard the demo data.
@@ -24,9 +24,10 @@ The `internal/app` and `internal/httpapi` tests load `seed/`, so they also guard
 | `components/layout/navigation.test.tsx` | Product-scoped navigation, switching product, unknown product, acting-as permissions and request header |
 | `features/catalog/catalog.test.tsx` | Catalog, creating a product, client and server validation |
 | `features/contribute/contribute.test.tsx` | Saving a draft, required fields, server errors, save-then-submit, reviewer feedback, member-only access |
+| `features/contribute/import.test.tsx` | Add context: pasting and uploading per platform section, section-first category groups and descriptions, unusable files, default category, local and per-draft server errors, member-only access, section links; editor platform defaults and optional capability |
 | `features/reviews/reviews.test.tsx` | Feedback required to reject or request changes, approval, revision diff, review queue views |
 | `features/overview/overview.test.tsx` | Main context links, conflicts, missing sections, regeneration, PM-only brief editing |
-| `features/explorer/map/mapLayout.test.ts`, `lib/review.test.ts` | Map layout; reviewer-routing preview |
+| `features/explorer/map/mapLayout.test.ts`, `lib/review.test.ts` | Map layout; reviewer-routing preview by category group |
 
 ## Commands
 

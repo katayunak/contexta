@@ -4,13 +4,15 @@ import { Link, useSearchParams } from 'react-router';
 import type { Graph, ItemList, ItemSummary } from '../../api/types';
 import { useApi, type ApiResult } from '../../api/useApi';
 import { CategoryIcon } from '../../components/items/CategoryIcon';
+import { WHOLE_PRODUCT } from '../../components/items/CapabilityOptions';
+import { PlatformBadges } from '../../components/items/Platforms';
 import { ItemBadges } from '../../components/items/StatusBadges';
 import { useShell } from '../../components/layout/shellContext';
 import { Button, ButtonLink } from '../../components/ui/Button';
 import { Select, TextInput } from '../../components/ui/Field';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
-import { categories, categoryLabel, plural, relationTypes } from '../../lib/labels';
+import { categories, categoryLabel, platformSections, plural, relationTypes } from '../../lib/labels';
 import { ContextMapCard } from './map/ContextMapCard';
 import styles from './ExplorerPage.module.css';
 
@@ -26,7 +28,7 @@ const statusOptions = [
   { value: 'all', label: 'All statuses' },
 ];
 
-const filterKeys = ['q', 'capability', 'category', 'role', 'status', 'relation', 'relatedTo'] as const;
+const filterKeys = ['q', 'capability', 'category', 'platform', 'role', 'status', 'relation', 'relatedTo'] as const;
 
 export function ExplorerPage() {
   const { product, membership } = useShell();
@@ -105,6 +107,7 @@ export function ExplorerPage() {
             </label>
             <FilterSelect label="Capability" value={params.get('capability') ?? ''} onChange={(v) => update('capability', v)}>
               <option value="">All capabilities</option>
+              <option value="_none">{WHOLE_PRODUCT} only</option>
               {product.capabilities.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -116,6 +119,14 @@ export function ExplorerPage() {
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.label}
+                </option>
+              ))}
+            </FilterSelect>
+            <FilterSelect label="Platform" value={params.get('platform') ?? ''} onChange={(v) => update('platform', v)}>
+              <option value="">All platforms</option>
+              {platformSections.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.id === 'shared' ? 'Shared (every platform)' : p.label}
                 </option>
               ))}
             </FilterSelect>
@@ -179,12 +190,15 @@ function ItemResults({ result, activeFilters, onClear }: { result: ApiResult<Ite
     const items = result.data?.items ?? [];
     const byCap = new Map<string, ItemSummary[]>();
     for (const it of items) byCap.set(it.capability, [...(byCap.get(it.capability) ?? []), it]);
-    const ordered = product.capabilities
-      .filter((c) => byCap.has(c.id))
-      .map((c) => ({ id: c.id, name: c.name, items: byCap.get(c.id)! }));
-    const known = new Set(product.capabilities.map((c) => c.id));
+    // Whole-product context (no capability) first, then each capability in product order.
+    const ordered: { id: string; name: string; items: ItemSummary[] }[] = [];
+    if (byCap.has('')) ordered.push({ id: '_whole', name: WHOLE_PRODUCT, items: byCap.get('')! });
+    for (const c of product.capabilities) {
+      if (byCap.has(c.id)) ordered.push({ id: c.id, name: c.name, items: byCap.get(c.id)! });
+    }
+    const known = new Set(['', ...product.capabilities.map((c) => c.id)]);
     const other = items.filter((it) => !known.has(it.capability));
-    if (other.length > 0) ordered.push({ id: '_other', name: 'No capability', items: other });
+    if (other.length > 0) ordered.push({ id: '_other', name: 'Unknown capability', items: other });
     return ordered;
   }, [result.data, product.capabilities]);
 
@@ -245,6 +259,7 @@ function ItemResults({ result, activeFilters, onClear }: { result: ApiResult<Ite
                     <td>
                       <span className={styles.badges}>
                         <ItemBadges item={it} />
+                        <PlatformBadges platforms={it.platforms} />
                       </span>
                     </td>
                     <td className={styles.num}>{it.linkCount}</td>

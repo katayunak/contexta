@@ -1,6 +1,7 @@
 import { ArrowRight, TriangleAlert, X } from 'lucide-react';
 import { Link } from 'react-router';
 import type { ItemSummary, LinkView, RelationType } from '../../../api/types';
+import { capabilityName } from '../../../components/items/CapabilityOptions';
 import { CategoryIcon } from '../../../components/items/CategoryIcon';
 import { ItemBadges, ValidationBadge } from '../../../components/items/StatusBadges';
 import { useShell } from '../../../components/layout/shellContext';
@@ -24,7 +25,6 @@ export function ItemInspector({ item, links, itemsById, onSelect, onClose }: Ite
   const { product } = useShell();
   const outgoing = links.filter((l) => l.from === item.id);
   const incoming = links.filter((l) => l.to === item.id);
-  const capability = product.capabilities.find((c) => c.id === item.capability);
 
   return (
     <aside className={styles.inspector} aria-labelledby="inspector-title">
@@ -58,7 +58,7 @@ export function ItemInspector({ item, links, itemsById, onSelect, onClose }: Ite
           <span className={styles.muted}>{item.owner.roleName}</span>
         </dd>
         <dt>Capability</dt>
-        <dd>{capability?.name ?? item.capability}</dd>
+        <dd>{capabilityName(product, item.capability)}</dd>
         {item.approved && (
           <>
             <dt>Approved</dt>

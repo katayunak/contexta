@@ -22,8 +22,9 @@ type ItemDocument struct {
 	Title         string         `yaml:"title" json:"title"`
 	Summary       string         `yaml:"summary" json:"summary"`
 	Product       string         `yaml:"product" json:"product"`
-	Capability    string         `yaml:"capability" json:"capability"`
+	Capability    string         `yaml:"capability,omitempty" json:"capability"`
 	Category      string         `yaml:"category" json:"category"`
+	Platforms     []string       `yaml:"platforms,omitempty,flow" json:"platforms,omitempty"`
 	Owner         OwnerDoc       `yaml:"owner" json:"owner"`
 	Epistemic     string         `yaml:"epistemic" json:"epistemic"`
 	Lifecycle     string         `yaml:"lifecycle" json:"lifecycle"`
@@ -117,6 +118,7 @@ func ItemToDocument(it domain.Item) ItemDocument {
 		Product:       it.Product,
 		Capability:    it.Capability,
 		Category:      string(it.Category),
+		Platforms:     platformStrings(it.Platforms),
 		Owner:         OwnerDoc{Person: it.Owner.PersonID, Role: it.Owner.RoleID},
 		Epistemic:     string(it.Epistemic),
 		Lifecycle:     string(it.Lifecycle),
@@ -153,6 +155,7 @@ func (doc ItemDocument) ToDomain() domain.Item {
 		Product:    doc.Product,
 		Capability: doc.Capability,
 		Category:   domain.Category(doc.Category),
+		Platforms:  platformsFromStrings(doc.Platforms),
 		Title:      strings.TrimSpace(doc.Title),
 		Summary:    strings.TrimSpace(doc.Summary),
 		Body:       doc.Body,
@@ -191,6 +194,24 @@ func (doc ItemDocument) ToDomain() domain.Item {
 		it.Archived = &c
 	}
 	return it
+}
+
+func platformStrings(ps []domain.Platform) []string {
+	var out []string
+	for _, p := range ps {
+		out = append(out, string(p))
+	}
+	return out
+}
+
+// platformsFromStrings returns nil for shared items, so an item without
+// platforms reads back exactly as it was written.
+func platformsFromStrings(values []string) []domain.Platform {
+	var out []domain.Platform
+	for _, v := range values {
+		out = append(out, domain.Platform(strings.TrimSpace(v)))
+	}
+	return out
 }
 
 func changeDoc(c domain.ChangeRecord) ChangeDoc {

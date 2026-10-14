@@ -109,7 +109,7 @@ func TestHealthMetaAndProducts(t *testing.T) {
 		t.Fatalf("expected two products, got %d", len(got))
 	}
 	ov := decode[app.Overview](t, api.do("GET", "/api/products/bill/overview", "", ""))
-	if ov.MainContext.Revision != 1 || len(ov.MainContext.Sources) != 21 {
+	if ov.MainContext.Revision != 1 || len(ov.MainContext.Sources) != 22 {
 		t.Fatalf("overview main context: r%d with %d sources", ov.MainContext.Revision, len(ov.MainContext.Sources))
 	}
 }
@@ -243,4 +243,52 @@ func TestCreateProductOverHTTP(t *testing.T) {
 	if len(e.Error.Fields) == 0 {
 		t.Fatalf("validation errors must list fields")
 	}
+}
+
+func TestImportOverHTTP(t *testing.T) {
+	api := newAPI(t)
+	preview := `{"platforms":["ios"],"files":[{"name":"offline.md","content":"# Offline payments\n\nQueue the payment until the device is online."}]}`
+	rec := api.do("POST", "/api/products/bill/imports/preview", "kenji-watanabe", preview)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("preview: %d %s", rec.Code, rec.Body.String())
+	}
+	drafts := decode[app.ImportPreview](t, rec).Drafts
+	if len(drafts) != 1 || drafts[0].Item.Title != "Offline payments" || drafts[0].Item.Owner.RoleID != "ios-developer" {
+		t.Fatalf("unexpected preview %+v", drafts)
+	}
+
+	item := drafts[0].Item
+	item.Category, item.Capability = "client_behavior", "payments"
+	body, err := json.Marshal(app.ImportInput{Drafts: []app.ImportDraftInput{{FileName: "offline.md", Item: item}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = api.do("POST", "/api/products/bill/imports", "kenji-watanabe", string(body))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("import: %d %s", rec.Code, rec.Body.String())
+	}
+	created := decode[app.ImportResult](t, rec).Contributions
+	if len(created) != 1 || created[0].ItemID != "CLI-002" || created[0].Status != "draft" {
+		t.Fatalf("CLI-001 is taken by a seeded contribution: %+v", created)
+	}
+
+	ids := func(path string) map[string]bool {
+		out := map[string]bool{}
+		for _, it := range decode[app.ItemList](t, api.do("GET", path, "", "")).Items {
+			out[it.ID] = true
+		}
+		return out
+	}
+	ios := ids("/api/products/bill/items?platform=ios")
+	if !ios["MOB-001"] || !ios["CLI-002"] || ios["API-002"] || ios["BR-002"] {
+		t.Fatalf("iOS filter: %v", ios)
+	}
+	shared := ids("/api/products/bill/items?platform=shared")
+	if shared["MOB-001"] || !shared["BR-002"] {
+		t.Fatalf("shared filter: %v", shared)
+	}
+
+	expectError(t, api.do("POST", "/api/products/bill/imports/preview", "noah-kim", preview), http.StatusForbidden, "forbidden")
+	big := `{"files":[{"name":"a.md","content":"` + strings.Repeat("a", 5<<20) + `"}]}`
+	expectError(t, api.do("POST", "/api/products/bill/imports/preview", "kenji-watanabe", big), http.StatusRequestEntityTooLarge, "too_large")
 }

@@ -54,27 +54,28 @@ const (
 
 // ItemSummary is an item without its body, as listed in the explorer.
 type ItemSummary struct {
-	ID                string           `json:"id"`
-	Title             string           `json:"title"`
-	Summary           string           `json:"summary"`
-	Category          domain.Category  `json:"category"`
-	Capability        string           `json:"capability"`
-	Owner             ActorRef         `json:"owner"`
-	Status            string           `json:"status"`
-	Official          bool             `json:"official"`
-	Lifecycle         domain.Lifecycle `json:"lifecycle"`
-	Epistemic         domain.Epistemic `json:"epistemic"`
-	Validation        ValidationView   `json:"validation"`
-	Version           int              `json:"version"`
-	ContentHash       string           `json:"contentHash"`
-	ContributionID    string           `json:"contributionId,omitempty"`
-	PendingRevisionID string           `json:"pendingRevisionId,omitempty"`
-	StaleLinkCount    int              `json:"staleLinkCount"`
-	LinkCount         int              `json:"linkCount"`
-	Updated           *ChangeView      `json:"updated,omitempty"`
-	Approved          *ChangeView      `json:"approved,omitempty"`
-	OpenQuestionCount int              `json:"openQuestionCount"`
-	Facts             []FactView       `json:"facts"`
+	ID                string            `json:"id"`
+	Title             string            `json:"title"`
+	Summary           string            `json:"summary"`
+	Category          domain.Category   `json:"category"`
+	Capability        string            `json:"capability"`
+	Platforms         []domain.Platform `json:"platforms"`
+	Owner             ActorRef          `json:"owner"`
+	Status            string            `json:"status"`
+	Official          bool              `json:"official"`
+	Lifecycle         domain.Lifecycle  `json:"lifecycle"`
+	Epistemic         domain.Epistemic  `json:"epistemic"`
+	Validation        ValidationView    `json:"validation"`
+	Version           int               `json:"version"`
+	ContentHash       string            `json:"contentHash"`
+	ContributionID    string            `json:"contributionId,omitempty"`
+	PendingRevisionID string            `json:"pendingRevisionId,omitempty"`
+	StaleLinkCount    int               `json:"staleLinkCount"`
+	LinkCount         int               `json:"linkCount"`
+	Updated           *ChangeView       `json:"updated,omitempty"`
+	Approved          *ChangeView       `json:"approved,omitempty"`
+	OpenQuestionCount int               `json:"openQuestionCount"`
+	Facts             []FactView        `json:"facts"`
 }
 
 type LinkedItem struct {
@@ -135,19 +136,20 @@ type Graph struct {
 // ItemFields is the editable content of an item, used for both requests and
 // responses. Pinned versions are controlled by the server.
 type ItemFields struct {
-	Title         string           `json:"title"`
-	Summary       string           `json:"summary"`
-	Body          string           `json:"body"`
-	Capability    string           `json:"capability"`
-	Category      domain.Category  `json:"category"`
-	Owner         OwnerFields      `json:"owner"`
-	Epistemic     domain.Epistemic `json:"epistemic"`
-	Lifecycle     domain.Lifecycle `json:"lifecycle"`
-	References    []ReferenceView  `json:"references"`
-	Facts         []FactView       `json:"facts"`
-	Relations     []RelationFields `json:"relations"`
-	Assumptions   []string         `json:"assumptions"`
-	OpenQuestions []string         `json:"openQuestions"`
+	Title         string            `json:"title"`
+	Summary       string            `json:"summary"`
+	Body          string            `json:"body"`
+	Capability    string            `json:"capability"`
+	Category      domain.Category   `json:"category"`
+	Platforms     []domain.Platform `json:"platforms"`
+	Owner         OwnerFields       `json:"owner"`
+	Epistemic     domain.Epistemic  `json:"epistemic"`
+	Lifecycle     domain.Lifecycle  `json:"lifecycle"`
+	References    []ReferenceView   `json:"references"`
+	Facts         []FactView        `json:"facts"`
+	Relations     []RelationFields  `json:"relations"`
+	Assumptions   []string          `json:"assumptions"`
+	OpenQuestions []string          `json:"openQuestions"`
 }
 
 type OwnerFields struct {
@@ -182,6 +184,7 @@ type ContributionSummary struct {
 	Title          string                    `json:"title"`
 	Category       domain.Category           `json:"category"`
 	Capability     string                    `json:"capability"`
+	Platforms      []domain.Platform         `json:"platforms"`
 	Summary        string                    `json:"summary"`
 	Status         domain.ContributionStatus `json:"status"`
 	Contributor    ActorRef                  `json:"contributor"`
@@ -317,6 +320,7 @@ func (v views) officialSummary(it domain.Item) ItemSummary {
 		Summary:           it.Summary,
 		Category:          it.Category,
 		Capability:        it.Capability,
+		Platforms:         orEmpty(it.Platforms),
 		Owner:             v.personInRole(it.Owner.PersonID, it.Owner.RoleID),
 		Status:            status,
 		Official:          true,
@@ -352,6 +356,7 @@ func (v views) contributionItemSummary(ct domain.Contribution) ItemSummary {
 		Summary:           it.Summary,
 		Category:          it.Category,
 		Capability:        it.Capability,
+		Platforms:         orEmpty(it.Platforms),
 		Owner:             v.personInRole(it.Owner.PersonID, it.Owner.RoleID),
 		Status:            string(ct.Status),
 		Official:          false,
@@ -392,6 +397,7 @@ func (v views) contributionSummary(ct domain.Contribution) ContributionSummary {
 		Title:          ct.Item.Title,
 		Category:       ct.Item.Category,
 		Capability:     ct.Item.Capability,
+		Platforms:      orEmpty(ct.Item.Platforms),
 		Summary:        ct.Summary,
 		Status:         ct.Status,
 		Contributor:    v.personInRole(ct.ContributorID, ct.ContributorRole),
@@ -443,6 +449,7 @@ func itemFieldsFromDomain(it domain.Item) ItemFields {
 		Body:          it.Body,
 		Capability:    it.Capability,
 		Category:      it.Category,
+		Platforms:     orEmpty(it.Platforms),
 		Owner:         OwnerFields{PersonID: it.Owner.PersonID, RoleID: it.Owner.RoleID},
 		Epistemic:     it.Epistemic,
 		Lifecycle:     it.Lifecycle,

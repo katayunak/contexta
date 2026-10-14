@@ -58,3 +58,58 @@
   color: var(--text-secondary);
   font-size: 13px;
 }
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--ok-border);
+  border-radius: var(--radius);
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-size: 13.5px;
+  font-weight: 550;
+}
+
+.sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.sectionLink {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 10px;
+  height: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-muted);
+  color: var(--text);
+  transition:
+    border-color 0.12s,
+    background 0.12s;
+}
+
+.sectionLink:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.sectionLink svg {
+  grid-row: span 2;
+  margin-top: 1px;
+  color: var(--accent-text);
+}
+
+.sectionName {
+  font-weight: 650;
+}
+
+.sectionText {
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+  line-height: 1.4;
+}

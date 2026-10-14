@@ -1,6 +1,7 @@
 // Mirrors the JSON returned by the Go API (internal/app/*.go view models).
 
 export type Category =
+  // Product
   | 'product_goal'
   | 'user_need'
   | 'scope'
@@ -8,16 +9,49 @@ export type Category =
   | 'product_decision'
   | 'acceptance_criteria'
   | 'ux_design'
-  | 'client_behavior'
+  // Engineering practices
+  | 'code_structure'
+  | 'coding_conventions'
+  | 'code_style'
+  | 'testing_strategy'
+  | 'dev_workflow'
+  | 'build_release'
+  | 'dependencies'
+  | 'security'
+  | 'technical_decision'
+  | 'technical_constraint'
+  // Backend
   | 'architecture'
   | 'api_contract'
   | 'data_model'
+  | 'database'
+  | 'caching'
+  | 'messaging'
+  | 'background_jobs'
   | 'integration'
-  | 'technical_decision'
-  | 'technical_constraint'
+  | 'auth'
+  | 'performance'
   | 'operations'
-  | 'qa_scenario';
+  // Frontend and mobile
+  | 'client_architecture'
+  | 'client_behavior'
+  | 'ui_components'
+  | 'state_management'
+  | 'navigation'
+  | 'client_networking'
+  | 'local_storage'
+  | 'push_background'
+  | 'accessibility'
+  | 'localization'
+  | 'app_release'
+  // QA
+  | 'qa_scenario'
+  | 'test_plan'
+  | 'test_environment'
+  | 'known_issue';
 
+/** Platforms an item can be specific to. An item with none is shared by every platform. */
+export type Platform = 'backend' | 'frontend' | 'android' | 'ios';
 export type ActorKind = 'human' | 'agent';
 export type Epistemic = 'decided' | 'assumption' | 'unresolved';
 export type Lifecycle = 'active' | 'deprecated' | 'archived';
@@ -42,8 +76,9 @@ export type SectionId =
   | 'business_rules'
   | 'capabilities'
   | 'ux'
-  | 'technical_contracts'
-  | 'quality_constraints'
+  | 'engineering'
+  | 'backend'
+  | 'clients'
   | 'qa_acceptance';
 export type GapKind = 'empty_section' | 'capability_without_context' | 'missing_validation' | 'outdated_validation';
 
@@ -194,6 +229,7 @@ export interface ItemSummary {
   summary: string;
   category: Category;
   capability: string;
+  platforms: Platform[];
   owner: ActorRef;
   status: ItemStatus;
   official: boolean;
@@ -253,6 +289,7 @@ export interface ItemFields {
   body: string;
   capability: string;
   category: Category | '';
+  platforms: Platform[];
   owner: { personId: string; roleId: string };
   epistemic: Epistemic;
   lifecycle: Lifecycle;
@@ -270,6 +307,7 @@ export interface ContributionSummary {
   title: string;
   category: Category;
   capability: string;
+  platforms: Platform[];
   summary: string;
   status: ContributionStatus;
   contributor: ActorRef;
@@ -336,6 +374,7 @@ export interface MainContext {
       summary: string;
       category: Category;
       capability: string;
+      platforms: Platform[];
       epistemic: Epistemic;
       facts: Fact[];
       staleLinks: number;
@@ -408,4 +447,32 @@ export interface Impact {
   qaScenarios: ItemSummary[];
   openQuestions: NoteView[];
   method: string;
+}
+
+/** A file to import, or pasted text with an empty name. */
+export interface ImportFile {
+  name: string;
+  content: string;
+}
+
+export interface ImportDraft {
+  fileName: string;
+  item: ItemFields;
+  warnings: string[];
+  /** Set when the file cannot be used; the item is then empty. */
+  error?: string;
+}
+
+export interface ImportPreview {
+  drafts: ImportDraft[];
+}
+
+export interface ImportInput {
+  drafts: { fileName: string; item: ItemFields; summary: string }[];
+  contributorRole: string;
+  submit: boolean;
+}
+
+export interface ImportResult {
+  contributions: ContributionSummary[];
 }
