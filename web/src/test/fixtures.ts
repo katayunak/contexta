@@ -66,7 +66,7 @@ export const rewardsDetail: ProductDetail = {
   ],
 };
 
-const summary = (p: ProductDetail, approvedItems: number, pendingReviews: number): ProductSummary => ({
+const summary = (p: ProductDetail, approvedItems: number, pendingReviews: number, awaitingMerge = 0): ProductSummary => ({
   id: p.id,
   name: p.name,
   description: p.description,
@@ -76,6 +76,7 @@ const summary = (p: ProductDetail, approvedItems: number, pendingReviews: number
   capabilityCount: p.capabilities.length,
   approvedItems,
   pendingReviews,
+  awaitingMerge,
   health: { level: 'attention', headline: 'Needs attention', reasons: ['2 conflicting decisions'] },
 });
 
@@ -185,10 +186,21 @@ export function contributionDetail(partial: Partial<ContributionDetail> = {}): C
     outdated: false,
     reviews: [],
     factChanges: [],
-    permissions: { canEdit: true, canSubmit: true, canReview: false, canAssign: false, canArchive: true },
+    permissions: { canEdit: true, canSubmit: true, canReview: false, canAssign: false, canArchive: true, canMerge: false, canSendBack: false },
     ...partial,
   };
 }
+
+/** Permissions of someone who can only read a contribution. */
+export const noPermissions: ContributionDetail['permissions'] = {
+  canEdit: false,
+  canSubmit: false,
+  canReview: false,
+  canAssign: false,
+  canArchive: false,
+  canMerge: false,
+  canSendBack: false,
+};
 
 /** A pending revision of INT-001 (the 5 s → 8 s timeout change), reviewed by Marcus. */
 export function pendingRevision(partial: Partial<ContributionDetail> = {}): ContributionDetail {
@@ -223,7 +235,7 @@ export function pendingRevision(partial: Partial<ContributionDetail> = {}): Cont
       body: 'Submit: 8 s',
     },
     factChanges: [{ key: 'provider.submit_timeout_seconds', before: '5', after: '8' }],
-    permissions: { canEdit: false, canSubmit: false, canReview: false, canAssign: false, canArchive: false },
+    permissions: noPermissions,
     ...partial,
   });
 }
@@ -298,6 +310,7 @@ export function overview(partial: Partial<Overview> = {}): Overview {
       drafts: 1,
       pendingReview: 1,
       changesRequested: 0,
+      awaitingMerge: 0,
       rejected: 0,
       staleLinks: 1,
       openQuestions: 1,

@@ -57,17 +57,20 @@ export type Epistemic = 'decided' | 'assumption' | 'unresolved';
 export type Lifecycle = 'active' | 'deprecated' | 'archived';
 export type ValidationState = 'validated' | 'outdated' | 'unvalidated' | 'not_applicable';
 export type RelationType = 'depends_on' | 'implements' | 'validates';
+/** A contribution's status. "approved" means merged into main by the supervisor. */
 export type ContributionStatus =
   | 'draft'
   | 'pending_review'
   | 'changes_requested'
+  | 'awaiting_merge'
   | 'approved'
   | 'rejected'
   | 'archived';
 /** Explorer status: official items are approved or archived; others carry their contribution status. */
 export type ItemStatus = ContributionStatus;
 export type ContributionKind = 'create' | 'update';
-export type ReviewDecision = 'approve' | 'reject' | 'request_changes';
+/** A reviewer's decision. "send_back" only appears in history: the supervisor returned an approved contribution. */
+export type ReviewDecision = 'approve' | 'reject' | 'request_changes' | 'send_back';
 export type HealthLevel = 'attention' | 'review' | 'healthy';
 export type SectionId =
   | 'purpose'
@@ -98,6 +101,8 @@ export type ActivityKind =
   | 'review_approved'
   | 'review_rejected'
   | 'review_changes_requested'
+  | 'contribution_merged'
+  | 'contribution_sent_back'
   | 'item_archived'
   | 'link_verified'
   | 'main_context_generated';
@@ -158,6 +163,7 @@ export interface ProductSummary {
   capabilityCount: number;
   approvedItems: number;
   pendingReviews: number;
+  awaitingMerge: number;
   health: Health;
 }
 
@@ -321,6 +327,10 @@ export interface ContributionSummary {
   submittedAt?: string;
   decidedAt?: string;
   decidedBy?: ActorRef;
+  mergedAt?: string;
+  mergedBy?: ActorRef;
+  /** Why an approved contribution cannot be merged into main right now. */
+  mergeConflict?: string;
   pullRequest: { provider: string; number: number; url: string; branch: string } | null;
 }
 
@@ -334,7 +344,15 @@ export interface ContributionDetail extends ContributionSummary {
   factChanges: { key: string; before?: string; after?: string }[];
   reviewerPreview?: ActorRef;
   reviewerPreviewReason?: string;
-  permissions: { canEdit: boolean; canSubmit: boolean; canReview: boolean; canAssign: boolean; canArchive: boolean };
+  permissions: {
+    canEdit: boolean;
+    canSubmit: boolean;
+    canReview: boolean;
+    canAssign: boolean;
+    canArchive: boolean;
+    canMerge: boolean;
+    canSendBack: boolean;
+  };
 }
 
 export interface ContributionInput {
@@ -406,6 +424,7 @@ export interface OverviewCounts {
   drafts: number;
   pendingReview: number;
   changesRequested: number;
+  awaitingMerge: number;
   rejected: number;
   staleLinks: number;
   openQuestions: number;
@@ -424,6 +443,11 @@ export interface Overview {
   pendingReviews: ContributionSummary[];
   issues: { kind: string; itemId: string; message: string }[];
   recentActivity: ActivityEvent[];
+}
+
+export interface MergeResult {
+  merged: ContributionSummary[];
+  mainContextRevision: number;
 }
 
 export interface ImpactEntry {

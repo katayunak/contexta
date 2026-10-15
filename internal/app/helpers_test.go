@@ -129,13 +129,29 @@ func review(t *testing.T, svc *app.Service, actor, id string, decision domain.Re
 	return c
 }
 
-// approveNew drafts, submits and approves a new item, returning its ID.
+// merge merges an approved contribution into main as Bill's supervisor.
+func merge(t *testing.T, svc *app.Service, id string) app.ContributionDetail {
+	t.Helper()
+	c, err := svc.MergeContribution(ctx, "marcus", "bill", id)
+	if err != nil {
+		t.Fatalf("merge %s: %v", id, err)
+	}
+	return c
+}
+
+// approveAndMerge approves a submitted contribution as its reviewer, then
+// merges it into main.
+func approveAndMerge(t *testing.T, svc *app.Service, c app.ContributionDetail) app.ContributionDetail {
+	t.Helper()
+	review(t, svc, c.Reviewer.ID, c.ID, domain.DecisionApprove, "")
+	return merge(t, svc, c.ID)
+}
+
+// approveNew drafts, submits, approves and merges a new item, returning its ID.
 func approveNew(t *testing.T, svc *app.Service, actor string, f app.ItemFields) string {
 	t.Helper()
 	c := draft(t, svc, actor, f)
-	c = submit(t, svc, actor, c.ID)
-	review(t, svc, c.Reviewer.ID, c.ID, domain.DecisionApprove, "")
-	return c.ItemID
+	return approveAndMerge(t, svc, submit(t, svc, actor, c.ID)).ItemID
 }
 
 func section(t *testing.T, mc app.MainContextView, id domain.SectionID) app.SectionView {

@@ -13,7 +13,7 @@ import styles from './ActivityPage.module.css';
 const groups = [
   { id: '', label: 'All activity' },
   { id: 'contributions', label: 'Contributions' },
-  { id: 'reviews', label: 'Reviews and approvals' },
+  { id: 'reviews', label: 'Reviews and merges' },
   { id: 'context', label: 'Context and main-context generation' },
   { id: 'team', label: 'Product and team' },
 ];

@@ -17,6 +17,7 @@ type OverviewCounts struct {
 	Drafts           int `json:"drafts"`
 	PendingReview    int `json:"pendingReview"`
 	ChangesRequested int `json:"changesRequested"`
+	AwaitingMerge    int `json:"awaitingMerge"` // approved, not yet in main
 	Rejected         int `json:"rejected"`
 	StaleLinks       int `json:"staleLinks"`
 	OpenQuestions    int `json:"openQuestions"`
@@ -103,6 +104,8 @@ func countItems(snap snapshot, mc domain.MainContext) OverviewCounts {
 			c.PendingReview++
 		case domain.StatusChangesRequested:
 			c.ChangesRequested++
+		case domain.StatusAwaitingMerge:
+			c.AwaitingMerge++
 		case domain.StatusRejected:
 			c.Rejected++
 		}
@@ -123,7 +126,7 @@ func countItems(snap snapshot, mc domain.MainContext) OverviewCounts {
 
 // assessHealth summarizes the product's context status. Contradictions,
 // stale links, open questions, content issues and missing sections need
-// attention; pending reviews only need review.
+// attention; pending reviews and merges only need review.
 func assessHealth(c OverviewCounts) Health {
 	var reasons []string
 	add := func(n int, one, many string) {
@@ -138,10 +141,11 @@ func assessHealth(c OverviewCounts) Health {
 	add(c.Issues, "content issue", "content issues")
 	needsAttention := len(reasons) > 0
 	add(c.PendingReview, "contribution awaiting review", "contributions awaiting review")
+	add(c.AwaitingMerge, "approved contribution awaiting merge", "approved contributions awaiting merge")
 	switch {
 	case needsAttention:
 		return Health{Level: HealthAttention, Headline: "Needs attention", Reasons: reasons}
-	case c.PendingReview > 0:
+	case c.PendingReview > 0 || c.AwaitingMerge > 0:
 		return Health{Level: HealthReview, Headline: "Changes in review", Reasons: reasons}
 	default:
 		return Health{Level: HealthOK, Headline: "Consistent", Reasons: []string{"Approved context has no conflicts, stale links or open questions"}}

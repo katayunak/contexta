@@ -21,6 +21,8 @@ const (
 	ActivityReviewApproved        ActivityKind = "review_approved"
 	ActivityReviewRejected        ActivityKind = "review_rejected"
 	ActivityChangesRequested      ActivityKind = "review_changes_requested"
+	ActivityContributionMerged    ActivityKind = "contribution_merged"
+	ActivityContributionSentBack  ActivityKind = "contribution_sent_back"
 	ActivityItemArchived          ActivityKind = "item_archived"
 	ActivityLinkVerified          ActivityKind = "link_verified"
 	ActivityMainContextGenerated  ActivityKind = "main_context_generated"

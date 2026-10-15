@@ -15,7 +15,7 @@ describe('product navigation', () => {
       [/Overview/, '/p/bill/overview'],
       [/Team & Roles/, '/p/bill/team'],
       [/Context Explorer/, '/p/bill/explorer'],
-      [/Contribute/, '/p/bill/contribute'],
+      [/My work/, '/p/bill/contribute'],
       [/Review Queue/, '/p/bill/reviews'],
       [/Changes & Impact/, '/p/bill/impact'],
       [/Activity/, '/p/bill/activity'],
@@ -24,6 +24,15 @@ describe('product navigation', () => {
       expect(within(nav).getByRole('link', { name })).toHaveAttribute('href', href);
     }
     expect(screen.getByRole('link', { name: /All products/ })).toHaveAttribute('href', '/products');
+    // Maya is the Product Manager, not the supervisor.
+    expect(within(nav).queryByRole('link', { name: /Supervisor panel/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the Supervisor panel only to the supervisor', async () => {
+    mockApi(baseRoutes());
+    renderApp('/p/bill/team', 'marcus-lee');
+    const nav = await screen.findByRole('navigation', { name: 'Bill sections' });
+    expect(within(nav).getByRole('link', { name: /Supervisor panel/ })).toHaveAttribute('href', '/p/bill/supervisor');
   });
 
   it('keeps the current section when switching product', async () => {
@@ -61,10 +70,9 @@ describe('acting as a person', () => {
     expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument();
     expect(window.localStorage.getItem('contexta.actor')).toBe('daniel-okafor');
 
-    await user.click(within(screen.getByRole('navigation', { name: 'Bill sections' })).getByRole('link', { name: /Contribute/ }));
+    await user.click(within(screen.getByRole('navigation', { name: 'Bill sections' })).getByRole('link', { name: /My work/ }));
     await waitFor(() => expect(api.callsTo('GET', '/api/products/bill/contributions')).toHaveLength(1));
-    const call = api.callsTo('GET', '/api/products/bill/contributions')[0]!;
-    expect(call.actor).toBe('daniel-okafor');
-    expect(call.query.get('contributor')).toBe('daniel-okafor');
+    expect(api.callsTo('GET', '/api/products/bill/contributions')[0]!.actor).toBe('daniel-okafor');
+    expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
   });
 });

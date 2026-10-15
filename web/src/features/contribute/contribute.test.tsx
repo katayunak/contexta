@@ -1,6 +1,6 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { actors, baseRoutes, contributionDetail } from '../../test/fixtures';
+import { actors, baseRoutes, contributionDetail, noPermissions, productSummaries } from '../../test/fixtures';
 import { mockApi } from '../../test/mockApi';
 import { renderApp } from '../../test/renderApp';
 
@@ -88,7 +88,7 @@ describe('contributing context', () => {
           status: 'pending_review',
           reviewer: actors.maya!,
           revision: 3,
-          permissions: { canEdit: false, canSubmit: false, canReview: false, canAssign: false, canArchive: false },
+          permissions: noPermissions,
         }),
       }),
     });
@@ -126,5 +126,64 @@ describe('contributing context', () => {
     renderApp('/p/bill/contribute/new', 'noah-kim');
     expect(await screen.findByText('Only members of Bill can contribute')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save draft' })).not.toBeInTheDocument();
+  });
+});
+
+describe('my work', () => {
+  it('groups my contributions up to the merge and lists reviews assigned to me', async () => {
+    mockApi({
+      ...baseRoutes(),
+      'GET /api/products/bill/contributions': {
+        contributions: [
+          contributionDetail({ id: 'CTR-009', status: 'draft' }),
+          contributionDetail({ id: 'CTR-010', itemId: 'BR-010', title: 'Retry rule', status: 'awaiting_merge', reviewer: actors.maya!, decidedBy: actors.maya! }),
+          contributionDetail({
+            id: 'CTR-012',
+            itemId: 'BR-012',
+            title: 'Payment states',
+            status: 'approved',
+            mergedBy: actors.marcus!,
+            mergedAt: '2026-10-14T11:00:00Z',
+          }),
+          contributionDetail({
+            id: 'CTR-011',
+            itemId: 'QA-011',
+            title: 'Retry scenarios',
+            status: 'pending_review',
+            contributor: { ...actors.amara!, roleId: 'qa-engineer', roleName: 'QA Engineer' },
+            reviewer: actors.daniel!,
+          }),
+        ],
+      },
+    });
+    renderApp('/p/bill/contribute', 'daniel-okafor');
+    expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
+
+    const waiting = await screen.findByRole('region', { name: 'Approved, awaiting merge (1)' });
+    expect(within(waiting).getByRole('link', { name: /CTR-010/ })).toHaveAttribute('href', '/p/bill/reviews/CTR-010');
+    expect(within(waiting).getByText(/Marcus Lee merges them into main/)).toBeInTheDocument();
+    const merged = screen.getByRole('region', { name: 'Merged or rejected (1)' });
+    expect(within(merged).getByText('Merged')).toBeInTheDocument();
+    expect(within(merged).getByText(/merged by Marcus Lee/)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Drafts (1)' })).toBeInTheDocument();
+
+    // Amara's contribution is not Daniel's work, but its review is.
+    const assigned = screen.getByRole('region', { name: 'Assigned to you' });
+    expect(within(assigned).getByRole('link', { name: /CTR-011/ })).toHaveAttribute('href', '/p/bill/reviews/CTR-011');
+    expect(screen.getAllByRole('link', { name: /CTR-011/ })).toHaveLength(1);
+  });
+
+  it('points the supervisor to the contributions waiting for the merge', async () => {
+    mockApi({
+      ...baseRoutes(),
+      'GET /api/products': { products: productSummaries.map((p) => (p.id === 'bill' ? { ...p, awaitingMerge: 2 } : p)) },
+      'GET /api/products/bill/contributions': { contributions: [] },
+    });
+    renderApp('/p/bill/contribute', 'marcus-lee');
+    const assigned = await screen.findByRole('region', { name: 'Assigned to you' });
+    expect(within(assigned).getByRole('link', { name: /2 approved contributions are waiting for you to merge/ })).toHaveAttribute(
+      'href',
+      '/p/bill/supervisor',
+    );
   });
 });

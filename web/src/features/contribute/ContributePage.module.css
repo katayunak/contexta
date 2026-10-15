@@ -78,9 +78,10 @@
   gap: 10px;
 }
 
-.sectionLink {
+.sectionCard {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
   gap: 4px 10px;
   height: 100%;
   padding: 12px 14px;
@@ -88,18 +89,10 @@
   border-radius: var(--radius);
   background: var(--surface-muted);
   color: var(--text);
-  transition:
-    border-color 0.12s,
-    background 0.12s;
 }
 
-.sectionLink:hover {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-}
-
-.sectionLink svg {
-  grid-row: span 2;
+.sectionCard > svg {
+  grid-row: span 3;
   margin-top: 1px;
   color: var(--accent-text);
 }
@@ -112,4 +105,24 @@
   color: var(--text-tertiary);
   font-size: 12.5px;
   line-height: 1.4;
+}
+
+.sectionLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.sectionLinks a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.titleIcon {
+  align-self: center;
+  color: var(--accent-text);
 }

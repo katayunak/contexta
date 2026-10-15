@@ -403,7 +403,7 @@ func (s *Service) archiveItem(ctx context.Context, actorID, productID, itemID st
 	}
 	for _, ct := range snap.contributions {
 		if ct.ItemID == itemID && ct.Status.Open() {
-			return fmt.Errorf("%w: %s has an open revision (%s); decide or archive it first", domain.ErrConflict, itemID, ct.ID)
+			return fmt.Errorf("%w: %s has an open revision (%s, %s); finish or withdraw it first", domain.ErrConflict, itemID, ct.ID, strings.ReplaceAll(string(ct.Status), "_", " "))
 		}
 	}
 	reason := strings.TrimSpace(in.Reason)

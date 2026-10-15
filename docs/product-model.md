@@ -10,8 +10,8 @@ Product (Bill)
 ├── Team: people → one or more roles in this product
 ├── Capabilities: Payments, Duplicate prevention, …
 ├── Context items: official (approved) items, each in one capability
-├── Contributions: drafts and proposed changes under review
-└── Main context: generated from approved, active items
+├── Contributions: drafts and proposed changes under review or awaiting merge
+└── Main context: generated from approved (merged), active items
 ```
 
 ## People and roles
@@ -26,7 +26,8 @@ Product (Bill)
 |---|---|---|
 | Owns | Product direction and the brief | Context governance |
 | Reviews | Product and business context | Technical and architectural context, and other context by default |
-| Can | Edit the brief, manage team/roles/capabilities, archive items, reassign reviews | Same, except editing the brief |
+| Merges | Nothing | Every approved contribution into main, or sends it back (Supervisor panel) |
+| Can | Edit the brief, manage team/roles/capabilities, archive items, reassign reviews | Same, except editing the brief, plus merging |
 
 Rules: both are required, they must be different people, and the PM always holds the Product Manager role. Leads cannot be removed from the team until someone else is designated.
 
@@ -62,7 +63,7 @@ Business rules, acceptance criteria, API contracts and integrations are expected
 
 These are never merged into one status:
 
-- **Approval status**: draft, pending review, changes requested, approved, rejected, archived.
+- **Approval status**: draft, pending review, changes requested, approved and awaiting merge, merged (stored as `approved`), rejected, archived. Items in main show as approved.
 - **Lifecycle** of an approved item: active, deprecated (kept for reference) or archived (removed from official context).
 - **Certainty**: decided, assumption or unresolved. It must match the item's assumptions and open questions.
 - **Validation**: derived from QA `validates` links. It is validated, outdated, not validated or not applicable.

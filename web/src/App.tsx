@@ -13,6 +13,7 @@ import { ImpactPage } from './features/impact/ImpactPage';
 import { OverviewPage } from './features/overview/OverviewPage';
 import { ReviewDetailPage } from './features/reviews/ReviewDetailPage';
 import { ReviewQueuePage } from './features/reviews/ReviewQueuePage';
+import { SupervisorPage } from './features/supervisor/SupervisorPage';
 import { TeamPage } from './features/team/TeamPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
@@ -36,6 +37,7 @@ export function AppRoutes() {
         <Route path="contribute/:contributionId" element={<ContributionEditorPage />} />
         <Route path="reviews" element={<ReviewQueuePage />} />
         <Route path="reviews/:contributionId" element={<ReviewDetailPage />} />
+        <Route path="supervisor" element={<SupervisorPage />} />
         <Route path="impact" element={<ImpactPage />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="*" element={<NotFoundPage />} />

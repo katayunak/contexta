@@ -155,6 +155,16 @@ func TestContributionsPersistWithReviews(t *testing.T) {
 	if got.Status != domain.StatusChangesRequested || len(got.Reviews) != 1 || got.Reviews[0].Feedback != "Add examples." || got.Item.Title != draft.Title {
 		t.Fatalf("contribution not persisted faithfully: %+v", got)
 	}
+
+	merged := time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)
+	c.Status, c.DecidedAt, c.DecidedBy, c.MergedAt, c.MergedBy = domain.StatusApproved, &submitted, "em", &merged, "em"
+	if err := st.SaveContribution(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = st.Contribution(ctx, "bill", "CTR-001")
+	if got.MergedBy != "em" || got.MergedAt == nil || !got.MergedAt.Equal(merged) || got.DecidedBy != "em" {
+		t.Fatalf("merge details not persisted: %+v", got)
+	}
 	all, _ := st.Contributions(ctx, "bill")
 	if len(all) != 1 {
 		t.Fatalf("expected one contribution, got %d", len(all))

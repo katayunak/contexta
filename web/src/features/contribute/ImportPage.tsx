@@ -42,7 +42,7 @@ interface Draft {
   error?: string;
 }
 
-/** Route: /p/:productId/contribute/import, optionally ?platform=backend|frontend|android|ios|shared. */
+/** Route: /p/:productId/contribute/import, optionally ?platform=backend|frontend|android|ios|shared and ?mode=paste. */
 export function ImportPage() {
   const { product, membership } = useShell();
   if (!membership) {
@@ -226,7 +226,7 @@ function ImportForm({ product, roleIds }: { product: ProductDetail; roleIds: str
       <PageHeader
         eyebrow={product.name}
         title="Add context"
-        description="Upload or paste the context you already have: specs, notes, decisions, contracts. Each file becomes one draft that you check before saving. Nothing becomes official until its reviewer approves it."
+        description="Upload or paste the context you already have: specs, notes, decisions, contracts. Each file becomes one draft that you check before saving. Nothing becomes official until it is approved and merged into main."
         actions={
           <ButtonLink to={`/p/${product.id}/contribute/new?platform=${section}`} icon={PencilLine}>
             Write manually
@@ -300,7 +300,16 @@ function ImportForm({ product, roleIds }: { product: ProductDetail; roleIds: str
 
           <div className={styles.paste}>
             <Field label="Paste text" hint="Markdown works best. A leading # heading becomes the title.">
-              {(p) => <TextArea {...p} rows={6} value={paste} onChange={(e) => setPaste(e.target.value)} className={styles.mono} />}
+              {(p) => (
+                <TextArea
+                  {...p}
+                  rows={6}
+                  value={paste}
+                  onChange={(e) => setPaste(e.target.value)}
+                  className={styles.mono}
+                  autoFocus={params.get('mode') === 'paste'}
+                />
+              )}
             </Field>
             <div>
               <Button size="sm" icon={ClipboardPaste} onClick={onAddPaste} disabled={!paste.trim()} busy={preview.submitting}>

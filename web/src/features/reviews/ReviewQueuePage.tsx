@@ -4,7 +4,7 @@ import type { ContributionSummary } from '../../api/types';
 import { useApi } from '../../api/useApi';
 import { useActor } from '../../app/actor';
 import { CategoryIcon } from '../../components/items/CategoryIcon';
-import { ApprovalStatusBadge } from '../../components/items/StatusBadges';
+import { ContributionStatusBadge } from '../../components/items/StatusBadges';
 import { useShell } from '../../components/layout/shellContext';
 import { Avatar } from '../../components/ui/Avatar';
 import { PageHeader } from '../../components/ui/PageHeader';
@@ -13,13 +13,14 @@ import { formatRelative } from '../../lib/format';
 import { categoryLabel } from '../../lib/labels';
 import styles from './ReviewQueuePage.module.css';
 
-type View = 'mine' | 'pending' | 'changes' | 'decided' | 'all';
+type View = 'mine' | 'pending' | 'merge' | 'changes' | 'decided' | 'all';
 
 const views: { id: View; label: string; matches: (c: ContributionSummary, actorId: string | null) => boolean }[] = [
   { id: 'mine', label: 'Assigned to me', matches: (c, a) => c.status === 'pending_review' && c.reviewer?.id === a },
   { id: 'pending', label: 'All pending', matches: (c) => c.status === 'pending_review' },
+  { id: 'merge', label: 'Approved, awaiting merge', matches: (c) => c.status === 'awaiting_merge' },
   { id: 'changes', label: 'Changes requested', matches: (c) => c.status === 'changes_requested' },
-  { id: 'decided', label: 'Decided', matches: (c) => c.status === 'approved' || c.status === 'rejected' },
+  { id: 'decided', label: 'Merged or rejected', matches: (c) => c.status === 'approved' || c.status === 'rejected' },
   { id: 'all', label: 'All', matches: () => true },
 ];
 
@@ -40,7 +41,7 @@ export function ReviewQueuePage() {
       <PageHeader
         eyebrow={product.name}
         title="Review Queue"
-        description={`Product and business context is reviewed by the Product Manager (${product.productManager.name}); technical context by the ${product.supervisorTitle} (${product.supervisor.name}); other context by an assigned reviewer.`}
+        description={`Product and business context is reviewed by the Product Manager (${product.productManager.name}); technical context by the ${product.supervisorTitle} (${product.supervisor.name}); other context by an assigned reviewer. Approved contributions reach main when ${product.supervisor.name} merges them.`}
       />
       <div className={styles.tabs} role="tablist" aria-label="Review views">
         {views.map((v) => {
@@ -120,7 +121,7 @@ export function ReviewQueuePage() {
                     )}
                   </td>
                   <td>
-                    <ApprovalStatusBadge status={c.status} />
+                    <ContributionStatusBadge status={c.status} />
                   </td>
                   <td className={styles.when}>{c.submittedAt ? formatRelative(c.submittedAt) : '—'}</td>
                 </tr>

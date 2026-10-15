@@ -84,6 +84,12 @@
   --b-fg: var(--warn);
 }
 
+.banner[data-tone='info'] {
+  --b-bg: var(--info-soft);
+  --b-border: var(--info-border);
+  --b-fg: var(--info);
+}
+
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);

@@ -147,7 +147,7 @@ describe('adding context from files', () => {
     expect(await screen.findByText('Only members of Bill can add context')).toBeInTheDocument();
   });
 
-  it('links every platform section from the contribute page', async () => {
+  it('links every platform section from My work, to upload or to paste', async () => {
     mockApi({ ...baseRoutes(), 'GET /api/products/bill/contributions': { contributions: [] } });
     renderApp('/p/bill/contribute', 'daniel-okafor');
     const card = await screen.findByRole('region', { name: 'Add context' });
@@ -158,8 +158,13 @@ describe('adding context from files', () => {
       ['Android', 'android'],
       ['iOS', 'ios'],
     ]) {
-      expect(within(card).getByRole('link', { name: new RegExp(`^${name}`) })).toHaveAttribute('href', `/p/bill/contribute/import?platform=${platform}`);
+      expect(within(card).getByRole('link', { name: `Upload ${name} context` })).toHaveAttribute('href', `/p/bill/contribute/import?platform=${platform}`);
+      expect(within(card).getByRole('link', { name: `Paste ${name} context` })).toHaveAttribute(
+        'href',
+        `/p/bill/contribute/import?platform=${platform}&mode=paste`,
+      );
     }
+    expect(within(card).getByRole('link', { name: 'Open the editor' })).toHaveAttribute('href', '/p/bill/contribute/new');
     expect(screen.getByRole('link', { name: 'Upload or paste context' })).toHaveAttribute('href', '/p/bill/contribute/import?platform=backend');
   });
 });

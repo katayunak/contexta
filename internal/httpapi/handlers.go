@@ -235,6 +235,27 @@ func (h *handler) archiveContribution(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, c, err)
 }
 
+// Merging into main (supervisor only)
+
+func (h *handler) mergeContribution(w http.ResponseWriter, r *http.Request) {
+	c, err := h.svc.MergeContribution(r.Context(), actor(r), r.PathValue("product"), r.PathValue("contribution"))
+	h.respond(w, r, http.StatusOK, c, err)
+}
+
+func (h *handler) sendBackContribution(w http.ResponseWriter, r *http.Request) {
+	var in app.SendBackInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	c, err := h.svc.SendBackContribution(r.Context(), actor(r), r.PathValue("product"), r.PathValue("contribution"), in)
+	h.respond(w, r, http.StatusOK, c, err)
+}
+
+func (h *handler) mergeAll(w http.ResponseWriter, r *http.Request) {
+	result, err := h.svc.MergeAll(r.Context(), actor(r), r.PathValue("product"))
+	h.respond(w, r, http.StatusOK, result, err)
+}
+
 // Imports
 
 func (h *handler) previewImport(w http.ResponseWriter, r *http.Request) {

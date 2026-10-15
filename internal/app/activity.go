@@ -9,8 +9,9 @@ import (
 // Activity groups for filtering the activity log.
 var activityGroups = map[string][]domain.ActivityKind{
 	"contributions": {domain.ActivityContributionCreated, domain.ActivityContributionSubmitted, domain.ActivityContributionArchived},
-	"reviews":       {domain.ActivityReviewerAssigned, domain.ActivityReviewApproved, domain.ActivityReviewRejected, domain.ActivityChangesRequested},
-	"context":       {domain.ActivityItemArchived, domain.ActivityLinkVerified, domain.ActivityMainContextGenerated},
+	"reviews": {domain.ActivityReviewerAssigned, domain.ActivityReviewApproved, domain.ActivityReviewRejected, domain.ActivityChangesRequested,
+		domain.ActivityContributionMerged, domain.ActivityContributionSentBack},
+	"context": {domain.ActivityItemArchived, domain.ActivityLinkVerified, domain.ActivityMainContextGenerated},
 	"team": {domain.ActivityProductCreated, domain.ActivityBriefUpdated, domain.ActivityLeadershipChanged, domain.ActivityMemberAdded,
 		domain.ActivityMemberUpdated, domain.ActivityMemberRemoved, domain.ActivityRoleCreated, domain.ActivityCapabilityAdded},
 }

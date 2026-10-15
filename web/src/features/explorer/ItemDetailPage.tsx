@@ -11,7 +11,7 @@ import { CategoryIcon } from '../../components/items/CategoryIcon';
 import { ItemLink } from '../../components/items/ItemLink';
 import { capabilityName } from '../../components/items/CapabilityOptions';
 import { PlatformBadges } from '../../components/items/Platforms';
-import { ApprovalStatusBadge, ItemBadges, ValidationBadge } from '../../components/items/StatusBadges';
+import { ApprovalStatusBadge, ContributionStatusBadge, ItemBadges, ValidationBadge } from '../../components/items/StatusBadges';
 import { useShell } from '../../components/layout/shellContext';
 import { Badge } from '../../components/ui/Badge';
 import { Button, ButtonLink } from '../../components/ui/Button';
@@ -48,7 +48,7 @@ export function ItemDetailPage() {
   }
   if (!item) return null;
 
-  const openContribution = item.contributions.find((c) => ['draft', 'pending_review', 'changes_requested'].includes(c.status));
+  const openContribution = item.contributions.find((c) => ['draft', 'pending_review', 'changes_requested', 'awaiting_merge'].includes(c.status));
   const afterChange = () => {
     refresh();
     refreshProduct();
@@ -109,7 +109,7 @@ export function ItemDetailPage() {
           <GitPullRequestDraft size={16} aria-hidden="true" />
           <p>
             A revision is in progress: <Link to={`/p/${product.id}/reviews/${openContribution.id}`}>{openContribution.id}</Link> by{' '}
-            {openContribution.contributor.name}. The content below is the approved version until the revision is approved.
+            {openContribution.contributor.name}. The content below is the approved version until the revision is approved and merged into main.
           </p>
         </div>
       )}
@@ -246,7 +246,7 @@ export function ItemDetailPage() {
                     <Link to={`/p/${product.id}/reviews/${c.id}`} className={styles.ctrId}>
                       {c.id}
                     </Link>
-                    <ApprovalStatusBadge status={c.status} />
+                    <ContributionStatusBadge status={c.status} />
                     <span className={styles.muted}>
                       {c.kind === 'update' ? `revision of v${c.baseVersion}` : 'new item'} by {c.contributor.name}
                     </span>

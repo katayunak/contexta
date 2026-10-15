@@ -105,6 +105,7 @@ func contributionDetail(snap snapshot, ct domain.Contribution, actorID string) C
 		}
 	}
 	editable := ct.CheckEdit(actorID) == nil
+	merging := ct.Status == domain.StatusAwaitingMerge && p.IsSupervisor(actorID)
 	d.Permissions = ContributionPermissions{
 		CanEdit:   editable,
 		CanSubmit: editable,
@@ -112,6 +113,8 @@ func contributionDetail(snap snapshot, ct domain.Contribution, actorID string) C
 		CanAssign: ct.Status == domain.StatusPendingReview && (p.IsLead(actorID) || actorID == ct.ReviewerID),
 		CanArchive: (actorID == ct.ContributorID || p.IsLead(actorID)) &&
 			(ct.Status == domain.StatusDraft || ct.Status == domain.StatusChangesRequested || ct.Status == domain.StatusRejected),
+		CanMerge:    merging && d.MergeConflict == "",
+		CanSendBack: merging,
 	}
 	return d
 }
@@ -298,8 +301,9 @@ func (s *Service) SubmitContribution(ctx context.Context, actorID, productID, id
 	return contributionDetail(snap, ct, actorID), nil
 }
 
-// ReviewContribution records the reviewer's decision. Approval writes the
-// item to official context and regenerates the main context.
+// ReviewContribution records the reviewer's decision. An approved
+// contribution waits for the supervisor to merge it: nothing changes in main
+// and the main context is not regenerated.
 func (s *Service) ReviewContribution(ctx context.Context, actorID, productID, id string, in ReviewInput) (ContributionDetail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -314,54 +318,36 @@ func (s *Service) ReviewContribution(ctx context.Context, actorID, productID, id
 	if err != nil {
 		return ContributionDetail{}, err
 	}
-	now := s.now()
 	decided := ct
 	decided.Reviews = append([]domain.Review(nil), ct.Reviews...)
-	if err := decided.Decide(actorID, in.Decision, in.Feedback, now); err != nil {
+	if err := decided.Decide(actorID, in.Decision, in.Feedback, s.now()); err != nil {
 		return ContributionDetail{}, err
+	}
+	// Approving something that could not be merged only delays the problem.
+	if decided.Status == domain.StatusAwaitingMerge {
+		if msg := mergeConflict(snap.catalog, decided); msg != "" {
+			return ContributionDetail{}, fmt.Errorf("%w: %s cannot be approved: %s; request changes so the contributor can update it",
+				domain.ErrConflict, ct.ID, msg)
+		}
 	}
 	decided.Revision++
-
-	if in.Decision != domain.DecisionApprove {
-		if err := s.store.SaveContribution(ctx, decided); err != nil {
-			return ContributionDetail{}, err
-		}
-		kind, verb := domain.ActivityReviewRejected, "Rejected"
-		if in.Decision == domain.DecisionRequestChanges {
-			kind, verb = domain.ActivityChangesRequested, "Requested changes"
-		}
-		if err := s.record(ctx, productID, actorID, kind, ct.ItemID, ct.ID, fmt.Sprintf("%s: %s", verb, strings.TrimSpace(in.Feedback))); err != nil {
-			return ContributionDetail{}, err
-		}
-		return contributionDetail(snap, decided, actorID), nil
-	}
-
-	if err := snap.catalog.CheckRelationTargets(ct.Item); err != nil {
-		return ContributionDetail{}, fmt.Errorf("%w: %v; request changes so the contributor can update the relationships", domain.ErrConflict, err)
-	}
-	var current *domain.Item
-	if it, ok := snap.catalog.Item(ct.ItemID); ok {
-		current = &it
-	}
-	approved, err := ct.ApprovedItem(current, actorID, now)
-	if err != nil {
-		return ContributionDetail{}, err
-	}
-	if err := s.store.SaveItem(ctx, approved); err != nil {
-		return ContributionDetail{}, err
-	}
 	if err := s.store.SaveContribution(ctx, decided); err != nil {
 		return ContributionDetail{}, err
 	}
-	if err := s.record(ctx, productID, actorID, domain.ActivityReviewApproved, ct.ItemID, ct.ID,
-		fmt.Sprintf("Approved %s v%d: %s.", approved.ID, approved.Version, approved.Title)); err != nil {
-		return ContributionDetail{}, err
+
+	var kind domain.ActivityKind
+	var summary string
+	switch in.Decision {
+	case domain.DecisionApprove:
+		kind = domain.ActivityReviewApproved
+		summary = fmt.Sprintf("Approved %s: %s. It is waiting for %s to merge it into main.",
+			ct.ItemID, ct.Item.Title, snap.people[snap.product.SupervisorID].Name)
+	case domain.DecisionReject:
+		kind, summary = domain.ActivityReviewRejected, "Rejected: "+strings.TrimSpace(in.Feedback)
+	default:
+		kind, summary = domain.ActivityChangesRequested, "Requested changes: "+strings.TrimSpace(in.Feedback)
 	}
-	snap, err = s.load(ctx, productID)
-	if err != nil {
-		return ContributionDetail{}, err
-	}
-	if _, err := s.refreshMainContextLocked(ctx, snap.catalog, actorID, ct.ID+" approved"); err != nil {
+	if err := s.record(ctx, productID, actorID, kind, ct.ItemID, ct.ID, summary); err != nil {
 		return ContributionDetail{}, err
 	}
 	return contributionDetail(snap, decided, actorID), nil

@@ -160,7 +160,8 @@ export const contributionStatusLabel: Record<ContributionStatus, string> = {
   draft: 'Draft',
   pending_review: 'Pending review',
   changes_requested: 'Changes requested',
-  approved: 'Approved',
+  awaiting_merge: 'Approved, awaiting merge',
+  approved: 'Merged',
   rejected: 'Rejected',
   archived: 'Archived',
 };
@@ -201,6 +202,7 @@ export const decisionLabel: Record<ReviewDecision, string> = {
   approve: 'Approved',
   reject: 'Rejected',
   request_changes: 'Requested changes',
+  send_back: 'Sent back',
 };
 
 export const activityLabel: Record<ActivityKind, string> = {
@@ -219,6 +221,8 @@ export const activityLabel: Record<ActivityKind, string> = {
   review_approved: 'Approved',
   review_rejected: 'Rejected',
   review_changes_requested: 'Changes requested',
+  contribution_merged: 'Merged into main',
+  contribution_sent_back: 'Sent back',
   item_archived: 'Item archived',
   link_verified: 'Relationship re-verified',
   main_context_generated: 'Main context generated',

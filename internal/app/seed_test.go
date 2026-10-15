@@ -123,23 +123,31 @@ func TestSeededTimeoutChangeImpact(t *testing.T) {
 	}
 }
 
-func TestApprovingTheSeededTimeoutChange(t *testing.T) {
+func TestApprovingAndMergingTheSeededTimeoutChange(t *testing.T) {
 	svc, _ := seededService(t)
 
 	_, err := svc.ReviewContribution(ctx, "maya-chen", "bill", "CTR-001", app.ReviewInput{Decision: domain.DecisionApprove})
 	requireErr(t, err, domain.ErrForbidden) // technical context: Marcus reviews
 
 	c, err := svc.ReviewContribution(ctx, "marcus-lee", "bill", "CTR-001", app.ReviewInput{Decision: domain.DecisionApprove})
-	if err != nil || c.Status != domain.StatusApproved {
-		t.Fatalf("approve CTR-001: %v", err)
+	if err != nil || c.Status != domain.StatusAwaitingMerge || !c.Permissions.CanMerge {
+		t.Fatalf("approve CTR-001: %v %+v", err, c.Permissions)
 	}
 	item, _ := svc.GetItem(ctx, "marcus-lee", "bill", "INT-001")
-	if item.Version != 5 || item.Facts[0].Value != "8" {
+	if item.Version != 4 || item.PendingRevisionID != "CTR-001" {
+		t.Fatalf("INT-001 stays v4 until the change is merged: %+v", item.ItemSummary)
+	}
+
+	if _, err := svc.MergeContribution(ctx, "marcus-lee", "bill", "CTR-001"); err != nil {
+		t.Fatalf("merge CTR-001: %v", err)
+	}
+	item, _ = svc.GetItem(ctx, "marcus-lee", "bill", "INT-001")
+	if item.Version != 5 || item.Facts[0].Value != "8" || item.PendingRevisionID != "" {
 		t.Fatalf("INT-001 should be v5 with an 8 s timeout: %+v", item.ItemSummary)
 	}
 	mc, _ := svc.MainContext(ctx, "bill")
 	if mc.Revision != 2 || len(mc.StaleLinks) != 7 || sourceIDs(mc)["INT-001"] != 5 {
-		t.Fatalf("approval regenerates the main context with seven stale links: r%d, %d stale", mc.Revision, len(mc.StaleLinks))
+		t.Fatalf("the merge regenerates the main context with seven stale links: r%d, %d stale", mc.Revision, len(mc.StaleLinks))
 	}
 }
 

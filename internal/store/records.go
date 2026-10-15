@@ -37,6 +37,8 @@ type contributionRecord struct {
 	SubmittedAt         *time.Time           `json:"submittedAt,omitempty"`
 	DecidedAt           *time.Time           `json:"decidedAt,omitempty"`
 	DecidedBy           string               `json:"decidedBy,omitempty"`
+	MergedAt            *time.Time           `json:"mergedAt,omitempty"`
+	MergedBy            string               `json:"mergedBy,omitempty"`
 	PullRequest         *pullRequestRecord   `json:"pullRequest,omitempty"`
 }
 
@@ -169,6 +171,8 @@ func contributionFromDomain(c domain.Contribution) contributionRecord {
 		SubmittedAt:         c.SubmittedAt,
 		DecidedAt:           c.DecidedAt,
 		DecidedBy:           c.DecidedBy,
+		MergedAt:            c.MergedAt,
+		MergedBy:            c.MergedBy,
 	}
 	for _, r := range c.Reviews {
 		rec.Reviews = append(rec.Reviews, reviewRecord{ReviewerID: r.ReviewerID, Decision: string(r.Decision), Feedback: r.Feedback, At: r.At.UTC()})
@@ -200,6 +204,8 @@ func (rec contributionRecord) toDomain() (domain.Contribution, error) {
 		SubmittedAt:         rec.SubmittedAt,
 		DecidedAt:           rec.DecidedAt,
 		DecidedBy:           rec.DecidedBy,
+		MergedAt:            rec.MergedAt,
+		MergedBy:            rec.MergedBy,
 	}
 	for _, r := range rec.Reviews {
 		c.Reviews = append(c.Reviews, domain.Review{ReviewerID: r.ReviewerID, Decision: domain.ReviewDecision(r.Decision), Feedback: r.Feedback, At: r.At})
