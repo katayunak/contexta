@@ -3,6 +3,7 @@ import type {
   Category,
   ContributionStatus,
   Epistemic,
+  FeatureStatus,
   Lifecycle,
   Platform,
   RelationType,
@@ -223,9 +224,18 @@ export const activityLabel: Record<ActivityKind, string> = {
   review_changes_requested: 'Changes requested',
   contribution_merged: 'Merged into main',
   contribution_sent_back: 'Sent back',
+  feature_created: 'Feature branch started',
+  feature_merged: 'Feature merged',
+  feature_closed: 'Feature closed',
   item_archived: 'Item archived',
   link_verified: 'Relationship re-verified',
   main_context_generated: 'Main context generated',
+};
+
+export const featureStatusLabel: Record<FeatureStatus, string> = {
+  open: 'Open',
+  merged: 'Merged',
+  closed: 'Closed',
 };
 
 export function plural(n: number, one: string, many: string): string {

@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { ImportDraft, ItemFields } from '../../api/types';
-import { baseRoutes, contributionDetail, emptyItemFields } from '../../test/fixtures';
+import { baseRoutes, contributionDetail, emptyItemFields, featureDetail, scheduledPayments } from '../../test/fixtures';
 import { mockApi, type RecordedCall } from '../../test/mockApi';
 import { renderApp } from '../../test/renderApp';
 
@@ -194,5 +194,43 @@ describe('platforms in the editor', () => {
     expect(api.callsTo('POST', '/api/products/bill/contributions')[0]!.body).toMatchObject({
       item: { category: 'push_background', capability: '', platforms: ['android', 'ios'] },
     });
+  });
+});
+
+describe('adding context to a feature branch', () => {
+  it('saves the drafts in the feature and returns to the feature page', async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      'GET /api/products/bill/features/scheduled-payments': featureDetail(),
+      'POST /api/products/bill/imports/preview': previewOf(parsed({ platforms: ['ios'], category: 'client_behavior', capability: 'payments' })),
+      'POST /api/products/bill/imports': () => ({
+        status: 201,
+        body: { contributions: [contributionDetail({ feature: scheduledPayments })] },
+      }),
+    });
+    const { user } = renderApp('/p/bill/contribute/import?platform=ios&feature=scheduled-payments', 'daniel-okafor');
+    expect(await screen.findByText(/Adding to feature branch/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Write manually' })).toHaveAttribute(
+      'href',
+      '/p/bill/contribute/new?platform=ios&feature=scheduled-payments',
+    );
+
+    await user.type(screen.getByRole('textbox', { name: 'Paste text' }), '# Schedule screen');
+    await user.click(screen.getByRole('button', { name: 'Add as draft' }));
+    await screen.findByRole('article', { name: 'Pasted text' });
+    await user.click(screen.getByRole('button', { name: 'Save as drafts' }));
+
+    await waitFor(() => expect(api.callsTo('POST', '/api/products/bill/imports')).toHaveLength(1));
+    expect(api.callsTo('POST', '/api/products/bill/imports')[0]!.body).toMatchObject({ feature: 'scheduled-payments', submit: false });
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('/p/bill/features/scheduled-payments?imported=1'),
+    );
+  });
+
+  it('refuses closed feature branches', async () => {
+    mockApi({ ...baseRoutes(), 'GET /api/products/bill/features/scheduled-payments': featureDetail({ status: 'closed', context: undefined }) });
+    renderApp('/p/bill/contribute/import?feature=scheduled-payments', 'daniel-okafor');
+    expect(await screen.findByText('Scheduled payments is closed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save as drafts' })).not.toBeInTheDocument();
   });
 });

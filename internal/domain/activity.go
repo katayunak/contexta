@@ -23,6 +23,9 @@ const (
 	ActivityChangesRequested      ActivityKind = "review_changes_requested"
 	ActivityContributionMerged    ActivityKind = "contribution_merged"
 	ActivityContributionSentBack  ActivityKind = "contribution_sent_back"
+	ActivityFeatureCreated        ActivityKind = "feature_created"
+	ActivityFeatureMerged         ActivityKind = "feature_merged"
+	ActivityFeatureClosed         ActivityKind = "feature_closed"
 	ActivityItemArchived          ActivityKind = "item_archived"
 	ActivityLinkVerified          ActivityKind = "link_verified"
 	ActivityMainContextGenerated  ActivityKind = "main_context_generated"
@@ -37,6 +40,7 @@ type ActivityEvent struct {
 	Kind           ActivityKind
 	ItemID         string
 	ContributionID string
+	FeatureID      string // the feature branch the event belongs to, if any
 	Summary        string
 }
 

@@ -327,3 +327,47 @@ func TestImportOverHTTP(t *testing.T) {
 	big := `{"files":[{"name":"a.md","content":"` + strings.Repeat("a", 5<<20) + `"}]}`
 	expectError(t, api.do("POST", "/api/products/bill/imports/preview", "kenji-watanabe", big), http.StatusRequestEntityTooLarge, "too_large")
 }
+
+func TestFeatureBranchesOverHTTP(t *testing.T) {
+	api := newAPI(t)
+	rec := api.do("POST", "/api/products/bill/features", "kenji-watanabe", `{"name":"Scheduled payments","description":"Pay on a chosen date."}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create feature: %d %s", rec.Code, rec.Body.String())
+	}
+	f := decode[app.FeatureDetail](t, rec)
+	if f.ID != "scheduled-payments" || f.Status != "open" || f.Context == nil {
+		t.Fatalf("unexpected feature %+v", f.FeatureSummary)
+	}
+	expectError(t, api.do("POST", "/api/products/bill/features", "noah-kim", `{"name":"Other"}`), http.StatusForbidden, "forbidden")
+	expectError(t, api.do("GET", "/api/products/bill/features/missing", "", ""), http.StatusNotFound, "not_found")
+
+	body := `{"feature":"scheduled-payments","item":{"title":"Schedule screen","summary":"Pick a date.","body":"Screen","capability":"payments","category":"client_behavior","platforms":["ios"]}}`
+	rec = api.do("POST", "/api/products/bill/contributions", "kenji-watanabe", body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("contribute to the feature: %d %s", rec.Code, rec.Body.String())
+	}
+	c := decode[app.ContributionDetail](t, rec)
+	if c.Feature == nil || c.Feature.ID != "scheduled-payments" {
+		t.Fatalf("the contribution targets the feature: %+v", c.ContributionSummary)
+	}
+	inFeature := decode[map[string][]app.ContributionSummary](t, api.do("GET", "/api/products/bill/contributions?feature=scheduled-payments", "", ""))["contributions"]
+	if len(inFeature) != 1 || inFeature[0].ID != c.ID {
+		t.Fatalf("contributions filter by feature: %+v", inFeature)
+	}
+	if list := decode[map[string][]app.FeatureSummary](t, api.do("GET", "/api/products/bill/features", "", ""))["features"]; len(list) != 1 || list[0].Counts.Drafts != 1 {
+		t.Fatalf("features list: %+v", list)
+	}
+
+	// Open work blocks the merge; only the supervisor merges or closes it now.
+	expectError(t, api.do("POST", "/api/products/bill/features/scheduled-payments/merge", "marcus-lee", ""), http.StatusConflict, "conflict")
+	expectError(t, api.do("POST", "/api/products/bill/features/scheduled-payments/merge", "maya-chen", ""), http.StatusForbidden, "forbidden")
+	expectError(t, api.do("POST", "/api/products/bill/features/scheduled-payments/close", "kenji-watanabe", ""), http.StatusForbidden, "forbidden")
+	rec = api.do("POST", "/api/products/bill/features/scheduled-payments/close", "marcus-lee", "")
+	if closed := decode[app.FeatureDetail](t, rec); rec.Code != http.StatusOK || closed.Status != "closed" || closed.Counts.Archived != 1 {
+		t.Fatalf("close: %d %s", rec.Code, rec.Body.String())
+	}
+	events := decode[map[string][]app.ActivityView](t, api.do("GET", "/api/products/bill/activity?feature=scheduled-payments", "", ""))["events"]
+	if len(events) != 3 || events[0].Kind != "feature_closed" {
+		t.Fatalf("feature activity: %+v", events)
+	}
+}

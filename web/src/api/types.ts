@@ -103,6 +103,9 @@ export type ActivityKind =
   | 'review_changes_requested'
   | 'contribution_merged'
   | 'contribution_sent_back'
+  | 'feature_created'
+  | 'feature_merged'
+  | 'feature_closed'
   | 'item_archived'
   | 'link_verified'
   | 'main_context_generated';
@@ -164,6 +167,7 @@ export interface ProductSummary {
   approvedItems: number;
   pendingReviews: number;
   awaitingMerge: number;
+  openFeatures: number;
   health: Health;
 }
 
@@ -245,6 +249,8 @@ export interface ItemSummary {
   version: number;
   contentHash: string;
   contributionId?: string;
+  /** Set for items that exist only in a feature branch, or in a feature's view. */
+  feature?: FeatureRef;
   pendingRevisionId?: string;
   staleLinkCount: number;
   linkCount: number;
@@ -310,6 +316,8 @@ export interface ContributionSummary {
   id: string;
   kind: ContributionKind;
   itemId: string;
+  /** The feature branch it targets; absent for main. */
+  feature?: FeatureRef;
   title: string;
   category: Category;
   capability: string;
@@ -321,6 +329,8 @@ export interface ContributionSummary {
   reviewerReason?: string;
   lastFeedback?: string;
   baseVersion: number;
+  /** In a feature: the approved change a revision builds on. */
+  baseContributionId?: string;
   revision: number;
   createdAt: string;
   updatedAt: string;
@@ -358,6 +368,7 @@ export interface ContributionDetail extends ContributionSummary {
 export interface ContributionInput {
   kind?: ContributionKind;
   itemId?: string;
+  feature?: string;
   item: ItemFields;
   summary: string;
   contributorRole: string;
@@ -414,6 +425,7 @@ export interface ActivityEvent {
   itemId?: string;
   itemTitle?: string;
   contributionId?: string;
+  feature?: FeatureRef;
   summary: string;
 }
 
@@ -425,6 +437,7 @@ export interface OverviewCounts {
   pendingReview: number;
   changesRequested: number;
   awaitingMerge: number;
+  openFeatures: number;
   rejected: number;
   staleLinks: number;
   openQuestions: number;
@@ -493,10 +506,80 @@ export interface ImportPreview {
 
 export interface ImportInput {
   drafts: { fileName: string; item: ItemFields; summary: string }[];
+  feature?: string;
   contributorRole: string;
   submit: boolean;
 }
 
 export interface ImportResult {
   contributions: ContributionSummary[];
+}
+
+export type FeatureStatus = 'open' | 'merged' | 'closed';
+
+export interface FeatureRef {
+  id: string;
+  name: string;
+  status: FeatureStatus;
+}
+
+export interface FeatureSummary {
+  id: string;
+  name: string;
+  description: string;
+  status: FeatureStatus;
+  createdBy: ActorRef;
+  createdAt: string;
+  updatedAt: string;
+  mergedBy?: ActorRef;
+  mergedAt?: string;
+  closedBy?: ActorRef;
+  closedAt?: string;
+  counts: {
+    drafts: number;
+    pendingReview: number;
+    changesRequested: number;
+    /** Approved in the feature; they reach main with the feature. */
+    approved: number;
+    merged: number;
+    rejected: number;
+    archived: number;
+  };
+  /** Items with approved changes (merged changes, once the feature is merged). */
+  changedItems: number;
+  /** Drafts, pending reviews and requested changes: they block the merge. */
+  openWork: number;
+  conflicts: number;
+  platforms: Platform[];
+  contributors: ActorRef[];
+}
+
+/** One item a feature changes, compared with main. */
+export interface FeatureChange {
+  itemId: string;
+  title: string;
+  category: Category;
+  capability: string;
+  platforms: Platform[];
+  new: boolean;
+  /** Main version the feature started from; 0 for new items. */
+  baseVersion: number;
+  /** Version in main today; 0 if it is not in main. */
+  mainVersion: number;
+  /** Version it becomes in main when the feature is merged. */
+  version: number;
+  contributionId: string;
+  contributionIds: string[];
+  factChanges: { key: string; before?: string; after?: string }[];
+  conflict?: string;
+}
+
+export interface FeatureDetail extends FeatureSummary {
+  contributions: ContributionSummary[];
+  changes: FeatureChange[];
+  /** Main plus the feature's approved changes, while the feature is open. */
+  context?: MainContext;
+  mergeBlockers: string[];
+  activity: ActivityEvent[];
+  permissions: { canContribute: boolean; canMerge: boolean; canClose: boolean };
 }

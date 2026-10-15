@@ -69,6 +69,7 @@ type ItemSummary struct {
 	Version           int               `json:"version"`
 	ContentHash       string            `json:"contentHash"`
 	ContributionID    string            `json:"contributionId,omitempty"`
+	Feature           *FeatureRef       `json:"feature,omitempty"` // set for items that exist only in a feature branch
 	PendingRevisionID string            `json:"pendingRevisionId,omitempty"`
 	StaleLinkCount    int               `json:"staleLinkCount"`
 	LinkCount         int               `json:"linkCount"`
@@ -178,30 +179,32 @@ type PullRequestView struct {
 }
 
 type ContributionSummary struct {
-	ID             string                    `json:"id"`
-	Kind           domain.ContributionKind   `json:"kind"`
-	ItemID         string                    `json:"itemId"`
-	Title          string                    `json:"title"`
-	Category       domain.Category           `json:"category"`
-	Capability     string                    `json:"capability"`
-	Platforms      []domain.Platform         `json:"platforms"`
-	Summary        string                    `json:"summary"`
-	Status         domain.ContributionStatus `json:"status"`
-	Contributor    ActorRef                  `json:"contributor"`
-	Reviewer       *ActorRef                 `json:"reviewer"`
-	ReviewerReason string                    `json:"reviewerReason,omitempty"`
-	LastFeedback   string                    `json:"lastFeedback,omitempty"`
-	BaseVersion    int                       `json:"baseVersion"`
-	Revision       int                       `json:"revision"`
-	CreatedAt      time.Time                 `json:"createdAt"`
-	UpdatedAt      time.Time                 `json:"updatedAt"`
-	SubmittedAt    *time.Time                `json:"submittedAt,omitempty"`
-	DecidedAt      *time.Time                `json:"decidedAt,omitempty"`
-	DecidedBy      *ActorRef                 `json:"decidedBy,omitempty"`
-	MergedAt       *time.Time                `json:"mergedAt,omitempty"`
-	MergedBy       *ActorRef                 `json:"mergedBy,omitempty"`
-	MergeConflict  string                    `json:"mergeConflict,omitempty"` // why an approved contribution cannot be merged into main now
-	PullRequest    *PullRequestView          `json:"pullRequest"`
+	ID               string                    `json:"id"`
+	Kind             domain.ContributionKind   `json:"kind"`
+	ItemID           string                    `json:"itemId"`
+	Feature          *FeatureRef               `json:"feature,omitempty"` // the feature branch it targets; nil for main
+	Title            string                    `json:"title"`
+	Category         domain.Category           `json:"category"`
+	Capability       string                    `json:"capability"`
+	Platforms        []domain.Platform         `json:"platforms"`
+	Summary          string                    `json:"summary"`
+	Status           domain.ContributionStatus `json:"status"`
+	Contributor      ActorRef                  `json:"contributor"`
+	Reviewer         *ActorRef                 `json:"reviewer"`
+	ReviewerReason   string                    `json:"reviewerReason,omitempty"`
+	LastFeedback     string                    `json:"lastFeedback,omitempty"`
+	BaseVersion      int                       `json:"baseVersion"`
+	BaseContribution string                    `json:"baseContributionId,omitempty"` // in a feature: the approved change a revision builds on
+	Revision         int                       `json:"revision"`
+	CreatedAt        time.Time                 `json:"createdAt"`
+	UpdatedAt        time.Time                 `json:"updatedAt"`
+	SubmittedAt      *time.Time                `json:"submittedAt,omitempty"`
+	DecidedAt        *time.Time                `json:"decidedAt,omitempty"`
+	DecidedBy        *ActorRef                 `json:"decidedBy,omitempty"`
+	MergedAt         *time.Time                `json:"mergedAt,omitempty"`
+	MergedBy         *ActorRef                 `json:"mergedBy,omitempty"`
+	MergeConflict    string                    `json:"mergeConflict,omitempty"` // why an approved contribution cannot be merged into main now
+	PullRequest      *PullRequestView          `json:"pullRequest"`
 }
 
 type FactChangeView struct {
@@ -242,6 +245,7 @@ type ActivityView struct {
 	ItemID         string              `json:"itemId,omitempty"`
 	ItemTitle      string              `json:"itemTitle,omitempty"`
 	ContributionID string              `json:"contributionId,omitempty"`
+	Feature        *FeatureRef         `json:"feature,omitempty"`
 	Summary        string              `json:"summary"`
 }
 
@@ -311,7 +315,8 @@ func (v views) facts(fs []domain.Fact) []FactView {
 	return out
 }
 
-// officialSummary summarizes an official item.
+// officialSummary summarizes an item of the snapshot's catalog: an official
+// item, or, in a feature's view, the feature's approved change of an item.
 func (v views) officialSummary(it domain.Item) ItemSummary {
 	c := v.snap.catalog
 	val := c.Validation(it.ID)
@@ -344,8 +349,13 @@ func (v views) officialSummary(it domain.Item) ItemSummary {
 		s.Approved = v.change(*it.Approved)
 	}
 	for _, ct := range v.snap.contributions {
-		if ct.ItemID == it.ID && ct.Kind == domain.KindUpdate && ct.Status.Open() {
+		if ct.ItemID == it.ID && ct.Kind == domain.KindUpdate && ct.Feature == v.snap.feature && inProgress(ct) {
 			s.PendingRevisionID = ct.ID
+		}
+	}
+	if v.snap.feature != "" {
+		if head, ok := featureHeads(v.snap.contributions, v.snap.feature, domain.StatusAwaitingMerge)[it.ID]; ok {
+			s.Official, s.ContributionID, s.Feature = false, head.ID, v.featureRef(v.snap.feature)
 		}
 	}
 	return s
@@ -371,6 +381,7 @@ func (v views) contributionItemSummary(ct domain.Contribution) ItemSummary {
 		Version:           0,
 		ContentHash:       it.ContentHash(),
 		ContributionID:    ct.ID,
+		Feature:           v.featureRef(ct.Feature),
 		LinkCount:         len(it.Relations),
 		Updated:           &ChangeView{At: ct.UpdatedAt, By: v.person(ct.ContributorID)},
 		OpenQuestionCount: len(it.OpenQuestions),
@@ -396,23 +407,25 @@ func (v views) link(l domain.Link, other *domain.Item) LinkView {
 
 func (v views) contributionSummary(ct domain.Contribution) ContributionSummary {
 	s := ContributionSummary{
-		ID:             ct.ID,
-		Kind:           ct.Kind,
-		ItemID:         ct.ItemID,
-		Title:          ct.Item.Title,
-		Category:       ct.Item.Category,
-		Capability:     ct.Item.Capability,
-		Platforms:      orEmpty(ct.Item.Platforms),
-		Summary:        ct.Summary,
-		Status:         ct.Status,
-		Contributor:    v.personInRole(ct.ContributorID, ct.ContributorRole),
-		ReviewerReason: ct.ReviewerReason,
-		BaseVersion:    ct.BaseVersion,
-		Revision:       ct.Revision,
-		CreatedAt:      ct.CreatedAt,
-		UpdatedAt:      ct.UpdatedAt,
-		SubmittedAt:    ct.SubmittedAt,
-		DecidedAt:      ct.DecidedAt,
+		ID:               ct.ID,
+		Kind:             ct.Kind,
+		ItemID:           ct.ItemID,
+		Feature:          v.featureRef(ct.Feature),
+		Title:            ct.Item.Title,
+		Category:         ct.Item.Category,
+		Capability:       ct.Item.Capability,
+		Platforms:        orEmpty(ct.Item.Platforms),
+		Summary:          ct.Summary,
+		Status:           ct.Status,
+		Contributor:      v.personInRole(ct.ContributorID, ct.ContributorRole),
+		ReviewerReason:   ct.ReviewerReason,
+		BaseVersion:      ct.BaseVersion,
+		BaseContribution: ct.BaseContributionID,
+		Revision:         ct.Revision,
+		CreatedAt:        ct.CreatedAt,
+		UpdatedAt:        ct.UpdatedAt,
+		SubmittedAt:      ct.SubmittedAt,
+		DecidedAt:        ct.DecidedAt,
 	}
 	if ct.ReviewerID != "" {
 		r := v.person(ct.ReviewerID)
@@ -426,8 +439,8 @@ func (v views) contributionSummary(ct domain.Contribution) ContributionSummary {
 		m := v.person(ct.MergedBy)
 		s.MergedAt, s.MergedBy = ct.MergedAt, &m
 	}
-	if ct.Status == domain.StatusAwaitingMerge {
-		s.MergeConflict = mergeConflict(v.snap.catalog, ct)
+	if ct.Status == domain.StatusAwaitingMerge && ct.Feature == "" {
+		s.MergeConflict = mergeConflict(v.snap, ct)
 	}
 	if n := len(ct.Reviews); n > 0 {
 		s.LastFeedback = ct.Reviews[n-1].Feedback
@@ -446,6 +459,7 @@ func (v views) activity(e domain.ActivityEvent) ActivityView {
 		Kind:           e.Kind,
 		ItemID:         e.ItemID,
 		ContributionID: e.ContributionID,
+		Feature:        v.featureRef(e.FeatureID),
 		Summary:        e.Summary,
 	}
 	if it, ok := v.snap.catalog.Item(e.ItemID); ok {

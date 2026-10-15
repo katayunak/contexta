@@ -1,8 +1,8 @@
-import { CircleCheck, GitMerge, GitMergeConflict, GitPullRequest, Undo2 } from 'lucide-react';
+import { Archive, CircleCheck, GitBranch, GitMerge, GitMergeConflict, GitPullRequest, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { apiSend } from '../../api/client';
-import type { ContributionDetail, ContributionSummary, MainContext, MergeResult } from '../../api/types';
+import type { ContributionDetail, ContributionSummary, FeatureDetail, FeatureSummary, MainContext, MergeResult } from '../../api/types';
 import { useApi } from '../../api/useApi';
 import { useSubmit } from '../../api/useSubmit';
 import { useActor } from '../../app/actor';
@@ -17,6 +17,7 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { formatRelative } from '../../lib/format';
 import { categoryLabel, plural } from '../../lib/labels';
+import { featureProgress } from '../branches/featureText';
 import { SendBackForm, mergedVersion } from '../reviews/MergeActions';
 import styles from './SupervisorPage.module.css';
 
@@ -45,12 +46,13 @@ function SupervisorPanel() {
   const { actorId } = useActor();
   const contributions = useApi<{ contributions: ContributionSummary[] }>(`/api/products/${product.id}/contributions`, actorId);
   const mainContext = useApi<MainContext>(`/api/products/${product.id}/main-context`);
+  const features = useApi<{ features: FeatureSummary[] }>(`/api/products/${product.id}/features`);
   const [notice, setNotice] = useState<string>();
   const mergeAll = useSubmit();
 
   const all = contributions.data?.contributions ?? [];
   const ready = all
-    .filter((c) => c.status === 'awaiting_merge')
+    .filter((c) => c.status === 'awaiting_merge' && !c.feature)
     .sort((a, b) => (a.decidedAt ?? a.updatedAt).localeCompare(b.decidedAt ?? b.updatedAt));
   const conflicting = ready.filter((c) => c.mergeConflict);
   const myReviews = all.filter((c) => c.status === 'pending_review' && c.reviewer?.id === actorId);
@@ -60,6 +62,7 @@ function SupervisorPanel() {
     mergeAll.clearError();
     contributions.refresh();
     mainContext.refresh();
+    features.refresh();
     refreshProduct();
   };
   const onMergeAll = async () => {
@@ -94,7 +97,7 @@ function SupervisorPanel() {
         <>
           <Card
             title="Ready to merge"
-            description={`Approved by their reviewers and waiting to enter main: ${plural(ready.length, 'contribution', 'contributions')}.`}
+            description={`Approved contributions to main, waiting to enter it: ${plural(ready.length, 'contribution', 'contributions')}. Feature branches are merged as a whole below.`}
             actions={
               ready.length > 0 && (
                 <Button
@@ -131,6 +134,8 @@ function SupervisorPanel() {
               </ul>
             )}
           </Card>
+
+          <FeatureBranches features={features.data?.features} error={features.error?.message} onChanged={changed} />
 
           <div className={styles.columns}>
             <Card
@@ -301,5 +306,117 @@ function ContextHealth({ mainContext: mc, error }: { mainContext: MainContext | 
         </dl>
       )}
     </Card>
+  );
+}
+
+/** Open feature branches: what each would bring to main and what blocks it. */
+function FeatureBranches({
+  features,
+  error,
+  onChanged,
+}: {
+  features: FeatureSummary[] | undefined;
+  error?: string;
+  onChanged: (message: string) => void;
+}) {
+  const { product } = useShell();
+  const open = (features ?? []).filter((f) => f.status === 'open');
+  return (
+    <Card
+      title="Feature branches"
+      description="Each open feature merges as a whole: every changed item once, as its next version."
+      actions={<Link to={`/p/${product.id}/features`}>All feature branches</Link>}
+    >
+      {error ? (
+        <FormError message={error} />
+      ) : !features ? (
+        <LoadingState label="Loading feature branches…" />
+      ) : open.length === 0 ? (
+        <EmptyState compact icon={GitBranch} title="No open feature branches" message="Feature branches the team starts appear here." />
+      ) : (
+        <ul className={styles.list}>
+          {open.map((f) => (
+            <FeatureRow key={f.id} feature={f} onChanged={onChanged} />
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function FeatureRow({ feature: f, onChanged }: { feature: FeatureSummary; onChanged: (message: string) => void }) {
+  const { product } = useShell();
+  const [confirmClose, setConfirmClose] = useState(false);
+  const action = useSubmit();
+  const blocked = f.openWork > 0 || f.conflicts > 0 || f.changedItems === 0;
+  const blockers = [
+    f.openWork > 0 && `${f.openWork} in progress`,
+    f.conflicts > 0 && plural(f.conflicts, 'conflict with main', 'conflicts with main'),
+    f.changedItems === 0 && 'no approved changes yet',
+  ].filter(Boolean);
+
+  const run = async (kind: 'merge' | 'close') => {
+    const result = await action.run(() =>
+      apiSend<FeatureDetail>('POST', `/api/products/${product.id}/features/${encodeURIComponent(f.id)}/${kind}`),
+    );
+    if (result) {
+      onChanged(
+        kind === 'merge'
+          ? `Merged ${f.name} into main: ${plural(result.changedItems, 'item', 'items')} changed.`
+          : `Closed ${f.name}. Its work was archived and nothing reached main.`,
+      );
+    }
+  };
+
+  return (
+    <li className={styles.row} data-conflict={f.conflicts > 0 ? true : undefined}>
+      <div className={styles.rowTop}>
+        <div className={styles.rowMain}>
+          <Link to={`/p/${product.id}/features/${f.id}`} className={styles.title}>
+            <GitBranch size={15} aria-hidden="true" />
+            {f.name}
+          </Link>
+          <p className={styles.meta}>
+            {featureProgress(f)} · {plural(f.changedItems, 'item', 'items')} changed · started by {f.createdBy.name}
+          </p>
+          {blockers.length > 0 && (
+            <p className={styles.conflict}>
+              <GitMergeConflict size={14} aria-hidden="true" />
+              Can't be merged yet: {blockers.join(', ')}.
+            </p>
+          )}
+        </div>
+        <div className={styles.rowActions}>
+          <Button
+            size="sm"
+            variant="primary"
+            icon={GitMerge}
+            onClick={() => run('merge')}
+            busy={action.submitting}
+            disabled={blocked}
+            aria-label={`Merge feature ${f.name}`}
+          >
+            Merge feature
+          </Button>
+          <Button size="sm" variant="ghost" icon={Archive} onClick={() => setConfirmClose(true)} aria-label={`Close feature ${f.name}`}>
+            Close
+          </Button>
+        </div>
+      </div>
+      {confirmClose && (
+        <div className={styles.confirm}>
+          <p>Close {f.name}? Its work in progress, including approved changes, is archived. Nothing reaches main.</p>
+          <div className={styles.rowActions}>
+            <Button size="sm" variant="danger" icon={Archive} onClick={() => run('close')} busy={action.submitting}>
+              Close feature branch
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setConfirmClose(false)} disabled={action.submitting}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+      <FormError message={action.error?.message} />
+    </li>
   );
 }

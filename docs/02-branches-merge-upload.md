@@ -1,6 +1,6 @@
 # Proposal: upload, platforms, supervisor merge and feature branches
 
-Status: **approved**. M1 (platforms and Add context) is implemented. M2 (merge gate and panels) is implemented and tested, except the feature-branch parts, which come with M3. M3 is not started.
+Status: **approved**. M1 (platforms and Add context) and M2 (merge gate and panels) are implemented and tested. M3 (feature branches) is implemented and tested, including the feature parts of the panels.
 
 ## Requests and decisions
 

@@ -14,6 +14,7 @@ const groups = [
   { id: '', label: 'All activity' },
   { id: 'contributions', label: 'Contributions' },
   { id: 'reviews', label: 'Reviews and merges' },
+  { id: 'features', label: 'Feature branches' },
   { id: 'context', label: 'Context and main-context generation' },
   { id: 'team', label: 'Product and team' },
 ];

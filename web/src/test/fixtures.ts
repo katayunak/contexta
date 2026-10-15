@@ -1,6 +1,8 @@
 import type {
   ActorRef,
   ContributionDetail,
+  FeatureDetail,
+  FeatureRef,
   ItemFields,
   ItemSummary,
   MainContext,
@@ -66,7 +68,7 @@ export const rewardsDetail: ProductDetail = {
   ],
 };
 
-const summary = (p: ProductDetail, approvedItems: number, pendingReviews: number, awaitingMerge = 0): ProductSummary => ({
+const summary = (p: ProductDetail, approvedItems: number, pendingReviews: number, awaitingMerge = 0, openFeatures = 0): ProductSummary => ({
   id: p.id,
   name: p.name,
   description: p.description,
@@ -77,6 +79,7 @@ const summary = (p: ProductDetail, approvedItems: number, pendingReviews: number
   approvedItems,
   pendingReviews,
   awaitingMerge,
+  openFeatures,
   health: { level: 'attention', headline: 'Needs attention', reasons: ['2 conflicting decisions'] },
 });
 
@@ -311,6 +314,7 @@ export function overview(partial: Partial<Overview> = {}): Overview {
       pendingReview: 1,
       changesRequested: 0,
       awaitingMerge: 0,
+      openFeatures: 0,
       rejected: 0,
       staleLinks: 1,
       openQuestions: 1,
@@ -324,6 +328,34 @@ export function overview(partial: Partial<Overview> = {}): Overview {
     pendingReviews: [],
     issues: [],
     recentActivity: [],
+    ...partial,
+  };
+}
+
+export const scheduledPayments: FeatureRef = { id: 'scheduled-payments', name: 'Scheduled payments', status: 'open' };
+
+/** The open "Scheduled payments" feature branch, started by Daniel, with nothing blocking its merge. */
+export function featureDetail(partial: Partial<FeatureDetail> = {}): FeatureDetail {
+  return {
+    id: 'scheduled-payments',
+    name: 'Scheduled payments',
+    description: 'Pay a bill on a chosen date.',
+    status: 'open',
+    createdBy: actors.daniel!,
+    createdAt: '2026-10-14T09:00:00Z',
+    updatedAt: '2026-10-14T10:00:00Z',
+    counts: { drafts: 0, pendingReview: 0, changesRequested: 0, approved: 2, merged: 0, rejected: 0, archived: 0 },
+    changedItems: 2,
+    openWork: 0,
+    conflicts: 0,
+    platforms: ['backend'],
+    contributors: [actors.daniel!],
+    contributions: [],
+    changes: [],
+    context: mainContext({ revision: 0, trigger: 'Main plus the approved changes of Scheduled payments' }),
+    mergeBlockers: [],
+    activity: [],
+    permissions: { canContribute: true, canMerge: false, canClose: false },
     ...partial,
   };
 }

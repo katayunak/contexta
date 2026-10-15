@@ -1,7 +1,16 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { ContributionSummary } from '../../api/types';
-import { actors, baseRoutes, contributionDetail, mainContext, pendingRevision, productSummaries } from '../../test/fixtures';
+import {
+  actors,
+  baseRoutes,
+  contributionDetail,
+  featureDetail,
+  mainContext,
+  pendingRevision,
+  productSummaries,
+  scheduledPayments,
+} from '../../test/fixtures';
 import { mockApi } from '../../test/mockApi';
 import { renderApp } from '../../test/renderApp';
 
@@ -23,6 +32,7 @@ function routes(list: () => ContributionSummary[], extra: Record<string, unknown
     'GET /api/products': { products: productSummaries.map((p) => (p.id === 'bill' ? { ...p, awaitingMerge: awaiting } : p)) },
     'GET /api/products/bill/contributions': () => ({ body: { contributions: list() } }),
     'GET /api/products/bill/main-context': mainContext(),
+    'GET /api/products/bill/features': { features: [] },
     ...extra,
   };
 }
@@ -118,5 +128,29 @@ describe('supervisor panel', () => {
     await waitFor(() => expect(api.callsTo('POST', sendBack)).toHaveLength(1));
     expect(api.callsTo('POST', sendBack)[0]!.body).toEqual({ feedback: 'Rebase onto v5.' });
     expect(await screen.findByText('Sent CTR-001 back to Daniel Okafor.')).toBeInTheDocument();
+  });
+
+  it('keeps feature work out of the main merge queue and merges features as a whole', async () => {
+    const featureWork = contributionDetail({ id: 'CTR-030', itemId: 'API-030', title: 'Schedule a payment', ...approvedByMaya, feature: scheduledPayments });
+    const blocked = featureDetail({ id: 'dark-mode', name: 'Dark mode', openWork: 1, changedItems: 0, counts: { ...featureDetail().counts, approved: 0, drafts: 1 } });
+    const api = mockApi(
+      routes(() => [rule, featureWork], {
+        'GET /api/products/bill/features': { features: [featureDetail(), blocked] },
+        'POST /api/products/bill/features/scheduled-payments/merge': () => ({ body: featureDetail({ status: 'merged', context: undefined }) }),
+      }),
+    );
+    const { user } = renderApp('/p/bill/supervisor', 'marcus-lee');
+
+    const ready = await screen.findByRole('region', { name: 'Ready to merge' });
+    expect(await within(ready).findByRole('link', { name: /CTR-010/ })).toBeInTheDocument();
+    expect(within(ready).queryByRole('link', { name: /CTR-030/ })).not.toBeInTheDocument();
+    expect(within(ready).getByRole('button', { name: 'Merge all (1)' })).toBeEnabled();
+
+    const features = screen.getByRole('region', { name: 'Feature branches' });
+    expect(within(features).getByRole('button', { name: 'Merge feature Dark mode' })).toBeDisabled();
+    expect(within(features).getByText(/Can't be merged yet: 1 in progress, no approved changes yet/)).toBeInTheDocument();
+    await user.click(within(features).getByRole('button', { name: 'Merge feature Scheduled payments' }));
+    await waitFor(() => expect(api.callsTo('POST', '/api/products/bill/features/scheduled-payments/merge')).toHaveLength(1));
+    expect(await screen.findByText('Merged Scheduled payments into main: 2 items changed.')).toBeInTheDocument();
   });
 });

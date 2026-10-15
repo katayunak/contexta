@@ -8,6 +8,7 @@ import { useSubmit } from '../../api/useSubmit';
 import { useActor } from '../../app/actor';
 import { ActivityList } from '../../components/activity/ActivityList';
 import { CategoryIcon } from '../../components/items/CategoryIcon';
+import { FeatureBadge } from '../../components/items/FeatureBadge';
 import { ItemLink } from '../../components/items/ItemLink';
 import { capabilityName } from '../../components/items/CapabilityOptions';
 import { PlatformBadges } from '../../components/items/Platforms';
@@ -100,7 +101,14 @@ export function ItemDetailPage() {
           <p>
             This item is <strong>not official context</strong>. It only exists in contribution{' '}
             <Link to={`/p/${product.id}/reviews/${item.contributionId}`}>{item.contributionId}</Link> with status{' '}
-            <ApprovalStatusBadge status={item.status} />, and it is excluded from the main context.
+            <ApprovalStatusBadge status={item.status} />
+            {item.feature && (
+              <>
+                {' '}
+                in feature branch <Link to={`/p/${product.id}/features/${item.feature.id}`}>{item.feature.name}</Link>
+              </>
+            )}
+            , and it is excluded from the main context.
           </p>
         </div>
       )}
@@ -247,6 +255,7 @@ export function ItemDetailPage() {
                       {c.id}
                     </Link>
                     <ContributionStatusBadge status={c.status} />
+                    {c.feature && <FeatureBadge feature={c.feature} />}
                     <span className={styles.muted}>
                       {c.kind === 'update' ? `revision of v${c.baseVersion}` : 'new item'} by {c.contributor.name}
                     </span>

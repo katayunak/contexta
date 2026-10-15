@@ -9,17 +9,18 @@ import (
 	"contexta/internal/domain"
 )
 
-// ContributionInput creates or edits a contribution. Kind and ItemID are
-// only read on creation.
+// ContributionInput creates or edits a contribution. Kind, ItemID and
+// Feature are only read on creation.
 type ContributionInput struct {
 	Kind                domain.ContributionKind `json:"kind"`
 	ItemID              string                  `json:"itemId"`
+	Feature             string                  `json:"feature"` // feature branch to target; empty for main
 	Item                ItemFields              `json:"item"`
 	Summary             string                  `json:"summary"`
 	ContributorRole     string                  `json:"contributorRole"`
 	RequestedReviewerID string                  `json:"requestedReviewerId"`
 	Revision            int                     `json:"revision"` // required when editing
-	Rebase              bool                    `json:"rebase"`   // move a revision onto the current official version
+	Rebase              bool                    `json:"rebase"`   // move a revision onto the current version in main
 }
 
 type ContributionFilter struct {
@@ -27,6 +28,7 @@ type ContributionFilter struct {
 	ContributorID string
 	ReviewerID    string
 	ItemID        string
+	Feature       string // a feature ID, "main" for main only, or empty for all
 }
 
 type ReviewInput struct {
@@ -52,7 +54,9 @@ func (s *Service) ListContributions(ctx context.Context, productID string, f Con
 			f.Status != "" && f.Status != "open" && string(ct.Status) != f.Status,
 			f.ContributorID != "" && ct.ContributorID != f.ContributorID,
 			f.ReviewerID != "" && ct.ReviewerID != f.ReviewerID,
-			f.ItemID != "" && ct.ItemID != f.ItemID:
+			f.ItemID != "" && ct.ItemID != f.ItemID,
+			f.Feature == "main" && ct.Feature != "",
+			f.Feature != "" && f.Feature != "main" && ct.Feature != f.Feature:
 			continue
 		}
 		out = append(out, v.contributionSummary(ct))
@@ -85,12 +89,16 @@ func contributionDetail(snap snapshot, ct domain.Contribution, actorID string) C
 		FactChanges:         []FactChangeView{},
 	}
 	var before []domain.Fact
-	if current, ok := snap.catalog.Item(ct.ItemID); ok && ct.Kind == domain.KindUpdate {
-		base := itemFieldsFromDomain(current)
-		d.BaseItem = &base
-		d.CurrentVersion = current.Version
-		d.Outdated = ct.Status.Open() && current.Version != ct.BaseVersion
-		before = current.Facts
+	if ct.Kind == domain.KindUpdate {
+		if base, ok := revisionBase(snap, ct); ok {
+			fields := itemFieldsFromDomain(base)
+			d.BaseItem = &fields
+			before = base.Facts
+		}
+		if current, ok := snap.main.Item(ct.ItemID); ok && ct.BaseVersion > 0 {
+			d.CurrentVersion = current.Version
+			d.Outdated = ct.Status.Open() && current.Version != ct.BaseVersion
+		}
 	}
 	for _, fc := range domain.DiffFacts(before, ct.Item.Facts) {
 		d.FactChanges = append(d.FactChanges, FactChangeView{Key: fc.Key, Before: fc.Before, After: fc.After})
@@ -105,7 +113,7 @@ func contributionDetail(snap snapshot, ct domain.Contribution, actorID string) C
 		}
 	}
 	editable := ct.CheckEdit(actorID) == nil
-	merging := ct.Status == domain.StatusAwaitingMerge && p.IsSupervisor(actorID)
+	merging := ct.Status == domain.StatusAwaitingMerge && ct.Feature == "" && p.IsSupervisor(actorID)
 	d.Permissions = ContributionPermissions{
 		CanEdit:   editable,
 		CanSubmit: editable,
@@ -119,8 +127,23 @@ func contributionDetail(snap snapshot, ct domain.Contribution, actorID string) C
 	return d
 }
 
+// revisionBase is the content a revision was written against: the approved
+// feature change it builds on, else the item in main.
+func revisionBase(snap snapshot, ct domain.Contribution) (domain.Item, bool) {
+	if ct.BaseContributionID != "" {
+		for _, other := range snap.contributions {
+			if other.ID == ct.BaseContributionID {
+				return other.Item, true
+			}
+		}
+	}
+	return snap.main.Item(ct.ItemID)
+}
+
 // CreateContribution starts a draft: a new item or a revision of an
-// official item. Drafts never affect official context.
+// official item, on main or in a feature branch. In a feature, a revision
+// starts from the item's latest version in the feature, and links may target
+// items the feature added. Drafts never affect official context.
 func (s *Service) CreateContribution(ctx context.Context, actorID, productID string, in ContributionInput) (ContributionDetail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -156,6 +179,15 @@ func (s *Service) CreateContribution(ctx context.Context, actorID, productID str
 		CreatedAt:       now,
 		UpdatedAt:       now,
 	}
+	where := ""
+	if id := strings.TrimSpace(in.Feature); id != "" {
+		f, err := snap.openFeature(id)
+		if err != nil {
+			return ContributionDetail{}, err
+		}
+		ct.Feature, where = f.ID, " in feature "+f.Name
+	}
+	target := snap.targetCatalog(ct)
 	var base *domain.Item
 	switch kind {
 	case domain.KindCreate:
@@ -164,7 +196,7 @@ func (s *Service) CreateContribution(ctx context.Context, actorID, productID str
 		}
 		ct.ItemID = domain.NextID(in.Item.Category.Info().Prefix, usedItemIDs(snap))
 	case domain.KindUpdate:
-		current, ok := snap.catalog.Item(in.ItemID)
+		current, ok := target.Item(in.ItemID)
 		if !ok {
 			return ContributionDetail{}, fmt.Errorf("item %s: %w", in.ItemID, domain.ErrNotFound)
 		}
@@ -172,31 +204,37 @@ func (s *Service) CreateContribution(ctx context.Context, actorID, productID str
 			return ContributionDetail{}, fmt.Errorf("%w: %s is archived and cannot be revised", domain.ErrConflict, in.ItemID)
 		}
 		for _, other := range snap.contributions {
-			if other.ItemID == in.ItemID && other.Status.Open() {
-				return ContributionDetail{}, fmt.Errorf("%w: %s already has an open revision (%s)", domain.ErrConflict, in.ItemID, other.ID)
+			if other.ItemID == in.ItemID && other.Feature == ct.Feature && inProgress(other) {
+				return ContributionDetail{}, fmt.Errorf("%w: %s already has an open revision%s (%s)", domain.ErrConflict, in.ItemID, where, other.ID)
 			}
 		}
 		ct.ItemID, ct.BaseVersion, base = current.ID, current.Version, &current
+		if ct.Feature != "" {
+			if head, ok := featureHeads(snap.contributions, ct.Feature, domain.StatusAwaitingMerge)[current.ID]; ok {
+				// Build on the feature's latest approved change, against the same main version.
+				ct.BaseVersion, ct.BaseContributionID = head.BaseVersion, head.ID
+			}
+		}
 	default:
 		return ContributionDetail{}, &domain.ValidationError{Fields: []domain.FieldError{{Field: "kind", Message: "must be create or update"}}}
 	}
 	ct.ID = domain.NextID(domain.ContributionPrefix, contributionIDs(snap.contributions))
 	ct.Item = buildItem(in.Item, productID, ct.ItemID, actorID, role)
-	ct.Item.Relations = pinRelations(ct.Item.Relations, nil, base, snap.catalog)
+	ct.Item.Relations = pinRelations(ct.Item.Relations, nil, base, target)
 	if err := setRequestedReviewer(&ct, p, in.RequestedReviewerID); err != nil {
 		return ContributionDetail{}, err
 	}
-	if err := checkDraft(p, snap.catalog, ct); err != nil {
+	if err := checkDraft(p, target, ct); err != nil {
 		return ContributionDetail{}, err
 	}
 	if err := s.store.SaveContribution(ctx, ct); err != nil {
 		return ContributionDetail{}, err
 	}
-	summary := fmt.Sprintf("Started a draft for new %s %s: %s.", strings.ToLower(ct.Item.Category.Info().Label), ct.ItemID, ct.Item.Title)
+	summary := fmt.Sprintf("Started a draft for new %s %s%s: %s.", strings.ToLower(ct.Item.Category.Info().Label), ct.ItemID, where, ct.Item.Title)
 	if kind == domain.KindUpdate {
-		summary = fmt.Sprintf("Started a revision of %s (based on v%d).", ct.ItemID, ct.BaseVersion)
+		summary = fmt.Sprintf("Started a revision of %s%s (based on v%d).", ct.ItemID, where, base.Version)
 	}
-	if err := s.record(ctx, productID, actorID, domain.ActivityContributionCreated, ct.ItemID, ct.ID, summary); err != nil {
+	if err := s.recordContribution(ctx, actorID, domain.ActivityContributionCreated, ct, summary); err != nil {
 		return ContributionDetail{}, err
 	}
 	return contributionDetail(snap, ct, actorID), nil
@@ -229,28 +267,29 @@ func (s *Service) UpdateContribution(ctx context.Context, actorID, productID, id
 	if err != nil {
 		return ContributionDetail{}, err
 	}
+	target := snap.targetCatalog(ct)
 	var base *domain.Item
 	if ct.Kind == domain.KindUpdate {
-		current, ok := snap.catalog.Item(ct.ItemID)
+		current, ok := target.Item(ct.ItemID)
 		if !ok {
 			return ContributionDetail{}, fmt.Errorf("%w: %s no longer exists", domain.ErrConflict, ct.ItemID)
 		}
 		base = &current
-		if in.Rebase {
-			ct.BaseVersion = current.Version
+		if main, ok := snap.main.Item(ct.ItemID); ok && in.Rebase {
+			ct.BaseVersion = main.Version
 		}
 	}
 	// The item ID was assigned when the draft was created and stays stable,
 	// even if the category (and so its usual prefix) changes.
 	previous := ct.Item.Relations
 	ct.Item = buildItem(in.Item, productID, ct.ItemID, actorID, role)
-	ct.Item.Relations = pinRelations(ct.Item.Relations, previous, base, snap.catalog)
+	ct.Item.Relations = pinRelations(ct.Item.Relations, previous, base, target)
 	ct.Summary = strings.TrimSpace(in.Summary)
 	ct.ContributorRole = role
 	if err := setRequestedReviewer(&ct, p, in.RequestedReviewerID); err != nil {
 		return ContributionDetail{}, err
 	}
-	if err := checkDraft(p, snap.catalog, ct); err != nil {
+	if err := checkDraft(p, target, ct); err != nil {
 		return ContributionDetail{}, err
 	}
 	ct.Revision++
@@ -277,11 +316,16 @@ func (s *Service) SubmitContribution(ctx context.Context, actorID, productID, id
 	if err != nil {
 		return ContributionDetail{}, err
 	}
-	if err := snap.catalog.CheckRelationTargets(ct.Item); err != nil {
+	if ct.Feature != "" {
+		if _, err := snap.openFeature(ct.Feature); err != nil {
+			return ContributionDetail{}, err
+		}
+	}
+	if err := snap.targetCatalog(ct).CheckRelationTargets(ct.Item); err != nil {
 		return ContributionDetail{}, err
 	}
-	if ct.Kind == domain.KindUpdate {
-		if current, ok := snap.catalog.Item(ct.ItemID); ok && current.Version != ct.BaseVersion {
+	if ct.BaseVersion > 0 {
+		if current, ok := snap.main.Item(ct.ItemID); ok && current.Version != ct.BaseVersion {
 			return ContributionDetail{}, fmt.Errorf("%w: %s changed to v%d after this revision was started on v%d; update the revision before submitting",
 				domain.ErrConflict, ct.ItemID, current.Version, ct.BaseVersion)
 		}
@@ -294,7 +338,7 @@ func (s *Service) SubmitContribution(ctx context.Context, actorID, productID, id
 		return ContributionDetail{}, err
 	}
 	reviewer := snap.people[ct.ReviewerID].Name
-	if err := s.record(ctx, productID, actorID, domain.ActivityContributionSubmitted, ct.ItemID, ct.ID,
+	if err := s.recordContribution(ctx, actorID, domain.ActivityContributionSubmitted, ct,
 		fmt.Sprintf("Submitted %s for review by %s. %s.", ct.ItemID, reviewer, ct.ReviewerReason)); err != nil {
 		return ContributionDetail{}, err
 	}
@@ -325,7 +369,7 @@ func (s *Service) ReviewContribution(ctx context.Context, actorID, productID, id
 	}
 	// Approving something that could not be merged only delays the problem.
 	if decided.Status == domain.StatusAwaitingMerge {
-		if msg := mergeConflict(snap.catalog, decided); msg != "" {
+		if msg := mergeConflict(snap, decided); msg != "" {
 			return ContributionDetail{}, fmt.Errorf("%w: %s cannot be approved: %s; request changes so the contributor can update it",
 				domain.ErrConflict, ct.ID, msg)
 		}
@@ -342,12 +386,15 @@ func (s *Service) ReviewContribution(ctx context.Context, actorID, productID, id
 		kind = domain.ActivityReviewApproved
 		summary = fmt.Sprintf("Approved %s: %s. It is waiting for %s to merge it into main.",
 			ct.ItemID, ct.Item.Title, snap.people[snap.product.SupervisorID].Name)
+		if f, ok := snap.findFeature(ct.Feature); ok {
+			summary = fmt.Sprintf("Approved %s in feature %s: %s. It is now part of the feature's context.", ct.ItemID, f.Name, ct.Item.Title)
+		}
 	case domain.DecisionReject:
 		kind, summary = domain.ActivityReviewRejected, "Rejected: "+strings.TrimSpace(in.Feedback)
 	default:
 		kind, summary = domain.ActivityChangesRequested, "Requested changes: "+strings.TrimSpace(in.Feedback)
 	}
-	if err := s.record(ctx, productID, actorID, kind, ct.ItemID, ct.ID, summary); err != nil {
+	if err := s.recordContribution(ctx, actorID, kind, ct, summary); err != nil {
 		return ContributionDetail{}, err
 	}
 	return contributionDetail(snap, decided, actorID), nil
@@ -396,7 +443,7 @@ func (s *Service) mutateContribution(ctx context.Context, actorID, productID, id
 	if err := s.store.SaveContribution(ctx, ct); err != nil {
 		return ContributionDetail{}, err
 	}
-	if err := s.record(ctx, productID, actorID, kind, ct.ItemID, ct.ID, summary); err != nil {
+	if err := s.recordContribution(ctx, actorID, kind, ct, summary); err != nil {
 		return ContributionDetail{}, err
 	}
 	return contributionDetail(snap, ct, actorID), nil

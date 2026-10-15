@@ -1,4 +1,4 @@
-import { Archive, Eye, GitPullRequestDraft, MessageSquareWarning, PencilLine, RotateCcw, Save, Send } from 'lucide-react';
+import { Archive, Eye, GitBranch, GitPullRequestDraft, MessageSquareWarning, PencilLine, RotateCcw, Save, Send } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { apiSend } from '../../api/client';
@@ -6,6 +6,8 @@ import type {
   Category,
   ContributionDetail,
   ContributionInput,
+  FeatureDetail,
+  FeatureRef,
   ItemDetail,
   ItemFields,
   ItemList,
@@ -32,11 +34,17 @@ import { previewReviewer } from '../../lib/review';
 import { FactsEditor, ListEditor, ReferencesEditor, RelationsEditor } from './editors';
 import styles from './ContributionEditorPage.module.css';
 
-/** Route: /p/:productId/contribute/new (optionally ?revise=ID, ?category=…, ?platform=…) and /contribute/:contributionId. */
+/**
+ * Route: /p/:productId/contribute/new (optionally ?revise=ID, ?category=…,
+ * ?platform=…, ?feature=…) and /contribute/:contributionId. In a feature
+ * branch, a revision starts from the feature's version of the item and
+ * links may target the feature's items.
+ */
 export function ContributionEditorPage() {
   const { contributionId } = useParams();
   const [params] = useSearchParams();
   const reviseId = params.get('revise');
+  const featureParam = contributionId ? null : params.get('feature');
   const { product, membership } = useShell();
   const { actorId } = useActor();
 
@@ -44,8 +52,16 @@ export function ContributionEditorPage() {
     contributionId ? `/api/products/${product.id}/contributions/${contributionId}` : null,
     actorId,
   );
-  const base = useApi<ItemDetail>(!contributionId && reviseId ? `/api/products/${product.id}/items/${reviseId}` : null, actorId);
-  const candidates = useApi<ItemList>(`/api/products/${product.id}/items?status=approved&limit=500`);
+  const featureId = contributionId ? existing.data?.feature?.id : (featureParam ?? undefined);
+  const inFeature = featureId ? `feature=${encodeURIComponent(featureId)}` : '';
+  const target = useApi<FeatureDetail>(featureParam ? `/api/products/${product.id}/features/${encodeURIComponent(featureParam)}` : null);
+  const base = useApi<ItemDetail>(
+    !contributionId && reviseId ? `/api/products/${product.id}/items/${reviseId}${inFeature ? `?${inFeature}` : ''}` : null,
+    actorId,
+  );
+  const candidates = useApi<ItemList>(
+    contributionId && !existing.data ? null : `/api/products/${product.id}/items?status=approved&limit=500${inFeature ? `&${inFeature}` : ''}`,
+  );
 
   if (!membership) {
     return (
@@ -56,10 +72,22 @@ export function ContributionEditorPage() {
       />
     );
   }
-  const loading = existing.loading || base.loading || candidates.loading;
-  const error = existing.error ?? base.error ?? candidates.error;
+  const loading = existing.loading || base.loading || candidates.loading || target.loading;
+  const error = existing.error ?? target.error ?? base.error ?? candidates.error;
   if (loading) return <LoadingState label="Loading contribution…" />;
   if (error) return <ErrorState title="The contribution could not be loaded" message={error.message} />;
+  if (target.data && target.data.status !== 'open') {
+    return (
+      <EmptyState
+        icon={GitBranch}
+        title={`${target.data.name} is ${target.data.status}`}
+        message="Contributions can only target open feature branches."
+        action={<Link to={`/p/${product.id}/features/${target.data.id}`}>View the feature branch</Link>}
+      />
+    );
+  }
+  const feature: FeatureRef | undefined =
+    existing.data?.feature ?? (target.data ? { id: target.data.id, name: target.data.name, status: target.data.status } : undefined);
 
   if (existing.data && !existing.data.permissions.canEdit) {
     return (
@@ -76,7 +104,7 @@ export function ContributionEditorPage() {
     );
   }
 
-  const key = existing.data ? `${existing.data.id}` : `new-${reviseId ?? ''}`;
+  const key = existing.data ? `${existing.data.id}` : `new-${reviseId ?? ''}-${featureId ?? ''}`;
   const platformParam = params.get('platform');
   // New items are shared unless the contributor came from a platform section.
   const section = isPlatformSection(platformParam) ? platformParam : 'shared';
@@ -85,6 +113,7 @@ export function ContributionEditorPage() {
       key={key}
       product={product}
       contribution={existing.data}
+      feature={feature}
       baseItem={base.data}
       candidates={candidates.data?.items ?? []}
       defaultCategory={(params.get('category') as Category | null) ?? ''}
@@ -164,6 +193,8 @@ function initialState(
 interface EditorFormProps {
   product: ProductDetail;
   contribution?: ContributionDetail;
+  /** The feature branch the contribution targets; absent for main. */
+  feature?: FeatureRef;
   baseItem?: ItemDetail;
   candidates: ItemList['items'];
   defaultCategory: Category | '';
@@ -172,7 +203,7 @@ interface EditorFormProps {
 }
 
 function EditorForm(props: EditorFormProps) {
-  const { product, contribution, baseItem, candidates } = props;
+  const { product, contribution, feature, baseItem, candidates } = props;
   const { membership, refreshProduct } = useShell();
   const { actorId } = useActor();
   const navigate = useNavigate();
@@ -231,6 +262,7 @@ function EditorForm(props: EditorFormProps) {
         ...body,
         kind: baseItem ? 'update' : 'create',
         itemId: baseItem?.id,
+        feature: feature?.id,
       }),
     );
   };
@@ -275,12 +307,30 @@ function EditorForm(props: EditorFormProps) {
   return (
     <div className={styles.page}>
       <PageHeader
-        eyebrow={detail ? `${detail.id} · ${isRevision ? `revision of v${detail.baseVersion}` : 'new item'}` : 'Contribute context'}
+        eyebrow={
+          detail
+            ? `${detail.id} · ${isRevision ? (detail.baseVersion > 0 ? `revision of v${detail.baseVersion}` : 'revision in the feature') : 'new item'}`
+            : 'Contribute context'
+        }
         title={title}
         description="Drafts are private work in progress. Nothing becomes official product context until its reviewer approves it and the supervisor merges it into main."
         meta={detail && <ContributionStatusBadge status={detail.status} />}
       />
 
+      {feature && (
+        <div className={styles.banner} data-tone="violet" role="note">
+          <GitBranch size={16} aria-hidden="true" />
+          <div>
+            <p className={styles.bannerTitle}>
+              In feature branch <Link to={`/p/${product.id}/features/${feature.id}`}>{feature.name}</Link>
+            </p>
+            <p>
+              Once approved, this becomes part of the feature's context. It reaches main when {product.supervisor.name} merges the
+              feature.{baseItem?.feature && ` You are revising the feature's version of ${baseItem.id}.`}
+            </p>
+          </div>
+        </div>
+      )}
       {detail?.status === 'changes_requested' && latestFeedback && (
         <div className={styles.banner} data-tone="warn" role="note">
           <MessageSquareWarning size={16} aria-hidden="true" />

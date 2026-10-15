@@ -143,13 +143,14 @@ func (h *handler) listItems(w http.ResponseWriter, r *http.Request) {
 		Status:     q.Get("status"),
 		Relation:   q.Get("relation"),
 		RelatedTo:  q.Get("relatedTo"),
+		Feature:    q.Get("feature"),
 		Limit:      limit,
 	})
 	h.respond(w, r, http.StatusOK, list, err)
 }
 
 func (h *handler) getItem(w http.ResponseWriter, r *http.Request) {
-	item, err := h.svc.GetItem(r.Context(), actor(r), r.PathValue("product"), r.PathValue("item"))
+	item, err := h.svc.GetItem(r.Context(), actor(r), r.PathValue("product"), r.PathValue("item"), r.URL.Query().Get("feature"))
 	h.respond(w, r, http.StatusOK, item, err)
 }
 
@@ -180,6 +181,7 @@ func (h *handler) listContributions(w http.ResponseWriter, r *http.Request) {
 		ContributorID: q.Get("contributor"),
 		ReviewerID:    q.Get("reviewer"),
 		ItemID:        q.Get("item"),
+		Feature:       q.Get("feature"),
 	})
 	h.respond(w, r, http.StatusOK, map[string]any{"contributions": list}, err)
 }
@@ -256,6 +258,37 @@ func (h *handler) mergeAll(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, result, err)
 }
 
+// Feature branches
+
+func (h *handler) listFeatures(w http.ResponseWriter, r *http.Request) {
+	features, err := h.svc.ListFeatures(r.Context(), r.PathValue("product"))
+	h.respond(w, r, http.StatusOK, map[string]any{"features": features}, err)
+}
+
+func (h *handler) createFeature(w http.ResponseWriter, r *http.Request) {
+	var in app.FeatureInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	f, err := h.svc.CreateFeature(r.Context(), actor(r), r.PathValue("product"), in)
+	h.respond(w, r, http.StatusCreated, f, err)
+}
+
+func (h *handler) getFeature(w http.ResponseWriter, r *http.Request) {
+	f, err := h.svc.GetFeature(r.Context(), actor(r), r.PathValue("product"), r.PathValue("feature"))
+	h.respond(w, r, http.StatusOK, f, err)
+}
+
+func (h *handler) mergeFeature(w http.ResponseWriter, r *http.Request) {
+	f, err := h.svc.MergeFeature(r.Context(), actor(r), r.PathValue("product"), r.PathValue("feature"))
+	h.respond(w, r, http.StatusOK, f, err)
+}
+
+func (h *handler) closeFeature(w http.ResponseWriter, r *http.Request) {
+	f, err := h.svc.CloseFeature(r.Context(), actor(r), r.PathValue("product"), r.PathValue("feature"))
+	h.respond(w, r, http.StatusOK, f, err)
+}
+
 // Imports
 
 func (h *handler) previewImport(w http.ResponseWriter, r *http.Request) {
@@ -291,10 +324,11 @@ func (h *handler) activity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	events, err := h.svc.Activity(r.Context(), r.PathValue("product"), app.ActivityFilter{
-		Group:   q.Get("group"),
-		ActorID: q.Get("actor"),
-		ItemID:  q.Get("item"),
-		Limit:   limit,
+		Group:     q.Get("group"),
+		ActorID:   q.Get("actor"),
+		ItemID:    q.Get("item"),
+		FeatureID: q.Get("feature"),
+		Limit:     limit,
 	})
 	h.respond(w, r, http.StatusOK, map[string]any{"events": events}, err)
 }

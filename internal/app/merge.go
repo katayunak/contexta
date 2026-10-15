@@ -57,8 +57,8 @@ func (s *Service) MergeContribution(ctx context.Context, actorID, productID, id 
 	return contributionDetail(snap, merged, actorID), nil
 }
 
-// MergeAll merges every approved contribution that is waiting for merge, as
-// one batch with one main-context regeneration. If any of them conflicts
+// MergeAll merges every approved contribution on main that is waiting for
+// merge, as one batch with one main-context regeneration. If any of them conflicts
 // with main, nothing is merged and the conflicts are reported.
 func (s *Service) MergeAll(ctx context.Context, actorID, productID string) (MergeResult, error) {
 	s.mu.Lock()
@@ -83,10 +83,10 @@ func (s *Service) MergeAll(ctx context.Context, actorID, productID string) (Merg
 	var conflicts []string
 	now := s.now()
 	for _, ct := range snap.contributions {
-		if ct.Status != domain.StatusAwaitingMerge {
-			continue
+		if ct.Status != domain.StatusAwaitingMerge || ct.Feature != "" {
+			continue // feature contributions reach main with their feature
 		}
-		if msg := mergeConflict(snap.catalog, ct); msg != "" {
+		if msg := mergeConflict(snap, ct); msg != "" {
 			conflicts = append(conflicts, ct.ID+": "+msg)
 			continue
 		}
@@ -135,6 +135,9 @@ func (s *Service) MergeAll(ctx context.Context, actorID, productID string) (Merg
 // instead of merging it. The supervisor explains why.
 func (s *Service) SendBackContribution(ctx context.Context, actorID, productID, id string, in SendBackInput) (ContributionDetail, error) {
 	return s.mutateContribution(ctx, actorID, productID, id, func(snap snapshot, ct *domain.Contribution) (domain.ActivityKind, string, error) {
+		if ct.Feature != "" {
+			return "", "", fmt.Errorf("%w: %s belongs to feature branch %s; request a revision in the feature instead", domain.ErrConflict, ct.ID, ct.Feature)
+		}
 		if err := ct.SendBack(snap.product, actorID, in.Feedback, s.now()); err != nil {
 			return "", "", err
 		}
@@ -150,12 +153,16 @@ func prepareMerge(snap snapshot, ct domain.Contribution, actorID string, now tim
 	if err := merged.Merge(snap.product, actorID, now); err != nil {
 		return domain.Contribution{}, domain.Item{}, err
 	}
-	if msg := mergeConflict(snap.catalog, ct); msg != "" {
+	if ct.Feature != "" {
+		return domain.Contribution{}, domain.Item{}, fmt.Errorf("%w: %s belongs to feature branch %s; it reaches main when the feature is merged",
+			domain.ErrConflict, ct.ID, ct.Feature)
+	}
+	if msg := mergeConflict(snap, ct); msg != "" {
 		return domain.Contribution{}, domain.Item{}, fmt.Errorf("%w: %s cannot be merged: %s; send it back so the contributor can update it",
 			domain.ErrConflict, ct.ID, msg)
 	}
 	var current *domain.Item
-	if it, ok := snap.catalog.Item(ct.ItemID); ok {
+	if it, ok := snap.main.Item(ct.ItemID); ok {
 		current = &it
 	}
 	item, err := merged.MergedItem(current, now)
@@ -175,23 +182,24 @@ func (s *Service) writeMerge(ctx context.Context, actorID string, ct domain.Cont
 	if err := s.store.SaveContribution(ctx, ct); err != nil {
 		return err
 	}
-	return s.record(ctx, ct.ProductID, actorID, domain.ActivityContributionMerged, it.ID, ct.ID,
+	return s.recordContribution(ctx, actorID, domain.ActivityContributionMerged, ct,
 		fmt.Sprintf("Merged %s into main: %s v%d, %s.", ct.ID, it.ID, it.Version, it.Title))
 }
 
 // mergeConflict explains why an approved contribution cannot be merged into
 // main as it is, or returns "". Main may have changed since the approval:
-// another version of the item, or an archived relationship target.
-func mergeConflict(c *domain.Catalog, ct domain.Contribution) string {
+// another version of the item, or an archived relationship target. Links of
+// feature contributions may also target items the feature added.
+func mergeConflict(snap snapshot, ct domain.Contribution) string {
 	var current *domain.Item
-	if it, ok := c.Item(ct.ItemID); ok {
+	if it, ok := snap.main.Item(ct.ItemID); ok {
 		current = &it
 	}
 	if err := ct.MergeConflict(current); err != nil {
 		return strings.TrimPrefix(err.Error(), domain.ErrConflict.Error()+": ")
 	}
 	var verr *domain.ValidationError
-	if errors.As(c.CheckRelationTargets(ct.Item), &verr) {
+	if errors.As(snap.targetCatalog(ct).CheckRelationTargets(ct.Item), &verr) {
 		msgs := make([]string, len(verr.Fields))
 		for i, f := range verr.Fields {
 			msgs[i] = f.Message

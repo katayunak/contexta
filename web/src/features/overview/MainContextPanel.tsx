@@ -2,7 +2,7 @@ import { CircleQuestionMark, FileWarning, Lightbulb, Plus, RefreshCw, Scale, Tri
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { apiSend } from '../../api/client';
-import type { Category, MainContext, SectionId } from '../../api/types';
+import type { Category, FeatureRef, MainContext, SectionId } from '../../api/types';
 import { useSubmit } from '../../api/useSubmit';
 import { capabilityName } from '../../components/items/CapabilityOptions';
 import { PlatformBadges } from '../../components/items/Platforms';
@@ -31,15 +31,18 @@ const sectionCategory: Partial<Record<SectionId, Category>> = {
 
 interface MainContextPanelProps {
   mainContext: MainContext;
-  onRegenerated: () => void;
+  /** Set to show a feature branch's context: main plus the feature's approved changes. */
+  feature?: FeatureRef;
+  onRegenerated?: () => void;
 }
 
 /**
  * The generated main context. It is built only from approved, active items;
  * every entry links back to its source item and version, and conflicts and
- * gaps are shown rather than resolved.
+ * gaps are shown rather than resolved. For a feature branch it shows the
+ * same generator's output for main plus the feature.
  */
-export function MainContextPanel({ mainContext: mc, onRegenerated }: MainContextPanelProps) {
+export function MainContextPanel({ mainContext: mc, feature, onRegenerated }: MainContextPanelProps) {
   const { product, membership } = useShell();
   const regenerate = useSubmit();
 
@@ -47,29 +50,43 @@ export function MainContextPanel({ mainContext: mc, onRegenerated }: MainContext
     const result = await regenerate.run(() =>
       apiSend<{ changed: boolean }>('POST', `/api/products/${product.id}/main-context/regenerate`),
     );
-    if (result) onRegenerated();
+    if (result) onRegenerated?.();
   };
+  const titleId = feature ? 'feature-context-title' : 'main-context-title';
+  const contributeQuery = feature ? `&feature=${encodeURIComponent(feature.id)}` : '';
 
   return (
-    <section className={styles.panel} aria-labelledby="main-context-title">
+    <section className={styles.panel} aria-labelledby={titleId}>
       <header className={styles.header}>
         <div>
-          <h2 id="main-context-title" className={styles.title}>
-            Main context
+          <h2 id={titleId} className={styles.title}>
+            {feature ? 'Feature context' : 'Main context'}
           </h2>
-          <p className={styles.subtitle}>
-            Generated from {plural(mc.sources.length, 'approved item', 'approved items')} in main. Drafts, pending reviews,
-            contributions awaiting merge and rejected ones are never included.
-          </p>
+          {feature ? (
+            <p className={styles.subtitle}>
+              Main plus the approved changes of {feature.name}: {plural(mc.sources.length, 'item', 'items')}. None of the feature's
+              changes are in main until the feature is merged.
+            </p>
+          ) : (
+            <p className={styles.subtitle}>
+              Generated from {plural(mc.sources.length, 'approved item', 'approved items')} in main. Drafts, pending reviews,
+              contributions awaiting merge and rejected ones are never included.
+            </p>
+          )}
           <p className={styles.meta}>
-            Revision {mc.revision} · generated{' '}
-            <time dateTime={mc.generatedAt} title={formatDateTime(mc.generatedAt)}>
-              {formatRelative(mc.generatedAt)}
-            </time>{' '}
-            · {mc.trigger} · <span title="Deterministic generation from structured content. No AI summary.">{mc.generator}</span>
+            {!feature && (
+              <>
+                Revision {mc.revision} · generated{' '}
+                <time dateTime={mc.generatedAt} title={formatDateTime(mc.generatedAt)}>
+                  {formatRelative(mc.generatedAt)}
+                </time>{' '}
+                ·{' '}
+              </>
+            )}
+            {mc.trigger} · <span title="Deterministic generation from structured content. No AI summary.">{mc.generator}</span>
           </p>
         </div>
-        {membership && (
+        {membership && !feature && (
           <Button size="sm" icon={RefreshCw} onClick={onRegenerate} busy={regenerate.submitting}>
             Regenerate
           </Button>
@@ -134,7 +151,7 @@ export function MainContextPanel({ mainContext: mc, onRegenerated }: MainContext
                 text="No approved context yet. This section stays empty until an item is merged into main; nothing is inferred."
                 action={
                   membership && sectionCategory[section.id] ? (
-                    <Link to={`/p/${product.id}/contribute/new?category=${sectionCategory[section.id]}`}>
+                    <Link to={`/p/${product.id}/contribute/new?category=${sectionCategory[section.id]}${contributeQuery}`}>
                       <Plus size={13} aria-hidden="true" /> Contribute
                     </Link>
                   ) : undefined

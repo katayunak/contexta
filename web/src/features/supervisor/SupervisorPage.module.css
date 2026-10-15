@@ -102,6 +102,20 @@
   color: var(--warn);
 }
 
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--surface-muted);
+  font-size: 13.5px;
+}
+
+.confirm .rowActions {
+  justify-content: flex-start;
+}
+
 .columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -17,7 +17,8 @@ type OverviewCounts struct {
 	Drafts           int `json:"drafts"`
 	PendingReview    int `json:"pendingReview"`
 	ChangesRequested int `json:"changesRequested"`
-	AwaitingMerge    int `json:"awaitingMerge"` // approved, not yet in main
+	AwaitingMerge    int `json:"awaitingMerge"` // approved on main, not merged yet
+	OpenFeatures     int `json:"openFeatures"`
 	Rejected         int `json:"rejected"`
 	StaleLinks       int `json:"staleLinks"`
 	OpenQuestions    int `json:"openQuestions"`
@@ -105,7 +106,9 @@ func countItems(snap snapshot, mc domain.MainContext) OverviewCounts {
 		case domain.StatusChangesRequested:
 			c.ChangesRequested++
 		case domain.StatusAwaitingMerge:
-			c.AwaitingMerge++
+			if ct.Feature == "" { // feature changes wait for their feature's merge
+				c.AwaitingMerge++
+			}
 		case domain.StatusRejected:
 			c.Rejected++
 		}
@@ -121,6 +124,11 @@ func countItems(snap snapshot, mc domain.MainContext) OverviewCounts {
 	c.Conflicts = len(mc.Conflicts)
 	c.Gaps = len(mc.Gaps)
 	c.Issues = len(snap.catalog.Issues())
+	for _, f := range snap.features {
+		if f.Status == domain.FeatureOpen {
+			c.OpenFeatures++
+		}
+	}
 	return c
 }
 

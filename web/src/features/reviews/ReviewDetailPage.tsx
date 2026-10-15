@@ -7,6 +7,7 @@ import { useApi } from '../../api/useApi';
 import { useSubmit } from '../../api/useSubmit';
 import { useActor } from '../../app/actor';
 import { CategoryIcon } from '../../components/items/CategoryIcon';
+import { FeatureBadge } from '../../components/items/FeatureBadge';
 import { ItemLink } from '../../components/items/ItemLink';
 import { capabilityName } from '../../components/items/CapabilityOptions';
 import { PlatformBadges } from '../../components/items/Platforms';
@@ -63,6 +64,7 @@ export function ReviewDetailPage() {
         <div className={styles.headerMeta}>
           <ContributionStatusBadge status={c.status} />
           <PlatformBadges platforms={c.item.platforms} showShared />
+          {c.feature && <FeatureBadge feature={c.feature} />}
           <span className={styles.person}>
             <Avatar person={c.contributor} size={22} /> {c.contributor.name}
             <span className={styles.muted}>as {c.contributor.roleName}</span>
@@ -98,10 +100,17 @@ export function ReviewDetailPage() {
       {outcome === 'approve' && c.status === 'awaiting_merge' && (
         <div className={styles.banner} data-tone="ok" role="status">
           <CircleCheck size={16} aria-hidden="true" />
-          <p>
-            Approved. {c.itemId} now waits for {product.supervisor.name} to merge it into main. Nothing changes in the official context
-            until then.
-          </p>
+          {c.feature ? (
+            <p>
+              Approved. {c.itemId} is now part of the context of <Link to={`/p/${product.id}/features/${c.feature.id}`}>{c.feature.name}</Link>.
+              It reaches main when {product.supervisor.name} merges the feature.
+            </p>
+          ) : (
+            <p>
+              Approved. {c.itemId} now waits for {product.supervisor.name} to merge it into main. Nothing changes in the official context
+              until then.
+            </p>
+          )}
         </div>
       )}
       {outcome === 'merged' && c.status === 'approved' && (
@@ -122,10 +131,18 @@ export function ReviewDetailPage() {
       {c.status === 'awaiting_merge' && !c.permissions.canSendBack && outcome !== 'approve' && (
         <div className={styles.banner} data-tone="info" role="note">
           <GitMerge size={16} aria-hidden="true" />
-          <p>
-            Approved{c.decidedBy && <> by {c.decidedBy.name}</>}. Waiting for {product.supervisor.name}, the {product.supervisorTitle}, to
-            merge it into main. This content is not part of the official context yet.
-          </p>
+          {c.feature ? (
+            <p>
+              Approved{c.decidedBy && <> by {c.decidedBy.name}</>} in feature branch{' '}
+              <Link to={`/p/${product.id}/features/${c.feature.id}`}>{c.feature.name}</Link>. It is part of the feature's context and
+              reaches main when {product.supervisor.name}, the {product.supervisorTitle}, merges the feature.
+            </p>
+          ) : (
+            <p>
+              Approved{c.decidedBy && <> by {c.decidedBy.name}</>}. Waiting for {product.supervisor.name}, the {product.supervisorTitle}, to
+              merge it into main. This content is not part of the official context yet.
+            </p>
+          )}
         </div>
       )}
       {c.status === 'awaiting_merge' && c.mergeConflict && (

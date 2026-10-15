@@ -18,7 +18,8 @@ React + TypeScript (web/)  ──/api (JSON, X-Contexta-Actor)──▶  Go API 
 .contexta/people.yaml
 .contexta/products/<id>/product.yaml              brief, leadership, roles, team, capabilities
 .contexta/products/<id>/items/<ITEM-ID>.md        official items: YAML frontmatter + Markdown
-.contexta/products/<id>/contributions/<CTR>.json  drafts, reviews, decisions
+.contexta/products/<id>/contributions/<CTR>.json  drafts, reviews, decisions; `feature` when it targets a feature branch
+.contexta/products/<id>/features/<feature-id>.yaml feature branches: name, description, status, who merged or closed it
 .contexta/products/<id>/events.jsonl              append-only activity log
 .contexta/products/<id>/main-context.json         latest generation: revision, trigger, sources
 ```
@@ -35,7 +36,11 @@ React + TypeScript (web/)  ──/api (JSON, X-Contexta-Actor)──▶  Go API 
 4. `POST /api/products/bill/contributions/CTR-001/merge` arrives from the supervisor. `domain.Contribution.Merge` checks the actor and status; `MergedItem` checks for version conflicts and builds the official item, and archived relationship targets are checked against the catalog.
 5. The store writes the item and the contribution, then appends a `contribution_merged` event. The catalog is reloaded and the main context regenerated. If the fingerprint changed, a new revision and a `main_context_generated` event are stored.
 
-`POST /api/products/bill/contributions/merge-all` checks every contribution awaiting merge first, writes them only if none conflicts, and regenerates the main context once. `POST …/send-back` returns one to its contributor with feedback.
+`POST /api/products/bill/contributions/merge-all` checks every contribution awaiting merge on main first, writes them only if none conflicts, and regenerates the main context once. `POST …/send-back` returns one to its contributor with feedback.
+
+## Feature branches
+
+A feature's content stays in its contributions until it is merged; items are never copied. `snapshot.forFeature` builds the feature's catalog on demand: main's items with, for each item the feature changed, its latest approved change (as the version it will have in main). The same catalog drives the feature's context, links and revisions (`GET …/items?feature=`, `GET …/items/{id}?feature=`). `POST /api/products/bill/features/{id}/merge` checks open work and conflicts against main, builds every item before writing any, then writes items, contributions and the feature file and regenerates the main context once.
 
 ## Identity and security
 

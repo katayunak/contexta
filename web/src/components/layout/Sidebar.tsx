@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Database,
   FolderTree,
+  GitBranch,
   GitMerge,
   GitPullRequest,
   LayoutDashboard,
@@ -33,6 +34,7 @@ const entries: NavEntry[] = [
   { section: 'team', label: 'Team & Roles', icon: Users },
   { section: 'explorer', label: 'Context Explorer', icon: FolderTree },
   { section: 'contribute', label: 'My work', icon: PencilLine },
+  { section: 'features', label: 'Feature branches', icon: GitBranch },
   { section: 'reviews', label: 'Review Queue', icon: GitPullRequest },
   { section: 'supervisor', label: 'Supervisor panel', icon: GitMerge, supervisorOnly: true },
   { section: 'impact', label: 'Changes & Impact', icon: Waypoints },
@@ -85,6 +87,11 @@ export function Sidebar({ open, onClose }: SidebarProps) {
                 {section === 'reviews' && summary.pendingReviews > 0 && (
                   <span className={styles.count} aria-label={`${summary.pendingReviews} pending`}>
                     {summary.pendingReviews}
+                  </span>
+                )}
+                {section === 'features' && summary.openFeatures > 0 && (
+                  <span className={styles.count} aria-label={`${summary.openFeatures} open`}>
+                    {summary.openFeatures}
                   </span>
                 )}
                 {section === 'supervisor' && summary.awaitingMerge > 0 && (

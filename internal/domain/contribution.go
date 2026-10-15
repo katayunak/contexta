@@ -14,7 +14,8 @@ import (
 //	draft | changes_requested | rejected → archived
 //
 // The reviewer approves the content; only the supervisor merges it into
-// main. Stored "approved" contributions are in main. The status is separate
+// main, one contribution at a time on main, or a whole feature branch at
+// once. Stored "approved" contributions are in main. The status is separate
 // from the item's lifecycle and from its validation state.
 type ContributionStatus string
 
@@ -86,7 +87,9 @@ type Contribution struct {
 	ProductID           string
 	Kind                ContributionKind
 	ItemID              string
-	BaseVersion         int    // official version a revision was written against; 0 for new items
+	Feature             string // feature branch it targets; empty for main
+	BaseVersion         int    // main version it was written against; 0 when the item is not in main (new, or created in the same feature)
+	BaseContributionID  string // in a feature: the approved feature contribution a revision builds on
 	Summary             string // what changed and why
 	ContributorID       string
 	ContributorRole     string
@@ -310,29 +313,34 @@ func (c *Contribution) Archive(p Product, actorID string, now time.Time) error {
 }
 
 // MergeConflict reports why the contribution cannot be written to main as
-// it is. current is the official item for revisions, nil for new items. A
-// revision whose base version is no longer current conflicts: another change
-// reached main first, so the revision must be rebased.
+// it is. current is the item in main, nil if there is none. A contribution
+// written against a main version that is no longer current conflicts:
+// another change reached main first, so it must be rebased. One written
+// when the item was not in main (BaseVersion 0) expects it still not to be.
 func (c Contribution) MergeConflict(current *Item) error {
-	switch c.Kind {
-	case KindCreate:
-		if current != nil {
-			return conflict("%s already exists as an approved item", c.ItemID)
-		}
-	case KindUpdate:
-		if current == nil {
-			return conflict("%s no longer exists", c.ItemID)
-		}
-		if current.Version != c.BaseVersion {
-			return conflict("%s changed to v%d after this revision was written against v%d", c.ItemID, current.Version, c.BaseVersion)
-		}
+	switch {
+	case c.BaseVersion == 0 && current != nil:
+		return conflict("%s already exists as an approved item", c.ItemID)
+	case c.BaseVersion > 0 && current == nil:
+		return conflict("%s no longer exists", c.ItemID)
+	case c.BaseVersion > 0 && current.Version != c.BaseVersion:
+		return conflict("%s changed to v%d after this revision was written against v%d", c.ItemID, current.Version, c.BaseVersion)
 	}
 	return nil
 }
 
+// Withdraw archives a contribution that is still in progress, whatever its
+// status, because the feature branch it targets was closed.
+func (c *Contribution) Withdraw(now time.Time) {
+	if c.Status.Open() {
+		c.Status = StatusArchived
+		c.UpdatedAt = now
+	}
+}
+
 // MergedItem builds the official item that results from merging the
-// approved contribution: version 1 for new items, the next version for
-// revisions. The approval record names the reviewer who approved it.
+// approved contribution: version 1 for items new to main, the next version
+// otherwise. The approval record names the reviewer who approved it.
 func (c Contribution) MergedItem(current *Item, now time.Time) (Item, error) {
 	if c.DecidedAt == nil || c.DecidedBy == "" {
 		return Item{}, conflict("%s has not been approved", c.ID)

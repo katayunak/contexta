@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"contexta/internal/content"
@@ -21,7 +22,9 @@ type contributionRecord struct {
 	ProductID           string               `json:"productId"`
 	Kind                string               `json:"kind"`
 	ItemID              string               `json:"itemId"`
+	Feature             string               `json:"feature,omitempty"`
 	BaseVersion         int                  `json:"baseVersion"`
+	BaseContributionID  string               `json:"baseContributionId,omitempty"`
 	Summary             string               `json:"summary"`
 	ContributorID       string               `json:"contributorId"`
 	ContributorRole     string               `json:"contributorRole"`
@@ -63,6 +66,7 @@ type eventRecord struct {
 	Kind           string    `json:"kind"`
 	ItemID         string    `json:"itemId,omitempty"`
 	ContributionID string    `json:"contributionId,omitempty"`
+	FeatureID      string    `json:"featureId,omitempty"`
 	Summary        string    `json:"summary"`
 }
 
@@ -156,7 +160,9 @@ func contributionFromDomain(c domain.Contribution) contributionRecord {
 		ProductID:           c.ProductID,
 		Kind:                string(c.Kind),
 		ItemID:              c.ItemID,
+		Feature:             c.Feature,
 		BaseVersion:         c.BaseVersion,
+		BaseContributionID:  c.BaseContributionID,
 		Summary:             c.Summary,
 		ContributorID:       c.ContributorID,
 		ContributorRole:     c.ContributorRole,
@@ -189,7 +195,9 @@ func (rec contributionRecord) toDomain() (domain.Contribution, error) {
 		ProductID:           rec.ProductID,
 		Kind:                domain.ContributionKind(rec.Kind),
 		ItemID:              rec.ItemID,
+		Feature:             rec.Feature,
 		BaseVersion:         rec.BaseVersion,
+		BaseContributionID:  rec.BaseContributionID,
 		Summary:             rec.Summary,
 		ContributorID:       rec.ContributorID,
 		ContributorRole:     rec.ContributorRole,
@@ -222,6 +230,8 @@ func (rec contributionRecord) toDomain() (domain.Contribution, error) {
 		return c, fmt.Errorf("status %q is invalid", c.Status)
 	case c.Item.ID != c.ItemID:
 		return c, fmt.Errorf("item id %q does not match %q", c.Item.ID, c.ItemID)
+	case c.Feature != "" && !domain.ValidSlug(c.Feature):
+		return c, fmt.Errorf("feature %q is invalid", c.Feature)
 	}
 	return c, nil
 }
@@ -240,6 +250,7 @@ func (s *FS) AppendEvent(ctx context.Context, productID string, e domain.Activit
 		Kind:           string(e.Kind),
 		ItemID:         e.ItemID,
 		ContributionID: e.ContributionID,
+		FeatureID:      e.FeatureID,
 		Summary:        e.Summary,
 	})
 	if err != nil {
@@ -293,6 +304,7 @@ func (s *FS) Events(ctx context.Context, productID string) ([]domain.ActivityEve
 			Kind:           domain.ActivityKind(rec.Kind),
 			ItemID:         rec.ItemID,
 			ContributionID: rec.ContributionID,
+			FeatureID:      rec.FeatureID,
 			Summary:        rec.Summary,
 		})
 	}
@@ -344,4 +356,79 @@ func writeJSON(path string, v any) error {
 		return err
 	}
 	return writeFileAtomic(path, append(data, '\n'))
+}
+
+// Features
+
+func (s *FS) Features(ctx context.Context, productID string) ([]domain.Feature, error) {
+	dir, err := s.productDir(productID)
+	if err != nil {
+		return nil, err
+	}
+	fdir := filepath.Join(dir, "features")
+	entries, err := os.ReadDir(fdir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []domain.Feature
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), ".yaml")
+		if e.IsDir() || !ok || !domain.ValidSlug(id) {
+			continue
+		}
+		f, err := s.readFeature(productID, filepath.Join(fdir, e.Name()), id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (s *FS) Feature(ctx context.Context, productID, id string) (domain.Feature, error) {
+	dir, err := s.productDir(productID)
+	if err != nil {
+		return domain.Feature{}, err
+	}
+	if !domain.ValidSlug(id) {
+		return domain.Feature{}, fmt.Errorf("feature %q: %w", id, domain.ErrNotFound)
+	}
+	return s.readFeature(productID, filepath.Join(dir, "features", id+".yaml"), id)
+}
+
+func (s *FS) readFeature(productID, path, id string) (domain.Feature, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return domain.Feature{}, fmt.Errorf("feature %q: %w", id, domain.ErrNotFound)
+	}
+	if err != nil {
+		return domain.Feature{}, err
+	}
+	f, err := content.ParseFeature(data)
+	if err != nil {
+		return domain.Feature{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if f.ID != id || f.ProductID != productID {
+		return domain.Feature{}, fmt.Errorf("%s: id %q and product %q must match the file's location", path, f.ID, f.ProductID)
+	}
+	return f, nil
+}
+
+func (s *FS) SaveFeature(ctx context.Context, f domain.Feature) error {
+	dir, err := s.productDir(f.ProductID)
+	if err != nil {
+		return err
+	}
+	if err := f.Validate(); err != nil {
+		return err
+	}
+	data, err := content.RenderFeature(f)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(dir, "features", f.ID+".yaml"), data)
 }

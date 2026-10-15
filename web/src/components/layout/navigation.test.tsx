@@ -16,6 +16,7 @@ describe('product navigation', () => {
       [/Team & Roles/, '/p/bill/team'],
       [/Context Explorer/, '/p/bill/explorer'],
       [/My work/, '/p/bill/contribute'],
+      [/Feature branches/, '/p/bill/features'],
       [/Review Queue/, '/p/bill/reviews'],
       [/Changes & Impact/, '/p/bill/impact'],
       [/Activity/, '/p/bill/activity'],
