@@ -4,6 +4,7 @@ import type { ContributionSummary } from '../../api/types';
 import { useApi } from '../../api/useApi';
 import { useActor } from '../../app/actor';
 import { CategoryIcon } from '../../components/items/CategoryIcon';
+import { FeatureBadge } from '../../components/items/FeatureBadge';
 import { ContributionStatusBadge } from '../../components/items/StatusBadges';
 import { useShell } from '../../components/layout/shellContext';
 import { Avatar } from '../../components/ui/Avatar';
@@ -18,7 +19,7 @@ type View = 'mine' | 'pending' | 'merge' | 'changes' | 'decided' | 'all';
 const views: { id: View; label: string; matches: (c: ContributionSummary, actorId: string | null) => boolean }[] = [
   { id: 'mine', label: 'Assigned to me', matches: (c, a) => c.status === 'pending_review' && c.reviewer?.id === a },
   { id: 'pending', label: 'All pending', matches: (c) => c.status === 'pending_review' },
-  { id: 'merge', label: 'Approved, awaiting merge', matches: (c) => c.status === 'awaiting_merge' },
+  { id: 'merge', label: 'Approved, awaiting merge', matches: (c) => c.status === 'awaiting_merge' && !c.feature },
   { id: 'changes', label: 'Changes requested', matches: (c) => c.status === 'changes_requested' },
   { id: 'decided', label: 'Merged or rejected', matches: (c) => c.status === 'approved' || c.status === 'rejected' },
   { id: 'all', label: 'All', matches: () => true },
@@ -96,6 +97,12 @@ export function ReviewQueuePage() {
                     <p className={styles.meta}>
                       <CategoryIcon category={c.category} size={13} /> {categoryLabel[c.category]} ·{' '}
                       {c.kind === 'update' ? `revision of v${c.baseVersion}` : 'new item'}
+                      {c.feature && (
+                        <>
+                          {' '}
+                          <FeatureBadge feature={c.feature} />
+                        </>
+                      )}
                     </p>
                   </td>
                   <td>

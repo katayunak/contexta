@@ -14,8 +14,8 @@ import (
 	"contexta/internal/domain"
 )
 
-// Store persists people, products, official items, contributions, events
-// and main-context generation records.
+// Store persists people, products, official items, contributions, feature
+// branches, events and main-context generation records.
 type Store interface {
 	People(ctx context.Context) ([]domain.Person, error)
 	SavePeople(ctx context.Context, people []domain.Person) error
@@ -27,6 +27,9 @@ type Store interface {
 	Contributions(ctx context.Context, productID string) ([]domain.Contribution, error)
 	Contribution(ctx context.Context, productID, id string) (domain.Contribution, error)
 	SaveContribution(ctx context.Context, c domain.Contribution) error
+	Features(ctx context.Context, productID string) ([]domain.Feature, error)
+	Feature(ctx context.Context, productID, id string) (domain.Feature, error)
+	SaveFeature(ctx context.Context, f domain.Feature) error
 	AppendEvent(ctx context.Context, productID string, e domain.ActivityEvent) error
 	Events(ctx context.Context, productID string) ([]domain.ActivityEvent, error)
 	GenerationRecord(ctx context.Context, productID string) (*domain.GenerationRecord, error)
@@ -88,9 +91,13 @@ func (s *Service) Check(ctx context.Context) error {
 // snapshot is everything known about one product at a point in time.
 type snapshot struct {
 	product       domain.Product
-	catalog       *domain.Catalog
+	catalog       *domain.Catalog // what the snapshot shows: main, or main plus a feature (see forFeature)
+	main          *domain.Catalog // main only: official items
+	feature       string          // the feature catalog includes, if any
 	contributions []domain.Contribution
+	features      []domain.Feature
 	people        map[string]domain.Person
+	featureCats   map[string]*domain.Catalog // built on demand; shared by copies of the snapshot
 }
 
 func (s *Service) load(ctx context.Context, productID string) (snapshot, error) {
@@ -106,15 +113,23 @@ func (s *Service) load(ctx context.Context, productID string) (snapshot, error) 
 	if err != nil {
 		return snapshot{}, err
 	}
+	features, err := s.store.Features(ctx, productID)
+	if err != nil {
+		return snapshot{}, err
+	}
 	people, err := s.peopleIndex(ctx)
 	if err != nil {
 		return snapshot{}, err
 	}
+	main := domain.NewCatalog(product, items)
 	return snapshot{
 		product:       product,
-		catalog:       domain.NewCatalog(product, items),
+		catalog:       main,
+		main:          main,
 		contributions: contributions,
+		features:      features,
 		people:        people,
+		featureCats:   map[string]*domain.Catalog{},
 	}, nil
 }
 
@@ -163,16 +178,23 @@ func requireLead(p domain.Product, actorID, action string) error {
 
 // record appends an activity event. Callers hold s.mu.
 func (s *Service) record(ctx context.Context, productID, actorID string, kind domain.ActivityKind, itemID, contributionID, summary string) error {
-	return s.store.AppendEvent(ctx, productID, domain.ActivityEvent{
-		ID:             newEventID(),
-		ProductID:      productID,
-		At:             s.now(),
-		ActorID:        actorID,
-		Kind:           kind,
-		ItemID:         itemID,
-		ContributionID: contributionID,
-		Summary:        summary,
+	return s.recordEvent(ctx, domain.ActivityEvent{
+		ProductID: productID, ActorID: actorID, Kind: kind, ItemID: itemID, ContributionID: contributionID, Summary: summary,
 	})
+}
+
+// recordContribution appends an event about a contribution, in its feature
+// branch if it targets one. Callers hold s.mu.
+func (s *Service) recordContribution(ctx context.Context, actorID string, kind domain.ActivityKind, ct domain.Contribution, summary string) error {
+	return s.recordEvent(ctx, domain.ActivityEvent{
+		ProductID: ct.ProductID, ActorID: actorID, Kind: kind, ItemID: ct.ItemID, ContributionID: ct.ID, FeatureID: ct.Feature, Summary: summary,
+	})
+}
+
+// recordEvent stamps and appends an event. Callers hold s.mu.
+func (s *Service) recordEvent(ctx context.Context, e domain.ActivityEvent) error {
+	e.ID, e.At = newEventID(), s.now()
+	return s.store.AppendEvent(ctx, e.ProductID, e)
 }
 
 func newEventID() string {

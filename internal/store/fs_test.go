@@ -207,3 +207,54 @@ func TestGenerationRecordPersists(t *testing.T) {
 		t.Fatalf("unexpected record %+v (%v)", got, err)
 	}
 }
+
+func TestFeaturesPersistAsYAMLFiles(t *testing.T) {
+	st, p := emptyStore(t)
+	if list, err := st.Features(ctx, p.ID); err != nil || len(list) != 0 {
+		t.Fatalf("a product starts without features: %v %v", list, err)
+	}
+	created := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	merged := created.Add(48 * time.Hour)
+	f := domain.Feature{
+		ID: "scheduled-payments", ProductID: p.ID, Name: "Scheduled payments", Description: "Pay on a chosen date.",
+		Status: domain.FeatureMerged, CreatedBy: "dev", CreatedAt: created, MergedBy: "em", MergedAt: &merged,
+	}
+	if err := st.SaveFeature(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(st.Root(), "products", p.ID, "features", "scheduled-payments.yaml")); err != nil {
+		t.Fatalf("features are stored as YAML files: %v", err)
+	}
+	got, err := st.Feature(ctx, p.ID, f.ID)
+	if err != nil || got.Name != f.Name || got.Status != domain.FeatureMerged || got.MergedAt == nil || !got.MergedAt.Equal(merged) || got.ClosedAt != nil {
+		t.Fatalf("feature not persisted faithfully: %v %+v", err, got)
+	}
+	if list, _ := st.Features(ctx, p.ID); len(list) != 1 {
+		t.Fatalf("expected one feature, got %d", len(list))
+	}
+	for _, id := range []string{"missing", "../bill", "Not-A-Slug"} {
+		if _, err := st.Feature(ctx, p.ID, id); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("feature %q: expected not found, got %v", id, err)
+		}
+	}
+	bad := f
+	bad.Name = ""
+	if err := st.SaveFeature(ctx, bad); err == nil {
+		t.Fatalf("invalid features are not saved")
+	}
+
+	draft := approvedItem()
+	draft.ID, draft.Version, draft.Approved = "API-009", 0, nil
+	c := domain.Contribution{
+		ID: "CTR-009", ProductID: p.ID, Kind: domain.KindUpdate, ItemID: "API-009", Feature: f.ID, BaseContributionID: "CTR-008",
+		ContributorID: "pm", ContributorRole: domain.RoleProductManager, Status: domain.StatusDraft, Item: draft, Revision: 1,
+		CreatedAt: created, UpdatedAt: created,
+	}
+	if err := st.SaveContribution(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	gotC, err := st.Contribution(ctx, p.ID, c.ID)
+	if err != nil || gotC.Feature != f.ID || gotC.BaseContributionID != "CTR-008" {
+		t.Fatalf("the contribution's feature is persisted: %v %+v", err, gotC)
+	}
+}

@@ -79,7 +79,7 @@ func TestContributionLifecycleFromDraftToApproved(t *testing.T) {
 	if mc.Revision != before.Revision || len(mc.Sources) != 0 {
 		t.Fatalf("approved contributions must not reach the main context before they are merged: r%d %v", mc.Revision, sourceIDs(mc))
 	}
-	waiting, err := svc.GetItem(ctx, "daniel", "bill", "BR-001")
+	waiting, err := svc.GetItem(ctx, "daniel", "bill", "BR-001", "")
 	if err != nil || waiting.Official || waiting.Status != string(domain.StatusAwaitingMerge) {
 		t.Fatalf("an approved new item is not official until it is merged: %v %+v", err, waiting.ItemSummary)
 	}
@@ -97,7 +97,7 @@ func TestContributionLifecycleFromDraftToApproved(t *testing.T) {
 	}
 
 	// The item is now official, with who approved it and when.
-	item, err := svc.GetItem(ctx, "daniel", "bill", "BR-001")
+	item, err := svc.GetItem(ctx, "daniel", "bill", "BR-001", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestRejectedContributionsNeverBecomeContext(t *testing.T) {
 	if approved.Total != 0 {
 		t.Fatalf("rejected items are not approved")
 	}
-	if _, err := svc.GetItem(ctx, "maya", "bill", c.ItemID); err != nil {
+	if _, err := svc.GetItem(ctx, "maya", "bill", c.ItemID, ""); err != nil {
 		t.Fatalf("rejected items can still be inspected: %v", err)
 	}
 
@@ -223,11 +223,11 @@ func TestRelationshipsArePinnedAndGoStaleWhenTheTargetChanges(t *testing.T) {
 	qa := fields(domain.CategoryQAScenario, "Payment state scenarios")
 	qa.Relations = []app.RelationFields{{Type: domain.RelationValidates, Target: "BR-001", PinnedVersion: 99}} // client pins are ignored
 	qaID := approveNew(t, svc, "amara", qa)
-	item, _ := svc.GetItem(ctx, "amara", "bill", qaID)
+	item, _ := svc.GetItem(ctx, "amara", "bill", qaID, "")
 	if len(item.Outgoing) != 1 || item.Outgoing[0].PinnedVersion != 1 || item.Outgoing[0].Stale {
 		t.Fatalf("new relationships are pinned to the target's current version: %+v", item.Outgoing)
 	}
-	rule, _ := svc.GetItem(ctx, "maya", "bill", "BR-001")
+	rule, _ := svc.GetItem(ctx, "maya", "bill", "BR-001", "")
 	if rule.Validation.State != domain.ValidationValidated || len(rule.Incoming) != 1 {
 		t.Fatalf("BR-001 should be validated by %s: %+v", qaID, rule.Validation)
 	}
@@ -253,11 +253,11 @@ func TestRelationshipsArePinnedAndGoStaleWhenTheTargetChanges(t *testing.T) {
 	}
 	approveAndMerge(t, svc, submit(t, svc, "daniel", rev.ID))
 
-	rule, _ = svc.GetItem(ctx, "maya", "bill", "BR-001")
+	rule, _ = svc.GetItem(ctx, "maya", "bill", "BR-001", "")
 	if rule.Version != 2 || rule.Validation.State != domain.ValidationOutdated {
 		t.Fatalf("BR-001 v2 should have outdated validation: v%d %s", rule.Version, rule.Validation.State)
 	}
-	item, _ = svc.GetItem(ctx, "amara", "bill", qaID)
+	item, _ = svc.GetItem(ctx, "amara", "bill", qaID, "")
 	l := item.Outgoing[0]
 	if !l.Stale || l.PinnedVersion != 1 || l.CurrentVersion != 2 || !strings.Contains(l.StaleReason, "changed from v1 to v2") {
 		t.Fatalf("the link should be stale with a clear reason: %+v", l)
@@ -310,7 +310,7 @@ func TestOutdatedRevisionsCannotOverwriteNewerVersions(t *testing.T) {
 
 	_, err = svc.ReviewContribution(ctx, "marcus", "bill", rev.ID, app.ReviewInput{Decision: domain.DecisionApprove})
 	requireErr(t, err, domain.ErrConflict)
-	got, _ := svc.GetItem(ctx, "marcus", "bill", "INT-001")
+	got, _ := svc.GetItem(ctx, "marcus", "bill", "INT-001", "")
 	if got.Version != 2 || got.Summary != "Changed elsewhere." {
 		t.Fatalf("the newer version must be kept: %+v", got.ItemSummary)
 	}
@@ -329,7 +329,7 @@ func TestOutdatedRevisionsCannotOverwriteNewerVersions(t *testing.T) {
 		t.Fatalf("rebase should move the base to v2: %+v", rebased.ContributionSummary)
 	}
 	approveAndMerge(t, svc, submit(t, svc, "daniel", rev.ID))
-	got, _ = svc.GetItem(ctx, "marcus", "bill", "INT-001")
+	got, _ = svc.GetItem(ctx, "marcus", "bill", "INT-001", "")
 	if got.Version != 3 {
 		t.Fatalf("the rebased revision becomes v3, got v%d", got.Version)
 	}
@@ -449,7 +449,7 @@ func TestDataPersistsAcrossServiceInstances(t *testing.T) {
 	if err := second.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
-	item, err := second.GetItem(ctx, "maya", "bill", "BR-001")
+	item, err := second.GetItem(ctx, "maya", "bill", "BR-001", "")
 	if err != nil || !item.Official || item.Approved == nil {
 		t.Fatalf("approved item lost: %v", err)
 	}

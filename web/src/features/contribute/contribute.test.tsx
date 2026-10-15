@@ -1,6 +1,16 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { actors, baseRoutes, contributionDetail, noPermissions, productSummaries } from '../../test/fixtures';
+import {
+  actors,
+  baseRoutes,
+  contributionDetail,
+  featureDetail,
+  itemSummary,
+  noPermissions,
+  pendingRevision,
+  productSummaries,
+  scheduledPayments,
+} from '../../test/fixtures';
 import { mockApi } from '../../test/mockApi';
 import { renderApp } from '../../test/renderApp';
 
@@ -185,5 +195,58 @@ describe('my work', () => {
       'href',
       '/p/bill/supervisor',
     );
+  });
+});
+
+describe('contributing to a feature branch', () => {
+  it('creates the draft in the feature and offers the feature\'s items as links', async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      'GET /api/products/bill/features/scheduled-payments': featureDetail(),
+      'GET /api/products/bill/items': {
+        items: [itemSummary({ id: 'API-020', title: 'Schedule a payment', category: 'api_contract', official: false, feature: scheduledPayments })],
+        total: 1,
+      },
+      'POST /api/products/bill/contributions': () => ({ status: 201, body: contributionDetail({ feature: scheduledPayments }) }),
+      'GET /api/products/bill/contributions/CTR-009': contributionDetail({ feature: scheduledPayments }),
+    });
+    const { user } = renderApp('/p/bill/contribute/new?feature=scheduled-payments', 'daniel-okafor');
+    expect(await screen.findByText(/In feature branch/)).toBeInTheDocument();
+    expect(api.callsTo('GET', '/api/products/bill/items')[0]!.query.get('feature')).toBe('scheduled-payments');
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Category' }), 'business_rule');
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), 'Schedule window');
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(api.callsTo('POST', '/api/products/bill/contributions')).toHaveLength(1));
+    expect(api.callsTo('POST', '/api/products/bill/contributions')[0]!.body).toMatchObject({ kind: 'create', feature: 'scheduled-payments' });
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/p/bill/contribute/CTR-009'));
+    expect(await screen.findByText(/In feature branch/)).toBeInTheDocument();
+  });
+
+  it('starts a revision from the feature\'s version of the item', async () => {
+    const featureVersion = pendingRevision().baseItem!;
+    const api = mockApi({
+      ...baseRoutes(),
+      'GET /api/products/bill/features/scheduled-payments': featureDetail(),
+      'GET /api/products/bill/items': { items: [], total: 0 },
+      'GET /api/products/bill/items/INT-001': {
+        ...itemSummary({ id: 'INT-001', title: 'Provider timeouts in the feature', category: 'integration', official: false, feature: scheduledPayments }),
+        body: featureVersion.body,
+        references: [],
+        assumptions: [],
+        openQuestions: [],
+        provenance: { kind: 'human', author: actors.daniel! },
+        outgoing: [],
+        incoming: [],
+        contributions: [],
+        history: [],
+        permissions: { canProposeChange: true, canArchive: false, canVerifyLinks: false },
+      },
+      'POST /api/products/bill/contributions': () => ({ status: 201, body: pendingRevision({ status: 'draft', feature: scheduledPayments }) }),
+    });
+    renderApp('/p/bill/contribute/new?revise=INT-001&feature=scheduled-payments', 'daniel-okafor');
+    expect(await screen.findByRole('textbox', { name: 'Title' })).toHaveValue('Provider timeouts in the feature');
+    expect(api.callsTo('GET', '/api/products/bill/items/INT-001')[0]!.query.get('feature')).toBe('scheduled-payments');
+    expect(screen.getByText(/You are revising the feature's version of INT-001/)).toBeInTheDocument();
   });
 });

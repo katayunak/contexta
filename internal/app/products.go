@@ -67,6 +67,7 @@ type ProductSummary struct {
 	ApprovedItems   int      `json:"approvedItems"`
 	PendingReviews  int      `json:"pendingReviews"`
 	AwaitingMerge   int      `json:"awaitingMerge"`
+	OpenFeatures    int      `json:"openFeatures"`
 	Health          Health   `json:"health"`
 }
 
@@ -189,6 +190,7 @@ func (s *Service) ListProducts(ctx context.Context) ([]ProductSummary, error) {
 			ApprovedItems:   counts.Approved,
 			PendingReviews:  counts.PendingReview,
 			AwaitingMerge:   counts.AwaitingMerge,
+			OpenFeatures:    counts.OpenFeatures,
 			Health:          assessHealth(counts),
 		})
 	}

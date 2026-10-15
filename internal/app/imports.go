@@ -47,6 +47,7 @@ type ImportDraftInput struct {
 
 type ImportInput struct {
 	Drafts          []ImportDraftInput `json:"drafts"`
+	Feature         string             `json:"feature"` // feature branch the drafts target; empty for main
 	ContributorRole string             `json:"contributorRole"`
 	Submit          bool               `json:"submit"` // submit every draft for review once created
 }
@@ -190,6 +191,18 @@ func (s *Service) Import(ctx context.Context, actorID, productID string, in Impo
 	if err != nil {
 		return ImportResult{}, err
 	}
+	feature, where := "", ""
+	if id := strings.TrimSpace(in.Feature); id != "" {
+		f, err := snap.openFeature(id)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		feature, where = f.ID, " in feature "+f.Name
+	}
+	target := snap.main
+	if feature != "" {
+		target = snap.featureCatalog(feature)
+	}
 
 	now := s.now()
 	usedItems := usedItemIDs(snap)
@@ -207,6 +220,7 @@ func (s *Service) Import(ctx context.Context, actorID, productID string, in Impo
 			ProductID:       productID,
 			Kind:            domain.KindCreate,
 			ItemID:          domain.NextID(d.Item.Category.Info().Prefix, usedItems),
+			Feature:         feature,
 			Summary:         strings.TrimSpace(d.Summary),
 			ContributorID:   actorID,
 			ContributorRole: role,
@@ -218,8 +232,8 @@ func (s *Service) Import(ctx context.Context, actorID, productID string, in Impo
 		usedContributions = append(usedContributions, ct.ID)
 		usedItems = append(usedItems, ct.ItemID)
 		ct.Item = buildItem(d.Item, productID, ct.ItemID, actorID, role)
-		ct.Item.Relations = pinRelations(ct.Item.Relations, nil, nil, snap.catalog)
-		if err := checkDraft(p, snap.catalog, ct); err != nil {
+		ct.Item.Relations = pinRelations(ct.Item.Relations, nil, nil, target)
+		if err := checkDraft(p, target, ct); err != nil {
 			addPrefixed(&errs, prefix, err)
 			continue
 		}
@@ -246,12 +260,12 @@ func (s *Service) Import(ctx context.Context, actorID, productID string, in Impo
 		if name := strings.TrimSpace(in.Drafts[i].FileName); name != "" {
 			source = name
 		}
-		if err := s.record(ctx, productID, actorID, domain.ActivityContributionCreated, ct.ItemID, ct.ID,
-			fmt.Sprintf("Imported %s as a draft for new %s %s: %s.", source, strings.ToLower(ct.Item.Category.Info().Label), ct.ItemID, ct.Item.Title)); err != nil {
+		if err := s.recordContribution(ctx, actorID, domain.ActivityContributionCreated, ct,
+			fmt.Sprintf("Imported %s as a draft for new %s %s%s: %s.", source, strings.ToLower(ct.Item.Category.Info().Label), ct.ItemID, where, ct.Item.Title)); err != nil {
 			return ImportResult{}, err
 		}
 		if in.Submit {
-			if err := s.record(ctx, productID, actorID, domain.ActivityContributionSubmitted, ct.ItemID, ct.ID,
+			if err := s.recordContribution(ctx, actorID, domain.ActivityContributionSubmitted, ct,
 				fmt.Sprintf("Submitted %s for review by %s. %s.", ct.ItemID, snap.people[ct.ReviewerID].Name, ct.ReviewerReason)); err != nil {
 				return ImportResult{}, err
 			}

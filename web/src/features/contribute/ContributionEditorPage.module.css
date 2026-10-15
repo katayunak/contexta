@@ -159,6 +159,15 @@
   color: var(--warn);
 }
 
+.banner[data-tone='violet'] {
+  border-color: var(--violet-border);
+  background: var(--violet-soft);
+}
+
+.banner[data-tone='violet'] > svg {
+  color: var(--violet);
+}
+
 .banner > div {
   display: flex;
   flex-direction: column;

@@ -77,6 +77,12 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 	mux.HandleFunc("POST /api/products/{product}/contributions/{contribution}/send-back", h.sendBackContribution)
 	mux.HandleFunc("POST /api/products/{product}/contributions/merge-all", h.mergeAll)
 
+	mux.HandleFunc("GET /api/products/{product}/features", h.listFeatures)
+	mux.HandleFunc("POST /api/products/{product}/features", h.createFeature)
+	mux.HandleFunc("GET /api/products/{product}/features/{feature}", h.getFeature)
+	mux.HandleFunc("POST /api/products/{product}/features/{feature}/merge", h.mergeFeature)
+	mux.HandleFunc("POST /api/products/{product}/features/{feature}/close", h.closeFeature)
+
 	mux.HandleFunc("POST /api/products/{product}/imports/preview", h.previewImport)
 	mux.HandleFunc("POST /api/products/{product}/imports", h.importDrafts)
 

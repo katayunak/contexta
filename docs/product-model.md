@@ -10,7 +10,8 @@ Product (Bill)
 ├── Team: people → one or more roles in this product
 ├── Capabilities: Payments, Duplicate prevention, …
 ├── Context items: official (approved) items, each in one capability
-├── Contributions: drafts and proposed changes under review or awaiting merge
+├── Contributions: drafts and proposed changes under review or awaiting merge, on main or in a feature branch
+├── Feature branches: separate lines of context for features in progress (not Git branches)
 └── Main context: generated from approved (merged), active items
 ```
 
@@ -26,7 +27,7 @@ Product (Bill)
 |---|---|---|
 | Owns | Product direction and the brief | Context governance |
 | Reviews | Product and business context | Technical and architectural context, and other context by default |
-| Merges | Nothing | Every approved contribution into main, or sends it back (Supervisor panel) |
+| Merges | Nothing | Every approved contribution into main, or sends it back; feature branches as a whole, or closes them (Supervisor panel) |
 | Can | Edit the brief, manage team/roles/capabilities, archive items, reassign reviews | Same, except editing the brief, plus merging |
 
 Rules: both are required, they must be different people, and the PM always holds the Product Manager role. Leads cannot be removed from the team until someone else is designated.

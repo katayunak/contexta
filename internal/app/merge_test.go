@@ -85,7 +85,7 @@ func TestMergeAllMergesEveryApprovedContributionOnce(t *testing.T) {
 		t.Fatalf("one main-context revision for the batch: r%d %q %v", after.Revision, after.Trigger, sourceIDs(after))
 	}
 	for _, id := range []string{rule.ItemID, api.ItemID} {
-		if it, err := svc.GetItem(ctx, "maya", "bill", id); err != nil || !it.Official || it.Version != 1 {
+		if it, err := svc.GetItem(ctx, "maya", "bill", id, ""); err != nil || !it.Official || it.Version != 1 {
 			t.Fatalf("%s should be official: %v %+v", id, err, it.ItemSummary)
 		}
 	}

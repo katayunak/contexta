@@ -1,9 +1,10 @@
-import { CircleCheck, ClipboardPaste, FileUp, GitMerge, GitPullRequest, PencilLine, Plus } from 'lucide-react';
+import { CircleCheck, ClipboardPaste, FileUp, GitBranch, GitMerge, GitPullRequest, PencilLine, Plus } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
-import type { ContributionStatus, ContributionSummary } from '../../api/types';
+import type { ContributionStatus, ContributionSummary, FeatureSummary } from '../../api/types';
 import { useApi } from '../../api/useApi';
 import { useActor } from '../../app/actor';
 import { CategoryIcon } from '../../components/items/CategoryIcon';
+import { FeatureBadge } from '../../components/items/FeatureBadge';
 import { PlatformBadges, platformIcon } from '../../components/items/Platforms';
 import { ContributionStatusBadge } from '../../components/items/StatusBadges';
 import { useShell } from '../../components/layout/shellContext';
@@ -13,6 +14,7 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { formatRelative } from '../../lib/format';
 import { categoryLabel, defaultSection, platformSections, plural } from '../../lib/labels';
+import { featureProgress } from '../branches/featureText';
 import styles from './ContributePage.module.css';
 
 /** Route: /p/:productId/contribute. Everyone's own work: adding context and following it to main. */
@@ -40,7 +42,7 @@ export function ContributePage() {
     {
       title: 'Approved, awaiting merge',
       statuses: ['awaiting_merge'],
-      hint: `Approved by the reviewer. ${product.supervisor.name} merges them into main; until then they are not official context.`,
+      hint: `Approved by the reviewer. ${product.supervisor.name} merges them into main, with their feature branch if they have one; until then they are not official context.`,
     },
     { title: 'Merged or rejected', statuses: ['approved', 'rejected'], hint: 'Merged contributions are part of the official context.' },
     { title: 'Archived', statuses: ['archived'], hint: 'Withdrawn contributions.' },
@@ -124,6 +126,8 @@ export function ContributePage() {
         </Card>
       )}
 
+      <MyFeatures />
+
       <Card title="Add context" description="Upload or paste files you already have. Each file becomes a draft in the section you choose.">
         <ul className={styles.sections}>
           {platformSections.map((s) => {
@@ -201,10 +205,17 @@ function ContributionRow({ contribution: c, productId }: { contribution: Contrib
         </Link>
         <p className={styles.meta}>
           <PlatformBadges platforms={c.platforms} /> <CategoryIcon category={c.category} size={13} /> {categoryLabel[c.category]} ·{' '}
-          {c.kind === 'update' ? `revision of v${c.baseVersion}` : 'new item'} · as {c.contributor.roleName} · updated{' '}
+          {c.kind === 'update' ? (c.baseVersion > 0 ? `revision of v${c.baseVersion}` : 'revision') : 'new item'} · as {c.contributor.roleName} ·
+          updated{' '}
           {formatRelative(c.updatedAt)}
           {c.reviewer && <> · reviewer {c.reviewer.name}</>}
           {c.mergedBy && <> · merged by {c.mergedBy.name}</>}
+          {c.feature && (
+            <>
+              {' '}
+              <FeatureBadge feature={c.feature} />
+            </>
+          )}
         </p>
         {c.lastFeedback && (c.status === 'changes_requested' || c.status === 'rejected') && (
           <p className={styles.feedback}>“{c.lastFeedback}”</p>
@@ -213,5 +224,53 @@ function ContributionRow({ contribution: c, productId }: { contribution: Contrib
       </div>
       <ContributionStatusBadge status={c.status} />
     </li>
+  );
+}
+
+/** Open feature branches the acting person started or contributes to. */
+function MyFeatures() {
+  const { product } = useShell();
+  const { actorId } = useActor();
+  const { data } = useApi<{ features: FeatureSummary[] }>(`/api/products/${product.id}/features`, actorId);
+  if (!data) return null;
+  const mine = data.features.filter(
+    (f) => f.status === 'open' && (f.createdBy.id === actorId || f.contributors.some((c) => c.id === actorId)),
+  );
+  return (
+    <Card
+      title="My feature branches"
+      description="Open feature branches you started or contribute to."
+      actions={<Link to={`/p/${product.id}/features`}>All feature branches</Link>}
+    >
+      {mine.length === 0 ? (
+        <p className={styles.meta}>
+          You are not working on a feature branch. <Link to={`/p/${product.id}/features`}>Start or join one</Link> when a feature needs
+          context that is not in main yet.
+        </p>
+      ) : (
+        <ul className={styles.list}>
+          {mine.map((f) => (
+            <li key={f.id} className={styles.row}>
+              <div className={styles.main}>
+                <Link to={`/p/${product.id}/features/${f.id}`} className={styles.title}>
+                  <GitBranch size={15} aria-hidden="true" className={styles.titleIcon} />
+                  {f.name}
+                </Link>
+                <p className={styles.meta}>
+                  {featureProgress(f)}
+                  {f.conflicts > 0 && <> · {plural(f.conflicts, 'conflict', 'conflicts')} with main</>}
+                </p>
+              </div>
+              <Link
+                to={`/p/${product.id}/contribute/import?platform=shared&feature=${encodeURIComponent(f.id)}`}
+                aria-label={`Add context to ${f.name}`}
+              >
+                Add context
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }

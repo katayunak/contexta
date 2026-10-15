@@ -11,16 +11,18 @@ var activityGroups = map[string][]domain.ActivityKind{
 	"contributions": {domain.ActivityContributionCreated, domain.ActivityContributionSubmitted, domain.ActivityContributionArchived},
 	"reviews": {domain.ActivityReviewerAssigned, domain.ActivityReviewApproved, domain.ActivityReviewRejected, domain.ActivityChangesRequested,
 		domain.ActivityContributionMerged, domain.ActivityContributionSentBack},
-	"context": {domain.ActivityItemArchived, domain.ActivityLinkVerified, domain.ActivityMainContextGenerated},
+	"features": {domain.ActivityFeatureCreated, domain.ActivityFeatureMerged, domain.ActivityFeatureClosed},
+	"context":  {domain.ActivityItemArchived, domain.ActivityLinkVerified, domain.ActivityMainContextGenerated},
 	"team": {domain.ActivityProductCreated, domain.ActivityBriefUpdated, domain.ActivityLeadershipChanged, domain.ActivityMemberAdded,
 		domain.ActivityMemberUpdated, domain.ActivityMemberRemoved, domain.ActivityRoleCreated, domain.ActivityCapabilityAdded},
 }
 
 type ActivityFilter struct {
-	Group   string // contributions, reviews, context or team
-	ActorID string
-	ItemID  string
-	Limit   int
+	Group     string // contributions, reviews, features, context or team
+	ActorID   string
+	ItemID    string
+	FeatureID string
+	Limit     int
 }
 
 const (
@@ -35,7 +37,7 @@ func (s *Service) Activity(ctx context.Context, productID string, f ActivityFilt
 		return nil, err
 	}
 	if _, ok := activityGroups[f.Group]; f.Group != "" && !ok {
-		return nil, &domain.ValidationError{Fields: []domain.FieldError{{Field: "group", Message: "must be contributions, reviews, context or team"}}}
+		return nil, &domain.ValidationError{Fields: []domain.FieldError{{Field: "group", Message: "must be contributions, reviews, features, context or team"}}}
 	}
 	events, err := s.store.Events(ctx, productID)
 	if err != nil {
@@ -54,7 +56,8 @@ func (s *Service) Activity(ctx context.Context, productID string, f ActivityFilt
 		e := events[i]
 		if (f.Group != "" && !domain.ContainsKind(activityGroups[f.Group], e.Kind)) ||
 			(f.ActorID != "" && e.ActorID != f.ActorID) ||
-			(f.ItemID != "" && e.ItemID != f.ItemID) {
+			(f.ItemID != "" && e.ItemID != f.ItemID) ||
+			(f.FeatureID != "" && e.FeatureID != f.FeatureID) {
 			continue
 		}
 		out = append(out, v.activity(e))

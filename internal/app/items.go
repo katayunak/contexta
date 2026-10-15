@@ -19,6 +19,7 @@ type ItemFilter struct {
 	Status     string // approved, archived, a contribution status, or "all"; empty hides archived
 	Relation   string // depends_on, implements, validates, stale or none
 	RelatedTo  string // only items directly linked to this item
+	Feature    string // list the feature branch's view (main plus its approved changes) instead of main
 	Limit      int
 }
 
@@ -38,10 +39,18 @@ type explorerEntry struct {
 
 // ListItems lists official items and proposed new items, filtered. Proposed
 // items carry their contribution status and are never shown as approved.
+// With a feature, it lists the feature's view instead: main plus the
+// feature's approved changes, and the new items proposed in the feature.
 func (s *Service) ListItems(ctx context.Context, productID string, f ItemFilter) (ItemList, error) {
 	snap, err := s.load(ctx, productID)
 	if err != nil {
 		return ItemList{}, err
+	}
+	if f.Feature != "" {
+		if _, ok := snap.findFeature(f.Feature); !ok {
+			return ItemList{}, fmt.Errorf("feature %q: %w", f.Feature, domain.ErrNotFound)
+		}
+		snap = snap.forFeature(f.Feature)
 	}
 	v := views{snap}
 	c := snap.catalog
@@ -62,8 +71,9 @@ func (s *Service) ListItems(ctx context.Context, productID string, f ItemFilter)
 		entries = append(entries, e)
 	}
 	for _, ct := range snap.contributions {
-		if ct.Kind != domain.KindCreate || ct.Status == domain.StatusApproved {
-			continue // revisions show on their official item; approved items are official now
+		if ct.Kind != domain.KindCreate || ct.Status == domain.StatusApproved || ct.Feature != snap.feature ||
+			(snap.feature != "" && ct.Status == domain.StatusAwaitingMerge) {
+			continue // revisions show on their item; approved items are in the catalog; other features are not shown
 		}
 		e := explorerEntry{summary: v.contributionItemSummary(ct), item: ct.Item,
 			roles: []string{ct.Item.Owner.RoleID, ct.ContributorRole}, linked: map[string]bool{}, types: map[domain.RelationType]bool{}}
@@ -179,11 +189,21 @@ func rankOf(rank map[string]int, id string) int {
 }
 
 // GetItem returns an official item, or a proposed new item, with its
-// relationships in both directions, contributions and history.
-func (s *Service) GetItem(ctx context.Context, actorID, productID, itemID string) (ItemDetail, error) {
+// relationships in both directions, contributions and history. With a
+// feature, it returns the item as the feature sees it: its latest approved
+// change in the feature, if any, else the item in main.
+func (s *Service) GetItem(ctx context.Context, actorID, productID, itemID, featureID string) (ItemDetail, error) {
 	snap, err := s.load(ctx, productID)
 	if err != nil {
 		return ItemDetail{}, err
+	}
+	var feature domain.Feature
+	if featureID != "" {
+		f, ok := snap.findFeature(featureID)
+		if !ok {
+			return ItemDetail{}, fmt.Errorf("feature %q: %w", featureID, domain.ErrNotFound)
+		}
+		feature, snap = f, snap.forFeature(featureID)
 	}
 	v := views{snap}
 	c := snap.catalog
@@ -211,6 +231,11 @@ func (s *Service) GetItem(ctx context.Context, actorID, productID, itemID string
 			CanProposeChange: it.Lifecycle != domain.LifecycleArchived && p.IsMember(actorID) && !hasOpenRevision,
 			CanArchive:       it.Lifecycle != domain.LifecycleArchived && p.IsLead(actorID) && !hasOpenRevision,
 			CanVerifyLinks:   it.IsActive() && (actorID == it.Owner.PersonID || p.IsLead(actorID)),
+		}
+		if snap.feature != "" {
+			// Feature views change nothing in main: no archiving or re-verifying here.
+			d.Permissions.CanProposeChange = d.Permissions.CanProposeChange && feature.Status == domain.FeatureOpen
+			d.Permissions.CanArchive, d.Permissions.CanVerifyLinks = false, false
 		}
 	} else {
 		ct, ok := latestCreateContribution(snap.contributions, itemID)
@@ -312,7 +337,7 @@ func (s *Service) VerifyLink(ctx context.Context, actorID, productID, itemID str
 	if err := s.verifyLink(ctx, actorID, productID, itemID, in); err != nil {
 		return ItemDetail{}, err
 	}
-	return s.GetItem(ctx, actorID, productID, itemID)
+	return s.GetItem(ctx, actorID, productID, itemID, "")
 }
 
 func (s *Service) verifyLink(ctx context.Context, actorID, productID, itemID string, in VerifyLinkInput) error {
@@ -378,7 +403,7 @@ func (s *Service) ArchiveItem(ctx context.Context, actorID, productID, itemID st
 	if err := s.archiveItem(ctx, actorID, productID, itemID, in); err != nil {
 		return ItemDetail{}, err
 	}
-	return s.GetItem(ctx, actorID, productID, itemID)
+	return s.GetItem(ctx, actorID, productID, itemID, "")
 }
 
 func (s *Service) archiveItem(ctx context.Context, actorID, productID, itemID string, in ArchiveInput) error {

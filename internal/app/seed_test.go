@@ -133,7 +133,7 @@ func TestApprovingAndMergingTheSeededTimeoutChange(t *testing.T) {
 	if err != nil || c.Status != domain.StatusAwaitingMerge || !c.Permissions.CanMerge {
 		t.Fatalf("approve CTR-001: %v %+v", err, c.Permissions)
 	}
-	item, _ := svc.GetItem(ctx, "marcus-lee", "bill", "INT-001")
+	item, _ := svc.GetItem(ctx, "marcus-lee", "bill", "INT-001", "")
 	if item.Version != 4 || item.PendingRevisionID != "CTR-001" {
 		t.Fatalf("INT-001 stays v4 until the change is merged: %+v", item.ItemSummary)
 	}
@@ -141,7 +141,7 @@ func TestApprovingAndMergingTheSeededTimeoutChange(t *testing.T) {
 	if _, err := svc.MergeContribution(ctx, "marcus-lee", "bill", "CTR-001"); err != nil {
 		t.Fatalf("merge CTR-001: %v", err)
 	}
-	item, _ = svc.GetItem(ctx, "marcus-lee", "bill", "INT-001")
+	item, _ = svc.GetItem(ctx, "marcus-lee", "bill", "INT-001", "")
 	if item.Version != 5 || item.Facts[0].Value != "8" || item.PendingRevisionID != "" {
 		t.Fatalf("INT-001 should be v5 with an 8 s timeout: %+v", item.ItemSummary)
 	}

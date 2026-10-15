@@ -2,6 +2,8 @@ import { Navigate, Route, Routes } from 'react-router';
 import { AppShell } from './components/layout/AppShell';
 import { GlobalShell } from './components/layout/GlobalShell';
 import { ActivityPage } from './features/activity/ActivityPage';
+import { FeatureBranchPage } from './features/branches/FeatureBranchPage';
+import { FeatureBranchesPage } from './features/branches/FeatureBranchesPage';
 import { CreateProductPage } from './features/catalog/CreateProductPage';
 import { ProductCatalogPage } from './features/catalog/ProductCatalogPage';
 import { ContributePage } from './features/contribute/ContributePage';
@@ -38,6 +40,8 @@ export function AppRoutes() {
         <Route path="reviews" element={<ReviewQueuePage />} />
         <Route path="reviews/:contributionId" element={<ReviewDetailPage />} />
         <Route path="supervisor" element={<SupervisorPage />} />
+        <Route path="features" element={<FeatureBranchesPage />} />
+        <Route path="features/:featureId" element={<FeatureBranchPage />} />
         <Route path="impact" element={<ImpactPage />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="*" element={<NotFoundPage />} />

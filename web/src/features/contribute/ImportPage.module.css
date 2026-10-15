@@ -258,3 +258,20 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.featureNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--violet-border);
+  border-radius: var(--radius);
+  background: var(--violet-soft);
+  font-size: 13.5px;
+}
+
+.featureNote > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--violet);
+}

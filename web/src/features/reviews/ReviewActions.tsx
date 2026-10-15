@@ -44,7 +44,9 @@ export function ReviewActions({ product, contribution, onDecided }: ReviewAction
         Your review
       </h2>
       <p className={styles.actionsHint}>
-        Approving sends {contribution.itemId} to {product.supervisor.name} to merge into main; it becomes official context once merged.
+        {contribution.feature
+          ? `Approving adds ${contribution.itemId} to the context of the feature ${contribution.feature.name}; it reaches main when ${product.supervisor.name} merges the feature.`
+          : `Approving sends ${contribution.itemId} to ${product.supervisor.name} to merge into main; it becomes official context once merged.`}{' '}
         Feedback is required to reject or request changes.
       </p>
       <Field

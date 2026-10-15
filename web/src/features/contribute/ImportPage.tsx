@@ -1,8 +1,9 @@
-import { CircleAlert, ClipboardPaste, FileText, FileUp, PencilLine, Save, Send, TriangleAlert, X } from 'lucide-react';
+import { CircleAlert, ClipboardPaste, FileText, FileUp, GitBranch, PencilLine, Save, Send, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { apiSend } from '../../api/client';
-import type { Category, ImportFile, ImportInput, ImportPreview, ImportResult, ItemFields, ProductDetail } from '../../api/types';
+import type { Category, FeatureDetail, ImportFile, ImportInput, ImportPreview, ImportResult, ItemFields, ProductDetail } from '../../api/types';
+import { useApi } from '../../api/useApi';
 import { useSubmit } from '../../api/useSubmit';
 import { CapabilityHint, CapabilityOptions } from '../../components/items/CapabilityOptions';
 import { CategoryOptions } from '../../components/items/CategoryOptions';
@@ -12,7 +13,7 @@ import { Button, ButtonLink, IconButton } from '../../components/ui/Button';
 import { Field, FormError, Select, TextArea, TextInput } from '../../components/ui/Field';
 import form from '../../components/ui/Form.module.css';
 import { PageHeader } from '../../components/ui/PageHeader';
-import { EmptyState } from '../../components/ui/StateViews';
+import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
 import {
   categoryDescription,
   defaultSection,
@@ -42,9 +43,15 @@ interface Draft {
   error?: string;
 }
 
-/** Route: /p/:productId/contribute/import, optionally ?platform=backend|frontend|android|ios|shared and ?mode=paste. */
+/**
+ * Route: /p/:productId/contribute/import, optionally ?platform=backend|frontend|android|ios|shared,
+ * ?mode=paste and ?feature=… to add the drafts to a feature branch.
+ */
 export function ImportPage() {
   const { product, membership } = useShell();
+  const [params] = useSearchParams();
+  const featureId = params.get('feature');
+  const feature = useApi<FeatureDetail>(featureId ? `/api/products/${product.id}/features/${encodeURIComponent(featureId)}` : null);
   if (!membership) {
     return (
       <EmptyState
@@ -54,10 +61,22 @@ export function ImportPage() {
       />
     );
   }
-  return <ImportForm key={product.id} product={product} roleIds={membership.roles.map((r) => r.id)} />;
+  if (feature.loading) return <LoadingState label="Loading feature branch…" />;
+  if (feature.error) return <ErrorState title="The feature branch could not be loaded" message={feature.error.message} />;
+  if (feature.data && feature.data.status !== 'open') {
+    return (
+      <EmptyState
+        icon={GitBranch}
+        title={`${feature.data.name} is ${feature.data.status}`}
+        message="Context can only be added to open feature branches."
+        action={<Link to={`/p/${product.id}/features/${feature.data.id}`}>View the feature branch</Link>}
+      />
+    );
+  }
+  return <ImportForm key={product.id} product={product} roleIds={membership.roles.map((r) => r.id)} feature={feature.data} />;
 }
 
-function ImportForm({ product, roleIds }: { product: ProductDetail; roleIds: string[] }) {
+function ImportForm({ product, roleIds, feature }: { product: ProductDetail; roleIds: string[]; feature?: FeatureDetail }) {
   const { refreshProduct } = useShell();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -205,13 +224,14 @@ function ImportForm({ product, roleIds }: { product: ProductDetail; roleIds: str
       drafts: usable.map((d) => ({ fileName: d.fileName, item: d.item, summary: '' })),
       contributorRole: '',
       submit,
+      feature: feature?.id,
     };
     const result = await save.run(() => apiSend<ImportResult>('POST', `/api/products/${product.id}/imports`, body));
     if (result) {
       refreshProduct();
       const q = new URLSearchParams({ imported: String(result.contributions.length) });
       if (submit) q.set('submitted', '1');
-      navigate(`/p/${product.id}/contribute?${q.toString()}`);
+      navigate(feature ? `/p/${product.id}/features/${feature.id}?${q.toString()}` : `/p/${product.id}/contribute?${q.toString()}`);
     }
   };
 
@@ -228,11 +248,23 @@ function ImportForm({ product, roleIds }: { product: ProductDetail; roleIds: str
         title="Add context"
         description="Upload or paste the context you already have: specs, notes, decisions, contracts. Each file becomes one draft that you check before saving. Nothing becomes official until it is approved and merged into main."
         actions={
-          <ButtonLink to={`/p/${product.id}/contribute/new?platform=${section}`} icon={PencilLine}>
+          <ButtonLink
+            to={`/p/${product.id}/contribute/new?platform=${section}${feature ? `&feature=${encodeURIComponent(feature.id)}` : ''}`}
+            icon={PencilLine}
+          >
             Write manually
           </ButtonLink>
         }
       />
+      {feature && (
+        <p className={styles.featureNote} role="note">
+          <GitBranch size={16} aria-hidden="true" />
+          <span>
+            Adding to feature branch <Link to={`/p/${product.id}/features/${feature.id}`}>{feature.name}</Link>. Approved drafts become part
+            of the feature's context and reach main when the feature is merged.
+          </span>
+        </p>
+      )}
 
       <div className={styles.tabs} role="tablist" aria-label="Platform sections">
         {platformSections.map((s) => {
