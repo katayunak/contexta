@@ -31,6 +31,7 @@ export const sectionLabel: Record<string, string> = {
   explorer: 'Context Explorer',
   items: 'Context Explorer',
   contribute: 'My work',
+  guide: 'Context guide',
   features: 'Feature branches',
   reviews: 'Review Queue',
   supervisor: 'Supervisor panel',

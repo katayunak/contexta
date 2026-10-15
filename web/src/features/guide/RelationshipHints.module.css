@@ -1,0 +1,91 @@
+.hints {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.empty,
+.hint {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.heading {
+  font-size: 13.5px;
+}
+
+.hint {
+  margin-bottom: 6px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.rowMain {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+}
+
+.type {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.reasons {
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  color: var(--warn);
+  font-size: 12.5px;
+  list-style: none;
+}
+
+.warnings li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.warnings svg {
+  flex: none;
+  margin-top: 2px;
+}

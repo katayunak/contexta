@@ -6,6 +6,7 @@ import type {
   FeatureStatus,
   Lifecycle,
   Platform,
+  ProposalSource,
   RelationType,
   ReviewDecision,
 } from '../api/types';
@@ -199,6 +200,13 @@ export const relationTypes: { id: RelationType; label: string }[] = [
   { id: 'validates', label: 'Validates' },
 ];
 
+/** How a relationship was found. */
+export const proposalSourceLabel: Record<ProposalSource, string> = {
+  declared: 'Declared in the file',
+  mentioned: 'Mentioned in the text',
+  lead: 'Added by a lead',
+};
+
 export const decisionLabel: Record<ReviewDecision, string> = {
   approve: 'Approved',
   reject: 'Rejected',
@@ -229,6 +237,9 @@ export const activityLabel: Record<ActivityKind, string> = {
   feature_closed: 'Feature closed',
   item_archived: 'Item archived',
   link_verified: 'Relationship re-verified',
+  relationship_accepted: 'Relationship accepted',
+  relationship_rejected: 'Relationship rejected',
+  relationship_added: 'Relationship added',
   main_context_generated: 'Main context generated',
 };
 

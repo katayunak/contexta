@@ -10,7 +10,8 @@ import (
 var activityGroups = map[string][]domain.ActivityKind{
 	"contributions": {domain.ActivityContributionCreated, domain.ActivityContributionSubmitted, domain.ActivityContributionArchived},
 	"reviews": {domain.ActivityReviewerAssigned, domain.ActivityReviewApproved, domain.ActivityReviewRejected, domain.ActivityChangesRequested,
-		domain.ActivityContributionMerged, domain.ActivityContributionSentBack},
+		domain.ActivityContributionMerged, domain.ActivityContributionSentBack,
+		domain.ActivityRelationshipAccepted, domain.ActivityRelationshipRejected, domain.ActivityRelationshipAdded},
 	"features": {domain.ActivityFeatureCreated, domain.ActivityFeatureMerged, domain.ActivityFeatureClosed},
 	"context":  {domain.ActivityItemArchived, domain.ActivityLinkVerified, domain.ActivityMainContextGenerated},
 	"team": {domain.ActivityProductCreated, domain.ActivityBriefUpdated, domain.ActivityLeadershipChanged, domain.ActivityMemberAdded,

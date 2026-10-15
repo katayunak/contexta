@@ -128,7 +128,16 @@ export function ContributePage() {
 
       <MyFeatures />
 
-      <Card title="Add context" description="Upload or paste files you already have. Each file becomes a draft in the section you choose.">
+      <Card
+        title="Add context"
+        description={
+          <>
+            Upload or paste files you already have. Each file becomes a draft in the section you choose. Not sure what to write? The{' '}
+            <Link to={`/p/${product.id}/guide`}>Context guide</Link> lists the questions for your role and instructions for your own coding
+            agent.
+          </>
+        }
+      >
         <ul className={styles.sections}>
           {platformSections.map((s) => {
             const Icon = platformIcon[s.id];

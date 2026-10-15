@@ -108,6 +108,9 @@ export type ActivityKind =
   | 'feature_closed'
   | 'item_archived'
   | 'link_verified'
+  | 'relationship_accepted'
+  | 'relationship_rejected'
+  | 'relationship_added'
   | 'main_context_generated';
 
 export interface ActorRef {
@@ -341,6 +344,8 @@ export interface ContributionSummary {
   mergedBy?: ActorRef;
   /** Why an approved contribution cannot be merged into main right now. */
   mergeConflict?: string;
+  /** Relationships found in the contribution that wait for the PM or the supervisor. It cannot be merged until they are decided. */
+  undecidedRelations: number;
   pullRequest: { provider: string; number: number; url: string; branch: string } | null;
 }
 
@@ -354,6 +359,7 @@ export interface ContributionDetail extends ContributionSummary {
   factChanges: { key: string; before?: string; after?: string }[];
   reviewerPreview?: ActorRef;
   reviewerPreviewReason?: string;
+  relationProposals: RelationProposal[];
   permissions: {
     canEdit: boolean;
     canSubmit: boolean;
@@ -362,6 +368,8 @@ export interface ContributionDetail extends ContributionSummary {
     canArchive: boolean;
     canMerge: boolean;
     canSendBack: boolean;
+    /** A product lead other than the contributor, while the contribution is submitted. */
+    canDecideRelations: boolean;
   };
 }
 
@@ -498,6 +506,11 @@ export interface ImportDraft {
   warnings: string[];
   /** Set when the file cannot be used; the item is then empty. */
   error?: string;
+  /** Relations the file's frontmatter declares, as written; sent back on import. */
+  declaredRelations: RelationRef[];
+  /** Relationships Contexta found in the file; the PM or EM decides on them after submission. */
+  foundRelations: RelationProposal[];
+  relationWarnings: string[];
 }
 
 export interface ImportPreview {
@@ -505,7 +518,7 @@ export interface ImportPreview {
 }
 
 export interface ImportInput {
-  drafts: { fileName: string; item: ItemFields; summary: string }[];
+  drafts: { fileName: string; item: ItemFields; summary: string; declaredRelations?: RelationRef[] }[];
   feature?: string;
   contributorRole: string;
   submit: boolean;
@@ -582,4 +595,82 @@ export interface FeatureDetail extends FeatureSummary {
   mergeBlockers: string[];
   activity: ActivityEvent[];
   permissions: { canContribute: boolean; canMerge: boolean; canClose: boolean };
+}
+
+export interface RelationRef {
+  type: RelationType;
+  target: string;
+}
+
+/** How Contexta found a relationship: declared in the file, mentioned in the text, or added by a lead. */
+export type ProposalSource = 'declared' | 'mentioned' | 'lead';
+export type ProposalStatus = 'proposed' | 'accepted' | 'rejected';
+
+/** A relationship found in a contribution. It is not a relationship until the PM or EM accepts it. */
+export interface RelationProposal {
+  type: RelationType;
+  target: string;
+  targetItem?: { id: string; title: string; category: Category; lifecycle: Lifecycle };
+  /** Types allowed for the item's category, the proposed one first. */
+  types: RelationType[];
+  sources: ProposalSource[];
+  reasons: string[];
+  status: ProposalStatus;
+  decidedBy?: ActorRef;
+  decidedAt?: string;
+}
+
+/** A weaker hint: a shared fact key or a usual pairing. Never stored. */
+export interface RelationSuggestion {
+  target: string;
+  targetItem?: { id: string; title: string; category: Category; lifecycle: Lifecycle };
+  types: RelationType[];
+  reasons: string[];
+}
+
+export interface RelationSuggestions {
+  found: RelationProposal[];
+  warnings: string[];
+  suggestions: RelationSuggestion[];
+}
+
+export interface RelationSuggestionInput {
+  item: ItemFields;
+  itemId?: string;
+  feature?: string;
+  contributionId?: string;
+  declared?: RelationRef[];
+}
+
+export interface CategoryGuide {
+  category: Category;
+  purpose: string;
+  when: string;
+  questions: string[];
+  template: string;
+  facts: string[];
+  relations: { type: RelationType; targets: Category[]; why: string }[];
+}
+
+export interface RoleGuide {
+  role: RoleRef;
+  /** The role has no guide of its own and uses the general guide. */
+  fallback: boolean;
+  categories: Category[];
+  start: string[];
+}
+
+export interface Guide {
+  /** "product": the product's guide.yaml; "base": the base guide, because the product has no valid guide file. */
+  source: 'product' | 'base';
+  problems: string[];
+  categories: CategoryGuide[];
+  roles: RoleGuide[];
+}
+
+export interface RoleGuideDetail extends RoleGuide {
+  guides: CategoryGuide[];
+  /** Markdown built from data, for the contributor's own coding agent. */
+  instructions: string;
+  fileName: string;
 }

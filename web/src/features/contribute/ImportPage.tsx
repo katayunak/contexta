@@ -1,8 +1,20 @@
-import { CircleAlert, ClipboardPaste, FileText, FileUp, GitBranch, PencilLine, Save, Send, TriangleAlert, X } from 'lucide-react';
+import { BookOpen, CircleAlert, ClipboardPaste, FileText, FileUp, GitBranch, PencilLine, Save, Send, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { apiSend } from '../../api/client';
-import type { Category, FeatureDetail, ImportFile, ImportInput, ImportPreview, ImportResult, ItemFields, ProductDetail } from '../../api/types';
+import type {
+  Category,
+  FeatureDetail,
+  Guide,
+  ImportFile,
+  ImportInput,
+  ImportPreview,
+  ImportResult,
+  ItemFields,
+  ProductDetail,
+  RelationRef,
+  RelationSuggestions,
+} from '../../api/types';
 import { useApi } from '../../api/useApi';
 import { useSubmit } from '../../api/useSubmit';
 import { CapabilityHint, CapabilityOptions } from '../../components/items/CapabilityOptions';
@@ -18,12 +30,16 @@ import {
   categoryDescription,
   defaultSection,
   isPlatformSection,
+  outgoingRelationLabel,
   platformSections,
   plural,
   sectionGroups,
   sectionPlatforms,
   type PlatformSection,
 } from '../../lib/labels';
+import { GuidePanel } from '../guide/GuidePanel';
+import { useProductGuide, useRelationSuggestions } from '../guide/hooks';
+import { RelationshipHints } from '../guide/RelationshipHints';
 import styles from './ImportPage.module.css';
 
 /** Mirrors app.MaxImportFiles and content.MaxImportChars. */
@@ -41,6 +57,10 @@ interface Draft {
   warnings: string[];
   /** The file could not be used; it is listed but never saved. */
   error?: string;
+  /** Relations the file declares, sent back on save so Contexta can propose them. */
+  declaredRelations: RelationRef[];
+  /** What the preview found in the file, before any edit. */
+  found?: RelationSuggestions;
 }
 
 /**
@@ -95,6 +115,7 @@ function ImportForm({ product, roleIds, feature }: { product: ProductDetail; rol
   const fileInput = useRef<HTMLInputElement>(null);
   const preview = useSubmit();
   const save = useSubmit();
+  const guide = useProductGuide(product.id);
 
   const usable = drafts.filter((d) => !d.error);
   const indexOf = (d: Draft) => usable.indexOf(d);
@@ -139,6 +160,7 @@ function ImportForm({ product, roleIds, feature }: { product: ProductDetail; rol
       fileName: name,
       item: emptyFields(),
       warnings: [],
+      declaredRelations: [],
       error: `The file is larger than ${MAX_CHARS.toLocaleString('en-US')} characters; split it into smaller files.`,
     }));
     if (files.length > MAX_FILES) {
@@ -158,6 +180,8 @@ function ImportForm({ product, roleIds, feature }: { product: ProductDetail; rol
         item: d.error ? d.item : withDefaults(d.item),
         warnings: d.warnings,
         error: d.error,
+        declaredRelations: d.declaredRelations ?? [],
+        found: d.error ? undefined : { found: d.foundRelations ?? [], warnings: d.relationWarnings ?? [], suggestions: [] },
       }));
     }
     setDrafts((prev) => [...prev, ...added, ...rejected]);
@@ -221,7 +245,7 @@ function ImportForm({ product, roleIds, feature }: { product: ProductDetail; rol
       return;
     }
     const body: ImportInput = {
-      drafts: usable.map((d) => ({ fileName: d.fileName, item: d.item, summary: '' })),
+      drafts: usable.map((d) => ({ fileName: d.fileName, item: d.item, summary: '', declaredRelations: d.declaredRelations })),
       contributorRole: '',
       submit,
       feature: feature?.id,
@@ -248,12 +272,17 @@ function ImportForm({ product, roleIds, feature }: { product: ProductDetail; rol
         title="Add context"
         description="Upload or paste the context you already have: specs, notes, decisions, contracts. Each file becomes one draft that you check before saving. Nothing becomes official until it is approved and merged into main."
         actions={
-          <ButtonLink
-            to={`/p/${product.id}/contribute/new?platform=${section}${feature ? `&feature=${encodeURIComponent(feature.id)}` : ''}`}
-            icon={PencilLine}
-          >
-            Write manually
-          </ButtonLink>
+          <>
+            <ButtonLink to={`/p/${product.id}/guide`} icon={BookOpen} variant="ghost">
+              Context guide
+            </ButtonLink>
+            <ButtonLink
+              to={`/p/${product.id}/contribute/new?platform=${section}${feature ? `&feature=${encodeURIComponent(feature.id)}` : ''}`}
+              icon={PencilLine}
+            >
+              Write manually
+            </ButtonLink>
+          </>
         }
       />
       {feature && (
@@ -382,6 +411,8 @@ function ImportForm({ product, roleIds, feature }: { product: ProductDetail; rol
                 <DraftCard
                   draft={d}
                   product={product}
+                  guide={guide.data}
+                  feature={feature?.id}
                   errorFor={(field) => errorFor(d, field)}
                   otherErrors={serverErrors(d).filter((f) => !shownFields.some((s) => f.field.endsWith(`.${s}`)))}
                   onChange={(patch) => update(d.key, patch)}
@@ -425,14 +456,21 @@ const shownFields = ['title', 'category', 'capability', 'summary', 'body'];
 interface DraftCardProps {
   draft: Draft;
   product: ProductDetail;
+  guide: Guide | undefined;
+  feature: string | undefined;
   errorFor: (field: string) => string | undefined;
   otherErrors: { field: string; message: string }[];
   onChange: (patch: Partial<ItemFields>) => void;
   onRemove: () => void;
 }
 
-function DraftCard({ draft: d, product, errorFor, otherErrors, onChange, onRemove }: DraftCardProps) {
+function DraftCard({ draft: d, product, guide, feature, errorFor, otherErrors, onChange, onRemove }: DraftCardProps) {
   const name = d.fileName || 'Pasted text';
+  const relations = useRelationSuggestions(
+    product.id,
+    d.error ? null : { item: d.item, feature, declared: d.declaredRelations },
+    d.found,
+  );
   return (
     <article className={styles.draft} aria-label={name} data-unusable={d.error ? true : undefined}>
       <header className={styles.draftHead}>
@@ -478,6 +516,13 @@ function DraftCard({ draft: d, product, errorFor, otherErrors, onChange, onRemov
             </Field>
             <PlatformPicker value={d.item.platforms} onChange={(platforms) => onChange({ platforms })} />
           </div>
+          <GuidePanel
+            guide={guide}
+            category={d.item.category}
+            bodyEmpty={!d.item.body.trim()}
+            onInsertTemplate={(body) => onChange({ body })}
+            factKeys={d.item.facts.map((f) => f.key)}
+          />
           <Field label="Summary" required error={errorFor('summary')} hint="One or two sentences. Shown in the main context and in lists.">
             {(p) => <TextArea {...p} rows={2} maxLength={280} value={d.item.summary} onChange={(e) => onChange({ summary: e.target.value })} />}
           </Field>
@@ -487,6 +532,28 @@ function DraftCard({ draft: d, product, errorFor, otherErrors, onChange, onRemov
               {(p) => <TextArea {...p} rows={10} value={d.item.body} onChange={(e) => onChange({ body: e.target.value })} className={styles.mono} />}
             </Field>
           </details>
+          {d.item.relations.length > 0 && (
+            <div className={styles.relations}>
+              <p className={styles.relationsTitle}>Your relationships</p>
+              <ul aria-label={`Relationships of ${name}`}>
+                {d.item.relations.map((r, i) => (
+                  <li key={`${r.type}-${r.target}`}>
+                    {outgoingRelationLabel[r.type]} <code>{r.target}</code>
+                    <IconButton
+                      icon={X}
+                      label={`Remove ${outgoingRelationLabel[r.type].toLowerCase()} ${r.target}`}
+                      onClick={() => onChange({ relations: d.item.relations.filter((_, j) => j !== i) })}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <RelationshipHints
+            data={relations.data}
+            loading={relations.loading}
+            onAdd={(type, target) => onChange({ relations: [...d.item.relations, { type, target }] })}
+          />
           {otherErrors.length > 0 && (
             <ul className={styles.otherErrors} role="alert" aria-label={`Problems with ${name}`}>
               {otherErrors.map((f) => (

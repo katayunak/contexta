@@ -226,8 +226,8 @@ type CreateProductInput struct {
 }
 
 // CreateProduct creates a product with the standard role templates, its
-// Product Manager and supervisor as the first members, and an initial
-// (empty) main context.
+// Product Manager and supervisor as the first members, a copy of the base
+// context guide and an initial (empty) main context.
 func (s *Service) CreateProduct(ctx context.Context, actorID string, in CreateProductInput) (ProductDetail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -317,6 +317,9 @@ func (s *Service) CreateProduct(ctx context.Context, actorID string, in CreatePr
 	}
 
 	if err := s.store.SaveProduct(ctx, p); err != nil {
+		return ProductDetail{}, err
+	}
+	if err := s.ensureProductGuide(ctx, p.ID); err != nil {
 		return ProductDetail{}, err
 	}
 	if err := s.record(ctx, p.ID, actorID, domain.ActivityProductCreated, "", "",

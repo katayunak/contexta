@@ -2,6 +2,7 @@
 //
 //	<root>/people.yaml                                  people directory
 //	<root>/products/<id>/product.yaml                   brief, leadership, roles, team, capabilities
+//	<root>/products/<id>/guide.yaml                     the product's context guide (a copy of the base guide)
 //	<root>/products/<id>/items/<ITEM-ID>.md             official (approved) context items
 //	<root>/products/<id>/contributions/<CTR-ID>.json    drafts, pending and decided contributions
 //	<root>/products/<id>/events.jsonl                   append-only activity log
@@ -146,6 +147,31 @@ func (s *FS) SaveProduct(ctx context.Context, p domain.Product) error {
 		return err
 	}
 	return writeFileAtomic(filepath.Join(dir, "product.yaml"), data)
+}
+
+// Guide
+
+// ProductGuide returns the product's guide file as written, or nil when the
+// product has none.
+func (s *FS) ProductGuide(ctx context.Context, productID string) ([]byte, error) {
+	dir, err := s.productDir(productID)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "guide.yaml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return data, err
+}
+
+// SaveProductGuide writes the product's guide file.
+func (s *FS) SaveProductGuide(ctx context.Context, productID string, data []byte) error {
+	dir, err := s.productDir(productID)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(dir, "guide.yaml"), data)
 }
 
 // Items

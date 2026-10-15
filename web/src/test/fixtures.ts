@@ -184,12 +184,23 @@ export function contributionDetail(partial: Partial<ContributionDetail> = {}): C
     createdAt: '2026-10-14T09:00:00Z',
     updatedAt: '2026-10-14T09:00:00Z',
     pullRequest: null,
+    undecidedRelations: 0,
     item: { ...emptyItemFields, title: 'Saved biller limit', summary: 'At most 50 billers.' },
     currentVersion: 0,
     outdated: false,
     reviews: [],
     factChanges: [],
-    permissions: { canEdit: true, canSubmit: true, canReview: false, canAssign: false, canArchive: true, canMerge: false, canSendBack: false },
+    relationProposals: [],
+    permissions: {
+      canEdit: true,
+      canSubmit: true,
+      canReview: false,
+      canAssign: false,
+      canArchive: true,
+      canMerge: false,
+      canSendBack: false,
+      canDecideRelations: false,
+    },
     ...partial,
   };
 }
@@ -203,6 +214,7 @@ export const noPermissions: ContributionDetail['permissions'] = {
   canArchive: false,
   canMerge: false,
   canSendBack: false,
+  canDecideRelations: false,
 };
 
 /** A pending revision of INT-001 (the 5 s → 8 s timeout change), reviewed by Marcus. */

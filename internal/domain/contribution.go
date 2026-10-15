@@ -108,6 +108,7 @@ type Contribution struct {
 	MergedAt            *time.Time // when the supervisor merged it into main; nil for contributions approved before merging existed
 	MergedBy            string
 	PullRequest         *PullRequestRef
+	RelationProposals   []RelationProposal // relationships found in its content, waiting for or decided by a product lead
 }
 
 // Editable reports whether the contributor may still change the content.

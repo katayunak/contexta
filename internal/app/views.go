@@ -204,7 +204,10 @@ type ContributionSummary struct {
 	MergedAt         *time.Time                `json:"mergedAt,omitempty"`
 	MergedBy         *ActorRef                 `json:"mergedBy,omitempty"`
 	MergeConflict    string                    `json:"mergeConflict,omitempty"` // why an approved contribution cannot be merged into main now
-	PullRequest      *PullRequestView          `json:"pullRequest"`
+	// UndecidedRelations counts relationships found in the contribution that
+	// wait for the Product Manager or the supervisor; it cannot be merged until they are decided.
+	UndecidedRelations int              `json:"undecidedRelations"`
+	PullRequest        *PullRequestView `json:"pullRequest"`
 }
 
 type FactChangeView struct {
@@ -221,6 +224,9 @@ type ContributionPermissions struct {
 	CanArchive  bool `json:"canArchive"`
 	CanMerge    bool `json:"canMerge"`
 	CanSendBack bool `json:"canSendBack"`
+	// CanDecideRelations: a product lead other than the contributor may accept,
+	// reject or add relationships while the contribution is submitted.
+	CanDecideRelations bool `json:"canDecideRelations"`
 }
 
 type ContributionDetail struct {
@@ -234,6 +240,7 @@ type ContributionDetail struct {
 	FactChanges           []FactChangeView        `json:"factChanges"`
 	ReviewerPreview       *ActorRef               `json:"reviewerPreview,omitempty"`
 	ReviewerPreviewReason string                  `json:"reviewerPreviewReason,omitempty"`
+	RelationProposals     []RelationProposalView  `json:"relationProposals"`
 	Permissions           ContributionPermissions `json:"permissions"`
 }
 
@@ -442,6 +449,7 @@ func (v views) contributionSummary(ct domain.Contribution) ContributionSummary {
 	if ct.Status == domain.StatusAwaitingMerge && ct.Feature == "" {
 		s.MergeConflict = mergeConflict(v.snap, ct)
 	}
+	s.UndecidedRelations = undecidedRelations(v.snap, ct)
 	if n := len(ct.Reviews); n > 0 {
 		s.LastFeedback = ct.Reviews[n-1].Feedback
 	}

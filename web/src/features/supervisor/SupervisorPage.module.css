@@ -168,3 +168,7 @@
     justify-content: flex-start;
   }
 }
+
+.decide {
+  text-decoration: none;
+}

@@ -1,4 +1,4 @@
-import { CircleCheck, GitMerge, GitMergeConflict, GitPullRequestDraft, Pencil, RotateCcw, Undo2, Waypoints } from 'lucide-react';
+import { CircleCheck, GitMerge, GitMergeConflict, GitPullRequestDraft, Link2, Pencil, RotateCcw, Undo2, Waypoints } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { apiSend } from '../../api/client';
@@ -20,8 +20,9 @@ import { FormError } from '../../components/ui/Field';
 import { Markdown } from '../../components/ui/Markdown';
 import { ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { formatDateTime, formatRelative } from '../../lib/format';
-import { categoryLabel, decisionLabel, lifecycleLabel, outgoingRelationLabel, platformLabel } from '../../lib/labels';
+import { categoryLabel, decisionLabel, lifecycleLabel, outgoingRelationLabel, platformLabel, plural } from '../../lib/labels';
 import { MergeActions, mergedVersion, type MergeOutcome } from './MergeActions';
+import { RelationshipDecisions } from './RelationshipDecisions';
 import { AssignReviewer, ReviewActions } from './ReviewActions';
 import styles from './ReviewDetailPage.module.css';
 
@@ -154,6 +155,16 @@ export function ReviewDetailPage() {
           </p>
         </div>
       )}
+      {c.undecidedRelations > 0 && (c.status === 'awaiting_merge' || c.status === 'pending_review') && (
+        <div className={styles.banner} data-tone="violet" role="note">
+          <Link2 size={16} aria-hidden="true" />
+          <p>
+            {plural(c.undecidedRelations, 'relationship Contexta found waits', 'relationships Contexta found wait')} for{' '}
+            {product.productManager.name} or {product.supervisor.name} to accept or reject{' '}
+            {c.undecidedRelations === 1 ? 'it' : 'them'}. It cannot be merged until then.
+          </p>
+        </div>
+      )}
       {c.status === 'pending_review' && !c.permissions.canReview && (
         <div className={styles.banner} data-tone="violet" role="note">
           <GitPullRequestDraft size={16} aria-hidden="true" />
@@ -175,8 +186,14 @@ export function ReviewDetailPage() {
 
       <div className={styles.columns}>
         <div className={styles.main}>
+          {c.permissions.canDecideRelations && c.undecidedRelations > 0 && (
+            <RelationshipDecisions product={product} contribution={c} onChanged={(r) => onChanged(r)} />
+          )}
           {c.kind === 'update' && c.baseItem && <ChangesCard before={c.baseItem} after={c.item} contribution={c} />}
           <ProposedContent item={c.item} contribution={c} />
+          {!(c.permissions.canDecideRelations && c.undecidedRelations > 0) && (
+            <RelationshipDecisions product={product} contribution={c} onChanged={(r) => onChanged(r)} />
+          )}
         </div>
         <div className={styles.aside}>
           {c.permissions.canReview && <ReviewActions product={product} contribution={c} onDecided={onChanged} />}

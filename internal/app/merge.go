@@ -80,7 +80,7 @@ func (s *Service) MergeAll(ctx context.Context, actorID, productID string) (Merg
 		item domain.Item
 	}
 	var batch []ready
-	var conflicts []string
+	var conflicts, undecided []string
 	now := s.now()
 	for _, ct := range snap.contributions {
 		if ct.Status != domain.StatusAwaitingMerge || ct.Feature != "" {
@@ -90,6 +90,10 @@ func (s *Service) MergeAll(ctx context.Context, actorID, productID string) (Merg
 			conflicts = append(conflicts, ct.ID+": "+msg)
 			continue
 		}
+		if msg := undecidedMessage(p, ct); msg != "" {
+			undecided = append(undecided, ct.ID+": "+msg)
+			continue
+		}
 		merged, item, err := prepareMerge(snap, ct, actorID, now)
 		if err != nil {
 			return MergeResult{}, err
@@ -97,9 +101,17 @@ func (s *Service) MergeAll(ctx context.Context, actorID, productID string) (Merg
 		batch = append(batch, ready{merged, item})
 	}
 	switch {
-	case len(conflicts) > 0:
-		return MergeResult{}, fmt.Errorf("%w: nothing was merged because %s with main. %s",
-			domain.ErrConflict, plural(len(conflicts), "contribution conflicts", "contributions conflict"), strings.Join(conflicts, ". "))
+	case len(conflicts) > 0 || len(undecided) > 0:
+		var reasons []string
+		if len(conflicts) > 0 {
+			reasons = append(reasons, fmt.Sprintf("%s with main. %s",
+				plural(len(conflicts), "contribution conflicts", "contributions conflict"), strings.Join(conflicts, ". ")))
+		}
+		if len(undecided) > 0 {
+			reasons = append(reasons, fmt.Sprintf("%s relationships waiting for a decision. %s",
+				plural(len(undecided), "contribution has", "contributions have"), strings.Join(undecided, ". ")))
+		}
+		return MergeResult{}, fmt.Errorf("%w: nothing was merged because %s", domain.ErrConflict, strings.Join(reasons, ". Also, "))
 	case len(batch) == 0:
 		return MergeResult{}, fmt.Errorf("%w: no approved contributions are waiting to be merged", domain.ErrConflict)
 	}
@@ -160,6 +172,9 @@ func prepareMerge(snap snapshot, ct domain.Contribution, actorID string, now tim
 	if msg := mergeConflict(snap, ct); msg != "" {
 		return domain.Contribution{}, domain.Item{}, fmt.Errorf("%w: %s cannot be merged: %s; send it back so the contributor can update it",
 			domain.ErrConflict, ct.ID, msg)
+	}
+	if msg := undecidedMessage(snap.product, ct); msg != "" {
+		return domain.Contribution{}, domain.Item{}, fmt.Errorf("%w: %s cannot be merged yet: %s first", domain.ErrConflict, ct.ID, msg)
 	}
 	var current *domain.Item
 	if it, ok := snap.main.Item(ct.ItemID); ok {

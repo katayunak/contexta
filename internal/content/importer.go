@@ -35,6 +35,7 @@ type ImportedDraft struct {
 	Facts         []domain.Fact
 	Assumptions   []string
 	OpenQuestions []string
+	Relations     []domain.Relation // declared in the frontmatter; Contexta proposes them to the product leads
 	Warnings      []string
 }
 
@@ -50,18 +51,28 @@ type importFrontmatter struct {
 	Facts         []FactDoc      `yaml:"facts"`
 	Assumptions   stringList     `yaml:"assumptions"`
 	OpenQuestions stringList     `yaml:"open_questions"`
+	Relations     []RelationDecl `yaml:"relations"`
+}
+
+// RelationDecl is a relationship declared in an imported file's frontmatter,
+// such as `- { type: depends_on, target: API-002 }`. Pinned versions are
+// set by Contexta, so any in the file are ignored.
+type RelationDecl struct {
+	Type          string `yaml:"type"`
+	Target        string `yaml:"target"`
+	PinnedVersion int    `yaml:"pinned_version"`
 }
 
 var importKeys = map[string]bool{
 	"title": true, "summary": true, "category": true, "capability": true, "platforms": true, "epistemic": true,
-	"references": true, "facts": true, "assumptions": true, "open_questions": true,
+	"references": true, "facts": true, "assumptions": true, "open_questions": true, "relations": true,
 }
 
 // controlledKeys are set by Contexta itself, so an import never takes them
 // from the file, for example when re-importing an exported item.
 var controlledKeys = map[string]bool{
 	"id": true, "product": true, "owner": true, "version": true, "lifecycle": true, "provenance": true,
-	"relations": true, "updated": true, "approved": true, "archived": true,
+	"updated": true, "approved": true, "archived": true,
 }
 
 // stringList accepts a YAML list or a single value, so `platforms: ios`
@@ -186,7 +197,7 @@ func (d *ImportedDraft) applyFrontmatter(header []byte) error {
 	sort.Strings(ignored)
 	sort.Strings(unknown)
 	if len(ignored) > 0 {
-		d.warn("Ignored " + strings.Join(ignored, ", ") + ": Contexta sets these itself. Add relationships in the editor.")
+		d.warn("Ignored " + strings.Join(ignored, ", ") + ": Contexta sets these itself.")
 	}
 	if len(unknown) > 0 {
 		d.warn("Ignored unknown frontmatter keys: " + strings.Join(unknown, ", ") + ".")
@@ -227,6 +238,12 @@ func (d *ImportedDraft) applyFrontmatter(header []byte) error {
 	}
 	d.Assumptions = trimmed(fm.Assumptions)
 	d.OpenQuestions = trimmed(fm.OpenQuestions)
+	for _, r := range fm.Relations {
+		d.Relations = append(d.Relations, domain.Relation{
+			Type:   domain.RelationType(strings.ToLower(strings.TrimSpace(r.Type))),
+			Target: strings.ToUpper(strings.TrimSpace(r.Target)),
+		})
+	}
 	return nil
 }
 

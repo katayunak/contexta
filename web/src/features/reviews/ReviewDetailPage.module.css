@@ -262,3 +262,35 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.relationships {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.proposals {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.proposalActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.addRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.addRow > select:last-of-type {
+  flex: 1 1 220px;
+}

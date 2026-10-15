@@ -11,14 +11,19 @@ import { Avatar } from '../../components/ui/Avatar';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { formatRelative } from '../../lib/format';
-import { categoryLabel } from '../../lib/labels';
+import { categoryLabel, plural } from '../../lib/labels';
 import styles from './ReviewQueuePage.module.css';
 
-type View = 'mine' | 'pending' | 'merge' | 'changes' | 'decided' | 'all';
+type View = 'mine' | 'pending' | 'relationships' | 'merge' | 'changes' | 'decided' | 'all';
 
 const views: { id: View; label: string; matches: (c: ContributionSummary, actorId: string | null) => boolean }[] = [
   { id: 'mine', label: 'Assigned to me', matches: (c, a) => c.status === 'pending_review' && c.reviewer?.id === a },
   { id: 'pending', label: 'All pending', matches: (c) => c.status === 'pending_review' },
+  {
+    id: 'relationships',
+    label: 'Relationships to approve',
+    matches: (c) => c.undecidedRelations > 0 && (c.status === 'pending_review' || c.status === 'awaiting_merge'),
+  },
   { id: 'merge', label: 'Approved, awaiting merge', matches: (c) => c.status === 'awaiting_merge' && !c.feature },
   { id: 'changes', label: 'Changes requested', matches: (c) => c.status === 'changes_requested' },
   { id: 'decided', label: 'Merged or rejected', matches: (c) => c.status === 'approved' || c.status === 'rejected' },
@@ -42,7 +47,7 @@ export function ReviewQueuePage() {
       <PageHeader
         eyebrow={product.name}
         title="Review Queue"
-        description={`Product and business context is reviewed by the Product Manager (${product.productManager.name}); technical context by the ${product.supervisorTitle} (${product.supervisor.name}); other context by an assigned reviewer. Approved contributions reach main when ${product.supervisor.name} merges them.`}
+        description={`Product and business context is reviewed by the Product Manager (${product.productManager.name}); technical context by the ${product.supervisorTitle} (${product.supervisor.name}); other context by an assigned reviewer. Either of them approves the relationships Contexta finds. Approved contributions reach main when ${product.supervisor.name} merges them.`}
       />
       <div className={styles.tabs} role="tablist" aria-label="Review views">
         {views.map((v) => {
@@ -69,8 +74,20 @@ export function ReviewQueuePage() {
       ) : list.length === 0 ? (
         <EmptyState
           icon={GitPullRequest}
-          title={view === 'mine' ? 'Nothing is waiting for your review' : 'No contributions here'}
-          message={view === 'mine' ? 'Contributions routed to you appear here.' : 'Try another view.'}
+          title={
+            view === 'mine'
+              ? 'Nothing is waiting for your review'
+              : view === 'relationships'
+                ? 'No relationships are waiting for a decision'
+                : 'No contributions here'
+          }
+          message={
+            view === 'mine'
+              ? 'Contributions routed to you appear here.'
+              : view === 'relationships'
+                ? 'Relationships Contexta finds in submitted context appear here for the Product Manager and the supervisor.'
+                : 'Try another view.'
+          }
         />
       ) : (
         <div className={styles.tableWrap} role="tabpanel">
@@ -97,6 +114,7 @@ export function ReviewQueuePage() {
                     <p className={styles.meta}>
                       <CategoryIcon category={c.category} size={13} /> {categoryLabel[c.category]} ·{' '}
                       {c.kind === 'update' ? `revision of v${c.baseVersion}` : 'new item'}
+                      {c.undecidedRelations > 0 && <> · {plural(c.undecidedRelations, 'relationship', 'relationships')} to approve</>}
                       {c.feature && (
                         <>
                           {' '}

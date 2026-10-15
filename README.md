@@ -8,9 +8,10 @@ Contexta keeps product knowledge consistent across a team. Each **product** (for
 | Overview | Brief, team, status and the generated main context: sources, conflicts, gaps, open questions |
 | Team & Roles | Product-specific members and roles (templates plus custom); designate the PM and supervisor |
 | Context Explorer | Browse by capability as a list or a map; filter; inspect items and their relationships |
-| My work | **Add context**: upload or paste files in Shared, Backend, Frontend, Android or iOS sections, one draft per file. Or write drafts with references, facts, relationships, assumptions and open questions; submit for review. Follow your contributions to the merge, and see reviews assigned to you and your feature branches |
+| My work | **Add context**: upload or paste files in Shared, Backend, Frontend, Android or iOS sections, one draft per file. Or write drafts with references, facts, relationships, assumptions and open questions; submit for review. A Guide panel shows the category's questions and template. Follow your contributions to the merge, and see reviews assigned to you and your feature branches |
+| Context guide | Per role: the categories to write first, the questions each answers and its template, plus **agent instructions** to copy into your own coding agent (Claude Code, Cursor, Copilot) so it drafts context files from your code. Each product has its own guide file, started from the base guide |
 | Feature branches | Separate lines of context for features in progress, started from main. Everyone adds context per platform; approved contributions join the feature's context at once. Shows changes and conflicts vs main and the feature's context. The supervisor merges or closes a feature |
-| Review Queue | Approve, reject, request changes, reassign reviewers. Approved contributions wait for the merge |
+| Review Queue | Approve, reject, request changes, reassign reviewers. The PM or supervisor accepts or rejects the **relationships Contexta finds** in submitted context. Approved contributions wait for the merge |
 | Supervisor panel | Supervisor only: merge approved contributions into main one by one or all at once, or send them back; merge or close feature branches; reviews waiting for you; context health |
 | Changes & Impact | Direct and possible downstream impact, stale relationships, owners and QA scenarios for a change |
 | Activity | Contribution, review, merge, feature branch, team and main-context generation events |
@@ -63,9 +64,10 @@ There is no sign-in yet. Choose who you are acting as in the top bar; the server
 
 - **No authentication.** "Acting as" is a demo identity sent in the `X-Contexta-Actor` header. Do not expose the server beyond localhost.
 - **No GitHub integration.** Approved content is stored as Markdown files, but no branches, commits or pull requests are created. Contributions show "no pull request". "Merge into main" is a step inside Contexta, not a Git merge, and feature branches are not Git branches.
-- **No MCP or agent API**, and **no AI summary**: the main context is generated deterministically.
+- **No MCP or agent API**, and **no AI inside Contexta**: the main context, the agent instructions and the relationships Contexta finds are all built deterministically from data. The agent instructions are text for *your* coding agent; Contexta never calls one.
 - Single-process file storage. Writes are serialized in memory, so do not run several servers on one data directory.
-- The web bundle is about 650 kB (mostly Markdown rendering), so Vite warns about chunk size.
+- The web bundle is about 675 kB (mostly Markdown rendering), so Vite warns about chunk size.
+- A product's guide is edited in its `guide.yaml` file (in Git); there is no in-app guide editor yet.
 
 ## Documentation
 
@@ -74,3 +76,4 @@ There is no sign-in yet. Choose who you are acting as in the top bar; the server
 - [Architecture](docs/architecture.md): components, storage, data flow
 - [Testing](docs/testing.md): coverage and commands
 - [Product discovery](docs/01-product-discovery.md): the original Phase 1 analysis
+- [Upload, merge gate and feature branches](docs/02-branches-merge-upload.md) and [context guide and graph](docs/03-context-guide-graph.md): design proposals
