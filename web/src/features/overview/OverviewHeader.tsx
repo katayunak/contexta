@@ -39,7 +39,12 @@ export function StatTiles({ overview }: { overview: Overview }) {
   const c = overview.counts;
   const tiles = [
     { label: 'Approved items', value: c.approved, hint: `${c.deprecated} deprecated · ${c.archived} archived`, tone: 'ok' },
-    { label: 'Pending review', value: c.pendingReview, hint: `${c.changesRequested} with changes requested`, tone: 'violet' },
+    {
+      label: 'Pending review',
+      value: c.pendingReview,
+      hint: `${c.awaitingMerge} awaiting merge · ${c.changesRequested} with changes requested`,
+      tone: 'violet',
+    },
     { label: 'Drafts', value: c.drafts, hint: `${c.rejected} rejected`, tone: 'neutral' },
     { label: 'Conflicts', value: c.conflicts, hint: 'contradicting decisions', tone: 'danger' },
     { label: 'Stale links', value: c.staleLinks, hint: 'need re-verification', tone: 'warn' },

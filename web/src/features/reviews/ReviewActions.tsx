@@ -44,8 +44,8 @@ export function ReviewActions({ product, contribution, onDecided }: ReviewAction
         Your review
       </h2>
       <p className={styles.actionsHint}>
-        Approving makes {contribution.itemId} official context and regenerates the main context. Feedback is required to reject or request
-        changes.
+        Approving sends {contribution.itemId} to {product.supervisor.name} to merge into main; it becomes official context once merged.
+        Feedback is required to reject or request changes.
       </p>
       <Field
         label="Feedback"

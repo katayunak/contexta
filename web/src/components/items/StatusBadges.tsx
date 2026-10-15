@@ -3,6 +3,7 @@ import {
   CircleCheck,
   CircleQuestionMark,
   CircleX,
+  GitMerge,
   GitPullRequestDraft,
   Lightbulb,
   MessageSquareWarning,
@@ -26,8 +27,15 @@ interface StatusMeta {
 // Approval status, lifecycle, certainty and validation are separate axes,
 // each with its own vocabulary, so they are never collapsed into one status.
 
+/** Status of an item in lists: official items are approved; others carry their contribution's status. */
 export const statusMeta: Record<ContributionStatus, StatusMeta> = {
   approved: { label: 'Approved', tone: 'ok', icon: CircleCheck, description: 'Part of the official product context.' },
+  awaiting_merge: {
+    label: 'Approved, awaiting merge',
+    tone: 'info',
+    icon: GitMerge,
+    description: 'Approved by its reviewer and waiting for the supervisor to merge it into main. Not official context yet.',
+  },
   pending_review: {
     label: 'Pending review',
     tone: 'violet',
@@ -97,8 +105,20 @@ function StatusBadge({ meta }: { meta: StatusMeta }) {
   );
 }
 
+/** A contribution's status. An approved contribution has been merged into main. */
+export const contributionStatusMeta: Record<ContributionStatus, StatusMeta> = {
+  ...statusMeta,
+  approved: { label: 'Merged', tone: 'ok', icon: CircleCheck, description: 'Merged into main by the supervisor. Part of the official context.' },
+};
+
+/** Approval status of an item. */
 export function ApprovalStatusBadge({ status }: { status: ContributionStatus }) {
   return <StatusBadge meta={statusMeta[status]} />;
+}
+
+/** Status of a contribution: like an item's, except that approved contributions read as merged. */
+export function ContributionStatusBadge({ status }: { status: ContributionStatus }) {
+  return <StatusBadge meta={contributionStatusMeta[status]} />;
 }
 
 export function LifecycleBadge({ state }: { state: Lifecycle }) {

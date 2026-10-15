@@ -205,8 +205,17 @@ func TestContributionWorkflowOverHTTP(t *testing.T) {
 	}
 
 	rec = api.do("POST", "/api/products/bill/contributions/"+created.ID+"/review", "marcus-lee", `{"decision":"approve"}`)
-	if rec.Code != http.StatusOK || decode[app.ContributionDetail](t, rec).Status != "approved" {
+	if rec.Code != http.StatusOK || decode[app.ContributionDetail](t, rec).Status != "awaiting_merge" {
 		t.Fatalf("approve: %d %s", rec.Code, rec.Body.String())
+	}
+	if item := decode[app.ItemDetail](t, api.do("GET", "/api/products/bill/items/BR-005", "maya-chen", "")); item.Official {
+		t.Fatalf("BR-005 is not official before it is merged: %+v", item.ItemSummary)
+	}
+
+	expectError(t, api.do("POST", "/api/products/bill/contributions/"+created.ID+"/merge", "maya-chen", ""), http.StatusForbidden, "forbidden")
+	rec = api.do("POST", "/api/products/bill/contributions/"+created.ID+"/merge", "marcus-lee", "")
+	if merged := decode[app.ContributionDetail](t, rec); rec.Code != http.StatusOK || merged.Status != "approved" || merged.MergedBy == nil {
+		t.Fatalf("merge: %d %s", rec.Code, rec.Body.String())
 	}
 
 	item := decode[app.ItemDetail](t, api.do("GET", "/api/products/bill/items/BR-005", "maya-chen", ""))
@@ -214,8 +223,8 @@ func TestContributionWorkflowOverHTTP(t *testing.T) {
 		t.Fatalf("BR-005 should be official: %+v", item.ItemSummary)
 	}
 	mc := decode[app.MainContextView](t, api.do("GET", "/api/products/bill/main-context", "", ""))
-	if mc.Revision != 2 {
-		t.Fatalf("approval should regenerate the main context, got revision %d", mc.Revision)
+	if mc.Revision != 2 || mc.Trigger != created.ID+" merged" {
+		t.Fatalf("the merge should regenerate the main context, got revision %d (%s)", mc.Revision, mc.Trigger)
 	}
 	for _, capability := range mc.Capabilities {
 		if capability.ID == "biller-management" && capability.Missing {
@@ -223,8 +232,34 @@ func TestContributionWorkflowOverHTTP(t *testing.T) {
 		}
 	}
 	events := decode[map[string][]app.ActivityView](t, api.do("GET", "/api/products/bill/activity?group=reviews&limit=5", "", ""))["events"]
-	if len(events) == 0 || events[0].Kind != "review_approved" {
-		t.Fatalf("approval should be the latest review event: %+v", events)
+	if len(events) < 2 || events[0].Kind != "contribution_merged" || events[1].Kind != "review_approved" {
+		t.Fatalf("the merge should follow the approval in the review events: %+v", events)
+	}
+}
+
+func TestMergeEndpoints(t *testing.T) {
+	api := newAPI(t)
+	expectError(t, api.do("POST", "/api/products/bill/contributions/merge-all", "daniel-okafor", ""), http.StatusForbidden, "forbidden")
+	expectError(t, api.do("POST", "/api/products/bill/contributions/merge-all", "marcus-lee", ""), http.StatusConflict, "conflict")
+	// CTR-001 is pending review: it cannot be merged or sent back yet.
+	expectError(t, api.do("POST", "/api/products/bill/contributions/CTR-001/merge", "marcus-lee", ""), http.StatusConflict, "conflict")
+
+	if rec := api.do("POST", "/api/products/bill/contributions/CTR-001/review", "marcus-lee", `{"decision":"approve"}`); rec.Code != http.StatusOK {
+		t.Fatalf("approve: %d %s", rec.Code, rec.Body.String())
+	}
+	e := expectError(t, api.do("POST", "/api/products/bill/contributions/CTR-001/send-back", "marcus-lee", `{"feedback":""}`), http.StatusUnprocessableEntity, "validation_failed")
+	if len(e.Error.Fields) != 1 || e.Error.Fields[0].Field != "feedback" {
+		t.Fatalf("feedback is required to send back: %+v", e.Error.Fields)
+	}
+	rec := api.do("POST", "/api/products/bill/contributions/merge-all", "marcus-lee", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("merge all: %d %s", rec.Code, rec.Body.String())
+	}
+	if res := decode[app.MergeResult](t, rec); len(res.Merged) != 1 || res.Merged[0].ID != "CTR-001" || res.MainContextRevision != 2 {
+		t.Fatalf("CTR-001 is the only approved contribution: %+v", res)
+	}
+	if item := decode[app.ItemDetail](t, api.do("GET", "/api/products/bill/items/INT-001", "", "")); item.Version != 5 {
+		t.Fatalf("INT-001 should be v5 after the merge, got v%d", item.Version)
 	}
 }
 

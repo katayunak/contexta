@@ -18,7 +18,7 @@ import { useActor } from '../../app/actor';
 import { CapabilityHint, CapabilityOptions } from '../../components/items/CapabilityOptions';
 import { CategoryOptions } from '../../components/items/CategoryOptions';
 import { PlatformPicker } from '../../components/items/Platforms';
-import { ApprovalStatusBadge } from '../../components/items/StatusBadges';
+import { ContributionStatusBadge } from '../../components/items/StatusBadges';
 import { useShell } from '../../components/layout/shellContext';
 import { Avatar } from '../../components/ui/Avatar';
 import { Button, ButtonLink } from '../../components/ui/Button';
@@ -277,15 +277,19 @@ function EditorForm(props: EditorFormProps) {
       <PageHeader
         eyebrow={detail ? `${detail.id} · ${isRevision ? `revision of v${detail.baseVersion}` : 'new item'}` : 'Contribute context'}
         title={title}
-        description="Drafts are private work in progress. Nothing becomes official product context until its reviewer approves it."
-        meta={detail && <ApprovalStatusBadge status={detail.status} />}
+        description="Drafts are private work in progress. Nothing becomes official product context until its reviewer approves it and the supervisor merges it into main."
+        meta={detail && <ContributionStatusBadge status={detail.status} />}
       />
 
       {detail?.status === 'changes_requested' && latestFeedback && (
         <div className={styles.banner} data-tone="warn" role="note">
           <MessageSquareWarning size={16} aria-hidden="true" />
           <div>
-            <p className={styles.bannerTitle}>{latestFeedback.reviewer.name} requested changes</p>
+            <p className={styles.bannerTitle}>
+              {latestFeedback.decision === 'send_back'
+                ? `${latestFeedback.reviewer.name} sent this back instead of merging it`
+                : `${latestFeedback.reviewer.name} requested changes`}
+            </p>
             <p>{latestFeedback.feedback}</p>
           </div>
         </div>

@@ -198,6 +198,9 @@ type ContributionSummary struct {
 	SubmittedAt    *time.Time                `json:"submittedAt,omitempty"`
 	DecidedAt      *time.Time                `json:"decidedAt,omitempty"`
 	DecidedBy      *ActorRef                 `json:"decidedBy,omitempty"`
+	MergedAt       *time.Time                `json:"mergedAt,omitempty"`
+	MergedBy       *ActorRef                 `json:"mergedBy,omitempty"`
+	MergeConflict  string                    `json:"mergeConflict,omitempty"` // why an approved contribution cannot be merged into main now
 	PullRequest    *PullRequestView          `json:"pullRequest"`
 }
 
@@ -208,11 +211,13 @@ type FactChangeView struct {
 }
 
 type ContributionPermissions struct {
-	CanEdit    bool `json:"canEdit"`
-	CanSubmit  bool `json:"canSubmit"`
-	CanReview  bool `json:"canReview"`
-	CanAssign  bool `json:"canAssign"`
-	CanArchive bool `json:"canArchive"`
+	CanEdit     bool `json:"canEdit"`
+	CanSubmit   bool `json:"canSubmit"`
+	CanReview   bool `json:"canReview"`
+	CanAssign   bool `json:"canAssign"`
+	CanArchive  bool `json:"canArchive"`
+	CanMerge    bool `json:"canMerge"`
+	CanSendBack bool `json:"canSendBack"`
 }
 
 type ContributionDetail struct {
@@ -416,6 +421,13 @@ func (v views) contributionSummary(ct domain.Contribution) ContributionSummary {
 	if ct.DecidedBy != "" {
 		d := v.person(ct.DecidedBy)
 		s.DecidedBy = &d
+	}
+	if ct.MergedBy != "" {
+		m := v.person(ct.MergedBy)
+		s.MergedAt, s.MergedBy = ct.MergedAt, &m
+	}
+	if ct.Status == domain.StatusAwaitingMerge {
+		s.MergeConflict = mergeConflict(v.snap.catalog, ct)
 	}
 	if n := len(ct.Reviews); n > 0 {
 		s.LastFeedback = ct.Reviews[n-1].Feedback

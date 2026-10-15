@@ -5,7 +5,7 @@ import type { ContributionSummary, Impact, ImpactEntry, ItemList } from '../../a
 import { useApi } from '../../api/useApi';
 import { CategoryIcon } from '../../components/items/CategoryIcon';
 import { ItemLink } from '../../components/items/ItemLink';
-import { ApprovalStatusBadge } from '../../components/items/StatusBadges';
+import { ContributionStatusBadge } from '../../components/items/StatusBadges';
 import { useShell } from '../../components/layout/shellContext';
 import { Avatar } from '../../components/ui/Avatar';
 import { Badge } from '../../components/ui/Badge';
@@ -32,7 +32,7 @@ export function ImpactPage() {
       <PageHeader
         eyebrow={product.name}
         title="Changes & Impact"
-        description="See which context items, owners and QA scenarios a change can affect before it is approved."
+        description="See which context items, owners and QA scenarios a change can affect before it is approved and merged."
       />
 
       <section className={styles.picker} aria-label="Choose a change">
@@ -106,7 +106,7 @@ function ImpactReport({ impact }: { impact: Impact }) {
             <p className={styles.contribution}>
               Proposed by {impact.contribution.contributor.name} in{' '}
               <Link to={`/p/${product.id}/reviews/${impact.contribution.id}`}>{impact.contribution.id}</Link>{' '}
-              <ApprovalStatusBadge status={impact.contribution.status} />
+              <ContributionStatusBadge status={impact.contribution.status} />
             </p>
           )}
           {impact.factChanges.length > 0 && (
@@ -177,7 +177,7 @@ function ImpactReport({ impact }: { impact: Impact }) {
           title="Relationships to re-verify after approval"
           icon={TriangleAlert}
           tone="warn"
-          hint="Direct links pinned to the current version. Once the new version is approved they are flagged as stale until their owners re-verify them."
+          hint="Direct links pinned to the current version. Once the new version is merged they are flagged as stale until their owners re-verify them."
           count={impact.projectedStale.length}
           empty="No links would become stale."
         >

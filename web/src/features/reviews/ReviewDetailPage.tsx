@@ -1,4 +1,4 @@
-import { CircleCheck, GitPullRequestDraft, Pencil, RotateCcw, Waypoints } from 'lucide-react';
+import { CircleCheck, GitMerge, GitMergeConflict, GitPullRequestDraft, Pencil, RotateCcw, Undo2, Waypoints } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { apiSend } from '../../api/client';
@@ -10,7 +10,7 @@ import { CategoryIcon } from '../../components/items/CategoryIcon';
 import { ItemLink } from '../../components/items/ItemLink';
 import { capabilityName } from '../../components/items/CapabilityOptions';
 import { PlatformBadges } from '../../components/items/Platforms';
-import { ApprovalStatusBadge, EpistemicBadge } from '../../components/items/StatusBadges';
+import { ContributionStatusBadge, EpistemicBadge } from '../../components/items/StatusBadges';
 import { useShell } from '../../components/layout/shellContext';
 import { Avatar } from '../../components/ui/Avatar';
 import { Button, ButtonLink } from '../../components/ui/Button';
@@ -20,6 +20,7 @@ import { Markdown } from '../../components/ui/Markdown';
 import { ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { categoryLabel, decisionLabel, lifecycleLabel, outgoingRelationLabel, platformLabel } from '../../lib/labels';
+import { MergeActions, mergedVersion, type MergeOutcome } from './MergeActions';
 import { AssignReviewer, ReviewActions } from './ReviewActions';
 import styles from './ReviewDetailPage.module.css';
 
@@ -32,7 +33,8 @@ export function ReviewDetailPage() {
     actorId,
   );
   const [override, setOverride] = useState<ContributionDetail>();
-  const [decision, setDecision] = useState<ReviewDecision>();
+  /** What the acting person just did on this page, to confirm it. */
+  const [outcome, setOutcome] = useState<ReviewDecision | MergeOutcome>();
   const archive = useSubmit();
 
   if (loading) return <LoadingState label="Loading contribution…" />;
@@ -40,9 +42,9 @@ export function ReviewDetailPage() {
   const c = override && override.id === data?.id ? override : data;
   if (!c) return null;
 
-  const onChanged = (result: ContributionDetail, d?: ReviewDecision) => {
+  const onChanged = (result: ContributionDetail, done?: ReviewDecision | MergeOutcome) => {
     setOverride(result);
-    setDecision(d);
+    setOutcome(done);
     refreshProduct();
   };
   const onArchive = async () => {
@@ -59,7 +61,7 @@ export function ReviewDetailPage() {
         </p>
         <h1 id="contribution-title">{c.title || 'Untitled'}</h1>
         <div className={styles.headerMeta}>
-          <ApprovalStatusBadge status={c.status} />
+          <ContributionStatusBadge status={c.status} />
           <PlatformBadges platforms={c.item.platforms} showShared />
           <span className={styles.person}>
             <Avatar person={c.contributor} size={22} /> {c.contributor.name}
@@ -93,12 +95,45 @@ export function ReviewDetailPage() {
         <FormError message={archive.error?.message} />
       </header>
 
-      {decision === 'approve' && c.status === 'approved' && (
+      {outcome === 'approve' && c.status === 'awaiting_merge' && (
         <div className={styles.banner} data-tone="ok" role="status">
           <CircleCheck size={16} aria-hidden="true" />
           <p>
-            Approved. <ItemLink id={c.itemId} title={c.title} /> is now official context, and the{' '}
+            Approved. {c.itemId} now waits for {product.supervisor.name} to merge it into main. Nothing changes in the official context
+            until then.
+          </p>
+        </div>
+      )}
+      {outcome === 'merged' && c.status === 'approved' && (
+        <div className={styles.banner} data-tone="ok" role="status">
+          <CircleCheck size={16} aria-hidden="true" />
+          <p>
+            Merged. <ItemLink id={c.itemId} title={c.title} /> v{mergedVersion(c)} is now official context, and the{' '}
             <Link to={`/p/${product.id}/overview`}>main context</Link> was regenerated.
+          </p>
+        </div>
+      )}
+      {outcome === 'sent_back' && c.status === 'changes_requested' && (
+        <div className={styles.banner} data-tone="ok" role="status">
+          <Undo2 size={16} aria-hidden="true" />
+          <p>Sent back to {c.contributor.name} with your feedback. Nothing was merged.</p>
+        </div>
+      )}
+      {c.status === 'awaiting_merge' && !c.permissions.canSendBack && outcome !== 'approve' && (
+        <div className={styles.banner} data-tone="info" role="note">
+          <GitMerge size={16} aria-hidden="true" />
+          <p>
+            Approved{c.decidedBy && <> by {c.decidedBy.name}</>}. Waiting for {product.supervisor.name}, the {product.supervisorTitle}, to
+            merge it into main. This content is not part of the official context yet.
+          </p>
+        </div>
+      )}
+      {c.status === 'awaiting_merge' && c.mergeConflict && (
+        <div className={styles.banner} data-tone="warn" role="note">
+          <GitMergeConflict size={16} aria-hidden="true" />
+          <p>
+            Conflicts with main: {c.mergeConflict}. It cannot be merged until {product.supervisor.name} sends it back and the contributor
+            updates it.
           </p>
         </div>
       )}
@@ -111,7 +146,7 @@ export function ReviewDetailPage() {
           </p>
         </div>
       )}
-      {c.outdated && (
+      {c.outdated && c.status !== 'awaiting_merge' && (
         <div className={styles.banner} data-tone="warn" role="note">
           <RotateCcw size={16} aria-hidden="true" />
           <p>
@@ -128,6 +163,7 @@ export function ReviewDetailPage() {
         </div>
         <div className={styles.aside}>
           {c.permissions.canReview && <ReviewActions product={product} contribution={c} onDecided={onChanged} />}
+          {c.permissions.canSendBack && <MergeActions product={product} contribution={c} onDone={onChanged} />}
           {c.permissions.canAssign && (
             <Card title="Reviewer">
               <AssignReviewer product={product} contribution={c} onAssigned={(r) => onChanged(r)} />
@@ -163,9 +199,17 @@ export function ReviewDetailPage() {
               )}
               {c.decidedAt && (
                 <>
-                  <dt>Decided</dt>
+                  <dt>{c.status === 'rejected' ? 'Rejected' : 'Approved'}</dt>
                   <dd>
                     {formatDateTime(c.decidedAt)} by {c.decidedBy?.name}
+                  </dd>
+                </>
+              )}
+              {c.mergedAt && (
+                <>
+                  <dt>Merged</dt>
+                  <dd>
+                    {formatDateTime(c.mergedAt)} by {c.mergedBy?.name}
                   </dd>
                 </>
               )}

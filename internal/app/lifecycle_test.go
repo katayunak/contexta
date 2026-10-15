@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,8 +70,30 @@ func TestContributionLifecycleFromDraftToApproved(t *testing.T) {
 	c = submit(t, svc, "daniel", c.ID)
 	before, _ := svc.MainContext(ctx, "bill")
 	c = review(t, svc, "maya", c.ID, domain.DecisionApprove, "")
-	if c.Status != domain.StatusApproved || c.DecidedBy == nil || c.DecidedBy.ID != "maya" {
-		t.Fatalf("expected approval by Maya: %+v", c.ContributionSummary)
+	if c.Status != domain.StatusAwaitingMerge || c.DecidedBy == nil || c.DecidedBy.ID != "maya" || c.MergedBy != nil {
+		t.Fatalf("expected approval by Maya, waiting for the merge: %+v", c.ContributionSummary)
+	}
+
+	// Approval alone changes nothing in main.
+	mc, _ = svc.MainContext(ctx, "bill")
+	if mc.Revision != before.Revision || len(mc.Sources) != 0 {
+		t.Fatalf("approved contributions must not reach the main context before they are merged: r%d %v", mc.Revision, sourceIDs(mc))
+	}
+	waiting, err := svc.GetItem(ctx, "daniel", "bill", "BR-001")
+	if err != nil || waiting.Official || waiting.Status != string(domain.StatusAwaitingMerge) {
+		t.Fatalf("an approved new item is not official until it is merged: %v %+v", err, waiting.ItemSummary)
+	}
+	ov, _ := svc.Overview(ctx, "bill")
+	if ov.Counts.AwaitingMerge != 1 || ov.Counts.Approved != 0 || !slices.Contains(ov.Health.Reasons, "1 approved contribution awaiting merge") {
+		t.Fatalf("the overview counts the contribution as awaiting merge: %+v %v", ov.Counts, ov.Health.Reasons)
+	}
+
+	// Only the supervisor merges: Maya approved it but cannot merge it.
+	_, err = svc.MergeContribution(ctx, "maya", "bill", c.ID)
+	requireErr(t, err, domain.ErrForbidden)
+	c = merge(t, svc, c.ID)
+	if c.Status != domain.StatusApproved || c.MergedBy == nil || c.MergedBy.ID != "marcus" || c.MergedAt == nil {
+		t.Fatalf("expected the merge by Marcus: %+v", c.ContributionSummary)
 	}
 
 	// The item is now official, with who approved it and when.
@@ -79,13 +102,13 @@ func TestContributionLifecycleFromDraftToApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !item.Official || item.Status != app.ItemStatusApproved || item.Version != 1 || item.Approved == nil || item.Approved.By.ID != "maya" {
-		t.Fatalf("approved item not official: %+v", item.ItemSummary)
+		t.Fatalf("merged item not official: %+v", item.ItemSummary)
 	}
 
 	// The main context regenerated with the new source and version.
 	after, _ := svc.MainContext(ctx, "bill")
-	if after.Revision != before.Revision+1 || after.Trigger != c.ID+" approved" || sourceIDs(after)["BR-001"] != 1 {
-		t.Fatalf("main context not regenerated from the approval: r%d→r%d %q %v", before.Revision, after.Revision, after.Trigger, sourceIDs(after))
+	if after.Revision != before.Revision+1 || after.Trigger != c.ID+" merged" || sourceIDs(after)["BR-001"] != 1 {
+		t.Fatalf("main context not regenerated from the merge: r%d→r%d %q %v", before.Revision, after.Revision, after.Trigger, sourceIDs(after))
 	}
 	entries := section(t, after, domain.SectionBusinessRule).Entries
 	if len(entries) != 1 || entries[0].Facts[0].Value != "10" {
@@ -94,7 +117,7 @@ func TestContributionLifecycleFromDraftToApproved(t *testing.T) {
 
 	kinds := activityKinds(t, svc)
 	for _, k := range []domain.ActivityKind{domain.ActivityContributionCreated, domain.ActivityContributionSubmitted,
-		domain.ActivityChangesRequested, domain.ActivityReviewApproved, domain.ActivityMainContextGenerated} {
+		domain.ActivityChangesRequested, domain.ActivityReviewApproved, domain.ActivityContributionMerged, domain.ActivityMainContextGenerated} {
 		if !containsKind(kinds, k) {
 			t.Errorf("activity missing %s", k)
 		}
@@ -228,7 +251,7 @@ func TestRelationshipsArePinnedAndGoStaleWhenTheTargetChanges(t *testing.T) {
 	if len(rev.FactChanges) != 0 || rev.BaseItem == nil {
 		t.Fatalf("revisions carry their base item: %+v", rev)
 	}
-	review(t, svc, "maya", submit(t, svc, "daniel", rev.ID).ID, domain.DecisionApprove, "")
+	approveAndMerge(t, svc, submit(t, svc, "daniel", rev.ID))
 
 	rule, _ = svc.GetItem(ctx, "maya", "bill", "BR-001")
 	if rule.Version != 2 || rule.Validation.State != domain.ValidationOutdated {
@@ -305,7 +328,7 @@ func TestOutdatedRevisionsCannotOverwriteNewerVersions(t *testing.T) {
 	if rebased.BaseVersion != 2 || rebased.Outdated {
 		t.Fatalf("rebase should move the base to v2: %+v", rebased.ContributionSummary)
 	}
-	review(t, svc, "marcus", submit(t, svc, "daniel", rev.ID).ID, domain.DecisionApprove, "")
+	approveAndMerge(t, svc, submit(t, svc, "daniel", rev.ID))
 	got, _ = svc.GetItem(ctx, "marcus", "bill", "INT-001")
 	if got.Version != 3 {
 		t.Fatalf("the rebased revision becomes v3, got v%d", got.Version)

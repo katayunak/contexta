@@ -3,6 +3,7 @@ package domain_test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"contexta/internal/domain"
 )
@@ -148,28 +149,100 @@ func TestRequestChangesReturnsTheContributionToTheContributor(t *testing.T) {
 	}
 }
 
-func TestApproveAndRejectAreFinal(t *testing.T) {
+func TestApprovalWaitsForMergeAndRejectionIsFinal(t *testing.T) {
 	approved := pending(t)
 	if err := approved.Decide("em", domain.DecisionApprove, "", t0); err != nil {
 		t.Fatal(err)
 	}
-	if approved.Status != domain.StatusApproved || approved.DecidedBy != "em" {
-		t.Fatalf("unexpected approval state: %+v", approved)
+	if approved.Status != domain.StatusAwaitingMerge || approved.DecidedBy != "em" || approved.MergedAt != nil {
+		t.Fatalf("approval should wait for the merge: %+v", approved)
+	}
+	if !approved.Status.Open() {
+		t.Fatalf("a contribution awaiting merge is still in progress")
 	}
 	if err := approved.Decide("em", domain.DecisionReject, "late", t0); !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("decided contributions cannot be reviewed again, got %v", err)
+		t.Fatalf("approved contributions cannot be reviewed again, got %v", err)
 	}
 	if err := approved.CheckEdit("dev"); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("approved contributions cannot be edited, got %v", err)
+	}
+	if err := approved.Archive(testProduct(), "dev", t0); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("approved contributions cannot be archived before they are sent back, got %v", err)
 	}
 
 	rejected := pending(t)
 	if err := rejected.Decide("em", domain.DecisionReject, "Duplicates API-002.", t0); err != nil {
 		t.Fatal(err)
 	}
-	if rejected.Status != domain.StatusRejected {
-		t.Fatalf("expected rejected, got %s", rejected.Status)
+	if rejected.Status != domain.StatusRejected || rejected.Status.Open() {
+		t.Fatalf("expected a closed rejection, got %s", rejected.Status)
 	}
+}
+
+func approvedContribution(t *testing.T) domain.Contribution {
+	t.Helper()
+	c := pending(t)
+	if err := c.Decide("em", domain.DecisionApprove, "", t0); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestOnlyTheSupervisorMerges(t *testing.T) {
+	p := testProduct()
+	t1 := t0.Add(time.Hour)
+	c := approvedContribution(t)
+	for _, actor := range []string{"pm", "dev", "qa"} {
+		if err := c.Merge(p, actor, t1); !errors.Is(err, domain.ErrForbidden) {
+			t.Fatalf("%s is not the supervisor and cannot merge, got %v", actor, err)
+		}
+	}
+	if err := c.Merge(p, "em", t1); err != nil {
+		t.Fatal(err)
+	}
+	if c.Status != domain.StatusApproved || c.MergedBy != "em" || c.MergedAt == nil || !c.MergedAt.Equal(t1) || c.Status.Open() {
+		t.Fatalf("unexpected merge state: %+v", c)
+	}
+	if err := c.Merge(p, "em", t1); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("a merged contribution cannot be merged again, got %v", err)
+	}
+	notApproved := pending(t)
+	if err := notApproved.Merge(p, "em", t1); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("contributions pending review cannot be merged, got %v", err)
+	}
+}
+
+func TestSendBackReturnsTheContributionToTheContributor(t *testing.T) {
+	p := testProduct()
+	c := approvedContribution(t)
+	if err := c.SendBack(p, "pm", "Rebase first.", t0); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("only the supervisor sends back, got %v", err)
+	}
+	requireField(t, c.SendBack(p, "em", "  ", t0), "feedback")
+	if c.Status != domain.StatusAwaitingMerge {
+		t.Fatalf("a failed send back must not change the status")
+	}
+	if err := c.SendBack(p, "em", "INT-001 changed; rebase onto v5.", t0); err != nil {
+		t.Fatal(err)
+	}
+	if c.Status != domain.StatusChangesRequested || c.DecidedAt != nil || c.DecidedBy != "" || !c.Editable() {
+		t.Fatalf("a sent-back contribution is editable and undecided: %+v", c)
+	}
+	last := c.Reviews[len(c.Reviews)-1]
+	if last.Decision != domain.DecisionSendBack || last.ReviewerID != "em" || last.Feedback != "INT-001 changed; rebase onto v5." {
+		t.Fatalf("the send back must be recorded with its feedback: %+v", c.Reviews)
+	}
+	if err := c.Submit(p, "dev", t0); err != nil || c.Status != domain.StatusPendingReview {
+		t.Fatalf("the contributor can resubmit: %v", err)
+	}
+	if err := c.SendBack(p, "em", "again", t0); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("only contributions awaiting merge can be sent back, got %v", err)
+	}
+}
+
+func TestDecideOnlyAcceptsReviewDecisions(t *testing.T) {
+	c := pending(t)
+	requireField(t, c.Decide("em", domain.DecisionSendBack, "x", t0), "decision")
 }
 
 func TestAssignReviewer(t *testing.T) {
@@ -210,33 +283,48 @@ func TestArchiveContribution(t *testing.T) {
 	}
 }
 
-func TestApprovedItemVersionsAndConflicts(t *testing.T) {
-	created := pending(t)
-	it, err := created.ApprovedItem(nil, "em", t0)
+func TestMergedItemVersionsAndConflicts(t *testing.T) {
+	t1 := t0.Add(time.Hour)
+	if _, err := pending(t).MergedItem(nil, t1); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("contributions that were not approved cannot be merged, got %v", err)
+	}
+
+	created := approvedContribution(t)
+	it, err := created.MergedItem(nil, t1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if it.Version != 1 || it.Approved == nil || it.Approved.By != "em" || it.Updated.By != "dev" {
-		t.Fatalf("unexpected approved item: %+v", it)
+	if it.Version != 1 || it.Approved == nil || it.Approved.By != "em" || !it.Approved.At.Equal(t0) || it.Updated.By != "dev" || !it.Updated.At.Equal(t1) {
+		t.Fatalf("the approval names the reviewer; the update is the merge: %+v", it)
 	}
 	existing := item("API-001", domain.CategoryAPIContract, 1)
-	if _, err := created.ApprovedItem(&existing, "em", t0); !errors.Is(err, domain.ErrConflict) {
+	if _, err := created.MergedItem(&existing, t1); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("creating an existing item is a conflict, got %v", err)
 	}
 
 	current := item("INT-001", domain.CategoryIntegration, 4)
 	revision := draftContribution("dev", "backend-developer", item("INT-001", domain.CategoryIntegration, 0))
 	revision.Kind, revision.BaseVersion, revision.Summary = domain.KindUpdate, 4, "Raise the timeout."
-	approved, err := revision.ApprovedItem(&current, "em", t0)
+	revision.DecidedAt, revision.DecidedBy = &t0, "em"
+	if err := revision.MergeConflict(&current); err != nil {
+		t.Fatalf("a revision of the current version can be merged: %v", err)
+	}
+	merged, err := revision.MergedItem(&current, t1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if approved.Version != 5 || approved.Updated.Note != "Raise the timeout." {
-		t.Fatalf("revision should become v5 with the change note, got v%d %q", approved.Version, approved.Updated.Note)
+	if merged.Version != 5 || merged.Updated.Note != "Raise the timeout." || merged.Approved.Note != revision.ID {
+		t.Fatalf("revision should become v5 with the change note, got v%d %q", merged.Version, merged.Updated.Note)
 	}
 
-	current.Version = 5 // someone else's revision was approved first
-	if _, err := revision.ApprovedItem(&current, "em", t0); !errors.Is(err, domain.ErrConflict) {
+	current.Version = 5 // another change reached main first
+	if err := revision.MergeConflict(&current); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("an outdated revision conflicts with main, got %v", err)
+	}
+	if _, err := revision.MergedItem(&current, t1); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("an outdated revision must not overwrite a newer version, got %v", err)
+	}
+	if err := revision.MergeConflict(nil); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("a revision of a missing item conflicts, got %v", err)
 	}
 }

@@ -7,32 +7,37 @@ import (
 
 // ContributionStatus is where a contribution is in its review lifecycle:
 //
-//	draft → pending_review → approved
+//	draft → pending_review → awaiting_merge → approved (merged into main)
 //	                       ↘ changes_requested → (edit) → pending_review
 //	                       ↘ rejected
+//	awaiting_merge → changes_requested (sent back by the supervisor)
 //	draft | changes_requested | rejected → archived
 //
-// It is separate from the item's lifecycle and from its validation state.
+// The reviewer approves the content; only the supervisor merges it into
+// main. Stored "approved" contributions are in main. The status is separate
+// from the item's lifecycle and from its validation state.
 type ContributionStatus string
 
 const (
 	StatusDraft            ContributionStatus = "draft"
 	StatusPendingReview    ContributionStatus = "pending_review"
 	StatusChangesRequested ContributionStatus = "changes_requested"
+	StatusAwaitingMerge    ContributionStatus = "awaiting_merge"
 	StatusApproved         ContributionStatus = "approved"
 	StatusRejected         ContributionStatus = "rejected"
 	StatusArchived         ContributionStatus = "archived"
 )
 
 var ContributionStatuses = []ContributionStatus{
-	StatusDraft, StatusPendingReview, StatusChangesRequested, StatusApproved, StatusRejected, StatusArchived,
+	StatusDraft, StatusPendingReview, StatusChangesRequested, StatusAwaitingMerge, StatusApproved, StatusRejected, StatusArchived,
 }
 
 func (s ContributionStatus) Valid() bool { return contains(ContributionStatuses, s) }
 
-// Open reports whether the contribution can still change official context.
+// Open reports whether the contribution is still in progress: it has not
+// reached main yet and has not been rejected or withdrawn.
 func (s ContributionStatus) Open() bool {
-	return s == StatusDraft || s == StatusPendingReview || s == StatusChangesRequested
+	return s == StatusDraft || s == StatusPendingReview || s == StatusChangesRequested || s == StatusAwaitingMerge
 }
 
 // ContributionKind says whether a contribution creates an item or revises one.
@@ -45,13 +50,15 @@ const (
 
 func (k ContributionKind) Valid() bool { return k == KindCreate || k == KindUpdate }
 
-// ReviewDecision is a reviewer's decision on a pending contribution.
+// ReviewDecision is a reviewer's decision on a pending contribution, or the
+// supervisor sending an approved contribution back before merging it.
 type ReviewDecision string
 
 const (
 	DecisionApprove        ReviewDecision = "approve"
 	DecisionReject         ReviewDecision = "reject"
 	DecisionRequestChanges ReviewDecision = "request_changes"
+	DecisionSendBack       ReviewDecision = "send_back" // recorded by SendBack; not a review decision
 )
 
 // Review records one reviewer decision.
@@ -72,7 +79,8 @@ type PullRequestRef struct {
 }
 
 // Contribution is a proposed new item or a proposed revision of an official
-// item. Its content never becomes official context until it is approved.
+// item. Its content never becomes official context until it is approved and
+// then merged by the supervisor.
 type Contribution struct {
 	ID                  string
 	ProductID           string
@@ -92,8 +100,10 @@ type Contribution struct {
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
 	SubmittedAt         *time.Time
-	DecidedAt           *time.Time
+	DecidedAt           *time.Time // when the reviewer approved or rejected it
 	DecidedBy           string
+	MergedAt            *time.Time // when the supervisor merged it into main; nil for contributions approved before merging existed
+	MergedBy            string
 	PullRequest         *PullRequestRef
 }
 
@@ -187,8 +197,8 @@ func (c *Contribution) Submit(p Product, actorID string, now time.Time) error {
 	return nil
 }
 
-// Decide records the assigned reviewer's decision. Approval only changes the
-// contribution; the caller applies ApprovedItem to official context.
+// Decide records the assigned reviewer's decision. Approval does not change
+// official context: the contribution waits for the supervisor to merge it.
 func (c *Contribution) Decide(actorID string, decision ReviewDecision, feedback string, now time.Time) error {
 	if c.Status != StatusPendingReview {
 		return conflict("%s is %s; only contributions pending review can be reviewed", c.ID, c.Status)
@@ -199,7 +209,7 @@ func (c *Contribution) Decide(actorID string, decision ReviewDecision, feedback 
 	feedback = strings.TrimSpace(feedback)
 	switch decision {
 	case DecisionApprove:
-		c.Status = StatusApproved
+		c.Status = StatusAwaitingMerge
 	case DecisionReject:
 		if feedback == "" {
 			return invalid("feedback", "explain why the contribution is rejected")
@@ -215,9 +225,51 @@ func (c *Contribution) Decide(actorID string, decision ReviewDecision, feedback 
 	}
 	c.Reviews = append(c.Reviews, Review{ReviewerID: actorID, Decision: decision, Feedback: feedback, At: now})
 	c.UpdatedAt = now
-	if c.Status == StatusApproved || c.Status == StatusRejected {
+	if c.Status == StatusAwaitingMerge || c.Status == StatusRejected {
 		c.DecidedAt, c.DecidedBy = &now, actorID
 	}
+	return nil
+}
+
+func requireSupervisor(p Product, actorID, action, id string) error {
+	if !p.IsSupervisor(actorID) {
+		return forbidden("only the %s can %s %s", p.SupervisorTitle, action, id)
+	}
+	return nil
+}
+
+// Merge records that the supervisor merged an approved contribution into
+// main. The caller writes MergedItem to official context.
+func (c *Contribution) Merge(p Product, actorID string, now time.Time) error {
+	if err := requireSupervisor(p, actorID, "merge", c.ID); err != nil {
+		return err
+	}
+	if c.Status != StatusAwaitingMerge {
+		return conflict("%s is %s; only approved contributions awaiting merge can be merged", c.ID, c.Status)
+	}
+	c.Status = StatusApproved
+	c.MergedAt, c.MergedBy = &now, actorID
+	c.UpdatedAt = now
+	return nil
+}
+
+// SendBack returns an approved contribution to its contributor instead of
+// merging it, for example when it conflicts with main. Feedback is required.
+func (c *Contribution) SendBack(p Product, actorID, feedback string, now time.Time) error {
+	if err := requireSupervisor(p, actorID, "send back", c.ID); err != nil {
+		return err
+	}
+	if c.Status != StatusAwaitingMerge {
+		return conflict("%s is %s; only approved contributions awaiting merge can be sent back", c.ID, c.Status)
+	}
+	feedback = strings.TrimSpace(feedback)
+	if feedback == "" {
+		return invalid("feedback", "explain what the contributor needs to change")
+	}
+	c.Status = StatusChangesRequested
+	c.Reviews = append(c.Reviews, Review{ReviewerID: actorID, Decision: DecisionSendBack, Feedback: feedback, At: now})
+	c.DecidedAt, c.DecidedBy = nil, ""
+	c.UpdatedAt = now
 	return nil
 }
 
@@ -257,26 +309,40 @@ func (c *Contribution) Archive(p Product, actorID string, now time.Time) error {
 	return nil
 }
 
-// ApprovedItem builds the official item that results from approving the
-// contribution. current is the official item for revisions, nil for new items.
-// A revision whose base version is no longer current is a conflict: someone
-// else's change was approved first, so the revision must be rebased.
-func (c Contribution) ApprovedItem(current *Item, approverID string, now time.Time) (Item, error) {
-	it := c.Item
+// MergeConflict reports why the contribution cannot be written to main as
+// it is. current is the official item for revisions, nil for new items. A
+// revision whose base version is no longer current conflicts: another change
+// reached main first, so the revision must be rebased.
+func (c Contribution) MergeConflict(current *Item) error {
 	switch c.Kind {
 	case KindCreate:
 		if current != nil {
-			return Item{}, conflict("%s already exists as an approved item", c.ItemID)
+			return conflict("%s already exists as an approved item", c.ItemID)
 		}
-		it.Version = 1
 	case KindUpdate:
 		if current == nil {
-			return Item{}, conflict("%s no longer exists", c.ItemID)
+			return conflict("%s no longer exists", c.ItemID)
 		}
 		if current.Version != c.BaseVersion {
-			return Item{}, conflict("%s changed to v%d after this revision was written against v%d; the contributor must update the revision first",
-				c.ItemID, current.Version, c.BaseVersion)
+			return conflict("%s changed to v%d after this revision was written against v%d", c.ItemID, current.Version, c.BaseVersion)
 		}
+	}
+	return nil
+}
+
+// MergedItem builds the official item that results from merging the
+// approved contribution: version 1 for new items, the next version for
+// revisions. The approval record names the reviewer who approved it.
+func (c Contribution) MergedItem(current *Item, now time.Time) (Item, error) {
+	if c.DecidedAt == nil || c.DecidedBy == "" {
+		return Item{}, conflict("%s has not been approved", c.ID)
+	}
+	if err := c.MergeConflict(current); err != nil {
+		return Item{}, err
+	}
+	it := c.Item
+	it.Version = 1
+	if current != nil {
 		it.Version = current.Version + 1
 	}
 	note := c.Summary
@@ -284,7 +350,7 @@ func (c Contribution) ApprovedItem(current *Item, approverID string, now time.Ti
 		note = "Created"
 	}
 	it.Updated = ChangeRecord{At: now, By: c.ContributorID, Note: note}
-	it.Approved = &ChangeRecord{At: now, By: approverID, Note: c.ID}
+	it.Approved = &ChangeRecord{At: *c.DecidedAt, By: c.DecidedBy, Note: c.ID}
 	if it.Provenance.Author == "" {
 		it.Provenance = Provenance{Kind: ActorHuman, Author: c.ContributorID}
 	}

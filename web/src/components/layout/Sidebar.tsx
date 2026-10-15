@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Database,
   FolderTree,
+  GitMerge,
   GitPullRequest,
   LayoutDashboard,
   PencilLine,
@@ -23,14 +24,17 @@ interface NavEntry {
   section: string;
   label: string;
   icon: LucideIcon;
+  /** Only the product's supervisor sees this entry. */
+  supervisorOnly?: boolean;
 }
 
 const entries: NavEntry[] = [
   { section: 'overview', label: 'Overview', icon: LayoutDashboard },
   { section: 'team', label: 'Team & Roles', icon: Users },
   { section: 'explorer', label: 'Context Explorer', icon: FolderTree },
-  { section: 'contribute', label: 'Contribute', icon: PencilLine },
+  { section: 'contribute', label: 'My work', icon: PencilLine },
   { section: 'reviews', label: 'Review Queue', icon: GitPullRequest },
+  { section: 'supervisor', label: 'Supervisor panel', icon: GitMerge, supervisorOnly: true },
   { section: 'impact', label: 'Changes & Impact', icon: Waypoints },
   { section: 'activity', label: 'Activity', icon: Activity },
 ];
@@ -41,9 +45,10 @@ interface SidebarProps {
 }
 
 export function Sidebar({ open, onClose }: SidebarProps) {
-  const { product, summary, meta } = useShell();
+  const { product, summary, meta, isSupervisor } = useShell();
   const location = useLocation();
   const onItemPage = location.pathname.startsWith(`/p/${product.id}/items/`);
+  const visible = entries.filter((e) => !e.supervisorOnly || isSupervisor);
 
   return (
     <aside className={styles.sidebar} data-open={open} aria-label="Sidebar">
@@ -65,7 +70,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
 
       <nav aria-label={`${product.name} sections`}>
         <ul className={styles.nav}>
-          {entries.map(({ section, label, icon: Icon }) => (
+          {visible.map(({ section, label, icon: Icon }) => (
             <li key={section}>
               <NavLink
                 to={`/p/${product.id}/${section}`}
@@ -80,6 +85,11 @@ export function Sidebar({ open, onClose }: SidebarProps) {
                 {section === 'reviews' && summary.pendingReviews > 0 && (
                   <span className={styles.count} aria-label={`${summary.pendingReviews} pending`}>
                     {summary.pendingReviews}
+                  </span>
+                )}
+                {section === 'supervisor' && summary.awaitingMerge > 0 && (
+                  <span className={styles.count} aria-label={`${summary.awaitingMerge} awaiting merge`}>
+                    {summary.awaitingMerge}
                   </span>
                 )}
               </NavLink>

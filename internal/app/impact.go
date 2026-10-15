@@ -129,7 +129,7 @@ func (s *Service) Impact(ctx context.Context, productID, itemID, contributionID 
 	}
 	for _, l := range report.ProjectedStale {
 		lv := v.link(l, nil)
-		lv.StaleReason = fmt.Sprintf("Once v%d of %s is approved, %s will need to be re-verified against it.", l.CurrentVersion, l.To, l.From)
+		lv.StaleReason = fmt.Sprintf("Once v%d of %s is merged, %s will need to be re-verified against it.", l.CurrentVersion, l.To, l.From)
 		out.ProjectedStale = append(out.ProjectedStale, lv)
 	}
 	for _, id := range report.QAScenarios {

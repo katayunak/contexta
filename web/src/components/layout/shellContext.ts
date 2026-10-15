@@ -30,8 +30,9 @@ export const sectionLabel: Record<string, string> = {
   team: 'Team & Roles',
   explorer: 'Context Explorer',
   items: 'Context Explorer',
-  contribute: 'Contribute',
+  contribute: 'My work',
   reviews: 'Review Queue',
+  supervisor: 'Supervisor panel',
   impact: 'Changes & Impact',
   activity: 'Activity',
 };

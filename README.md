@@ -1,6 +1,6 @@
 # Contexta
 
-Contexta keeps product knowledge consistent across a team. Each **product** (for example *Bill*) has its own team and roles, capabilities (for example *Payments*), and context items contributed by any role. Every item goes through review, and the product's **main context is generated from approved items only**, with links back to every source.
+Contexta keeps product knowledge consistent across a team. Each **product** (for example *Bill*) has its own team and roles, capabilities (for example *Payments*), and context items contributed by any role. Every contribution is reviewed, then **merged into main by the product's supervisor**, and the product's **main context is generated from merged items only**, with links back to every source.
 
 | Area | What it does |
 |---|---|
@@ -8,8 +8,9 @@ Contexta keeps product knowledge consistent across a team. Each **product** (for
 | Overview | Brief, team, status and the generated main context: sources, conflicts, gaps, open questions |
 | Team & Roles | Product-specific members and roles (templates plus custom); designate the PM and supervisor |
 | Context Explorer | Browse by capability as a list or a map; filter; inspect items and their relationships |
-| Contribute | **Add context**: upload or paste files in Shared, Backend, Frontend, Android or iOS sections, one draft per file. Or write drafts with references, facts, relationships, assumptions and open questions; submit for review |
-| Review Queue | Approve, reject, request changes, reassign reviewers |
+| My work | **Add context**: upload or paste files in Shared, Backend, Frontend, Android or iOS sections, one draft per file. Or write drafts with references, facts, relationships, assumptions and open questions; submit for review. Follow your contributions to the merge, and see reviews assigned to you |
+| Review Queue | Approve, reject, request changes, reassign reviewers. Approved contributions wait for the merge |
+| Supervisor panel | Supervisor only: merge approved contributions into main one by one or all at once, or send them back; reviews waiting for you; context health |
 | Changes & Impact | Direct and possible downstream impact, stale relationships, owners and QA scenarios for a change |
 | Activity | Contribution, review, team and main-context generation events |
 
@@ -60,10 +61,10 @@ There is no sign-in yet. Choose who you are acting as in the top bar; the server
 ## Known limitations
 
 - **No authentication.** "Acting as" is a demo identity sent in the `X-Contexta-Actor` header. Do not expose the server beyond localhost.
-- **No GitHub integration.** Approved content is stored as Markdown files, but no branches, commits or pull requests are created. Contributions show "no pull request".
+- **No GitHub integration.** Approved content is stored as Markdown files, but no branches, commits or pull requests are created. Contributions show "no pull request". "Merge into main" is a step inside Contexta, not a Git merge.
 - **No MCP or agent API**, and **no AI summary**: the main context is generated deterministically.
 - Single-process file storage. Writes are serialized in memory, so do not run several servers on one data directory.
-- The web bundle is about 580 kB (mostly Markdown rendering), so Vite warns about chunk size.
+- The web bundle is about 630 kB (mostly Markdown rendering), so Vite warns about chunk size.
 
 ## Documentation
 

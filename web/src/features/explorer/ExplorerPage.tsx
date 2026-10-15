@@ -21,6 +21,7 @@ const statusOptions = [
   { value: 'approved', label: 'Approved (official)' },
   { value: 'active', label: 'All except archived' },
   { value: 'pending_review', label: 'Pending review' },
+  { value: 'awaiting_merge', label: 'Approved, awaiting merge' },
   { value: 'draft', label: 'Draft' },
   { value: 'changes_requested', label: 'Changes requested' },
   { value: 'rejected', label: 'Rejected' },

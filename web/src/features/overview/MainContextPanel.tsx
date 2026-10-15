@@ -58,8 +58,8 @@ export function MainContextPanel({ mainContext: mc, onRegenerated }: MainContext
             Main context
           </h2>
           <p className={styles.subtitle}>
-            Generated from {plural(mc.sources.length, 'approved item', 'approved items')}. Drafts, pending and rejected
-            contributions are never included.
+            Generated from {plural(mc.sources.length, 'approved item', 'approved items')} in main. Drafts, pending reviews,
+            contributions awaiting merge and rejected ones are never included.
           </p>
           <p className={styles.meta}>
             Revision {mc.revision} · generated{' '}
@@ -131,7 +131,7 @@ export function MainContextPanel({ mainContext: mc, onRegenerated }: MainContext
               )
             ) : section.missing ? (
               <Missing
-                text="No approved context yet. This section stays empty until an item is approved; nothing is inferred."
+                text="No approved context yet. This section stays empty until an item is merged into main; nothing is inferred."
                 action={
                   membership && sectionCategory[section.id] ? (
                     <Link to={`/p/${product.id}/contribute/new?category=${sectionCategory[section.id]}`}>

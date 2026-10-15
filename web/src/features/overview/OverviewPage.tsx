@@ -26,7 +26,8 @@ export function OverviewPage() {
     <div className={styles.page}>
       <OverviewHeader overview={data} />
       <StatTiles overview={data} />
-      {membership && data.counts.approved + data.counts.drafts + data.counts.pendingReview + data.counts.changesRequested === 0 && (
+      {membership &&
+        data.counts.approved + data.counts.drafts + data.counts.pendingReview + data.counts.changesRequested + data.counts.awaitingMerge === 0 && (
         <EmptyState
           icon={FileUp}
           title={`${product.name} has no context yet`}
