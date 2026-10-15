@@ -87,6 +87,7 @@ func contributionDetail(snap snapshot, ct domain.Contribution, actorID string) C
 		Item:                itemFieldsFromDomain(ct.Item),
 		Reviews:             []ReviewView{},
 		FactChanges:         []FactChangeView{},
+		RelationProposals:   v.relationProposals(ct.RelationProposals, ct.Item.Category, snap.targetCatalog(ct)),
 	}
 	var before []domain.Fact
 	if ct.Kind == domain.KindUpdate {
@@ -121,8 +122,9 @@ func contributionDetail(snap snapshot, ct domain.Contribution, actorID string) C
 		CanAssign: ct.Status == domain.StatusPendingReview && (p.IsLead(actorID) || actorID == ct.ReviewerID),
 		CanArchive: (actorID == ct.ContributorID || p.IsLead(actorID)) &&
 			(ct.Status == domain.StatusDraft || ct.Status == domain.StatusChangesRequested || ct.Status == domain.StatusRejected),
-		CanMerge:    merging && d.MergeConflict == "",
-		CanSendBack: merging,
+		CanMerge:           merging && d.MergeConflict == "" && ct.UndecidedRelations() == 0,
+		CanSendBack:        merging,
+		CanDecideRelations: ct.CheckDecideRelations(p, actorID) == nil && !superseded(snap, ct),
 	}
 	return d
 }
@@ -331,6 +333,9 @@ func (s *Service) SubmitContribution(ctx context.Context, actorID, productID, id
 		}
 	}
 	if err := ct.Submit(snap.product, actorID, s.now()); err != nil {
+		return ContributionDetail{}, err
+	}
+	if err := s.findRelations(ctx, snap, &ct); err != nil {
 		return ContributionDetail{}, err
 	}
 	ct.Revision++

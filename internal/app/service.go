@@ -34,6 +34,8 @@ type Store interface {
 	Events(ctx context.Context, productID string) ([]domain.ActivityEvent, error)
 	GenerationRecord(ctx context.Context, productID string) (*domain.GenerationRecord, error)
 	SaveGenerationRecord(ctx context.Context, productID string, rec domain.GenerationRecord) error
+	ProductGuide(ctx context.Context, productID string) ([]byte, error) // nil when the product has no guide file
+	SaveProductGuide(ctx context.Context, productID string, data []byte) error
 }
 
 // Service exposes Contexta's workflows. All writes are serialized through
@@ -64,8 +66,9 @@ func NewService(store Store, opts ...Option) *Service {
 // SystemActor is recorded for events Contexta performs on its own.
 const SystemActor = "contexta"
 
-// Check loads every product once so data errors surface at startup, and
-// brings each main context up to date with its approved items.
+// Check loads every product once so data errors surface at startup, gives
+// products without a guide file a copy of the base guide, and brings each
+// main context up to date with its approved items.
 func (s *Service) Check(ctx context.Context) error {
 	if _, err := s.store.People(ctx); err != nil {
 		return err
@@ -79,6 +82,9 @@ func (s *Service) Check(ctx context.Context) error {
 	for _, p := range products {
 		snap, err := s.load(ctx, p.ID)
 		if err != nil {
+			return err
+		}
+		if err := s.ensureProductGuide(ctx, p.ID); err != nil {
 			return err
 		}
 		if _, err := s.refreshMainContextLocked(ctx, snap.catalog, SystemActor, ""); err != nil {

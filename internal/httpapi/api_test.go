@@ -371,3 +371,49 @@ func TestFeatureBranchesOverHTTP(t *testing.T) {
 		t.Fatalf("feature activity: %+v", events)
 	}
 }
+
+func TestGuideAndRelationshipsOverHTTP(t *testing.T) {
+	api := newAPI(t)
+	g := decode[app.GuideView](t, api.do("GET", "/api/products/bill/guide", "", ""))
+	if g.Source != app.GuideSourceProduct || len(g.Categories) != 43 || len(g.Roles) == 0 {
+		t.Fatalf("guide: %s, %d categories, %d roles", g.Source, len(g.Categories), len(g.Roles))
+	}
+	rec := api.do("GET", "/api/products/bill/guide/roles/ios-developer", "kenji-watanabe", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("role guide: %d %s", rec.Code, rec.Body.String())
+	}
+	if rg := decode[app.RoleGuideDetail](t, rec); !strings.Contains(rg.Instructions, "Kenji Watanabe, iOS Developer,") {
+		t.Fatalf("instructions for the acting person: %.200s", rg.Instructions)
+	}
+	expectError(t, api.do("GET", "/api/products/bill/guide/roles/astronaut", "", ""), http.StatusNotFound, "not_found")
+
+	item := `{"title":"Offline queue","summary":"Queue the payment until the device is online.","body":"Sends it with API-002 once online.","capability":"payments","category":"client_networking","platforms":["ios"]}`
+	rec = api.do("POST", "/api/products/bill/relation-suggestions", "kenji-watanabe", `{"item":`+item+`}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("suggestions: %d %s", rec.Code, rec.Body.String())
+	}
+	if s := decode[app.RelationSuggestions](t, rec); len(s.Found) != 1 || s.Found[0].Target != "API-002" {
+		t.Fatalf("found: %+v", s.Found)
+	}
+	expectError(t, api.do("POST", "/api/products/bill/relation-suggestions", "noah-kim", `{"item":`+item+`}`), http.StatusForbidden, "forbidden")
+
+	created := decode[app.ContributionDetail](t, api.do("POST", "/api/products/bill/contributions", "kenji-watanabe", `{"item":`+item+`}`))
+	path := "/api/products/bill/contributions/" + created.ID
+	if rec := api.do("POST", path+"/submit", "kenji-watanabe", ""); rec.Code != http.StatusOK {
+		t.Fatalf("submit: %d %s", rec.Code, rec.Body.String())
+	}
+	accept := `{"decision":"accept","target":"API-002"}`
+	expectError(t, api.do("POST", path+"/relations/decide", "kenji-watanabe", accept), http.StatusForbidden, "forbidden")
+	rec = api.do("POST", path+"/relations/decide", "maya-chen", accept)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("decide: %d %s", rec.Code, rec.Body.String())
+	}
+	if d := decode[app.ContributionDetail](t, rec); d.UndecidedRelations != 0 || len(d.Item.Relations) != 1 || d.Item.Relations[0].PinnedVersion == 0 {
+		t.Fatalf("accepted and pinned: %+v", d.Item.Relations)
+	}
+	rec = api.do("POST", path+"/relations", "marcus-lee", `{"type":"depends_on","target":"BR-001"}`)
+	if rec.Code != http.StatusOK || len(decode[app.ContributionDetail](t, rec).Item.Relations) != 2 {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body.String())
+	}
+	expectError(t, api.do("POST", path+"/relations", "marcus-lee", `{"type":"depends_on","target":"BR-999"}`), http.StatusUnprocessableEntity, "validation_failed")
+}

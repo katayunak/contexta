@@ -23,6 +23,7 @@ type ImportFile struct {
 type ImportPreviewInput struct {
 	Files     []ImportFile      `json:"files"`
 	Platforms []domain.Platform `json:"platforms"`
+	Feature   string            `json:"feature"` // feature branch the drafts will target; links resolve in its view
 }
 
 // ImportDraftView is one file turned into editable draft content. Error is
@@ -32,6 +33,13 @@ type ImportDraftView struct {
 	Item     ItemFields `json:"item"`
 	Warnings []string   `json:"warnings"`
 	Error    string     `json:"error,omitempty"`
+	// DeclaredRelations are the relations the file's frontmatter lists, as
+	// written; send them back with the draft so Contexta can propose them.
+	DeclaredRelations []RelationFields `json:"declaredRelations"`
+	// FoundRelations are the relationships Contexta found in the file. They
+	// wait for the Product Manager or the supervisor once submitted.
+	FoundRelations   []RelationProposalView `json:"foundRelations"`
+	RelationWarnings []string               `json:"relationWarnings"`
 }
 
 type ImportPreview struct {
@@ -40,9 +48,10 @@ type ImportPreview struct {
 
 // ImportDraftInput is one reviewed draft to create.
 type ImportDraftInput struct {
-	FileName string     `json:"fileName"`
-	Item     ItemFields `json:"item"`
-	Summary  string     `json:"summary"` // note for the reviewer
+	FileName          string           `json:"fileName"`
+	Item              ItemFields       `json:"item"`
+	Summary           string           `json:"summary"`           // note for the reviewer
+	DeclaredRelations []RelationFields `json:"declaredRelations"` // as returned by the preview
 }
 
 type ImportInput struct {
@@ -83,10 +92,24 @@ func (s *Service) PreviewImport(ctx context.Context, actorID, productID string, 
 	if err := errs.OrNil(); err != nil {
 		return ImportPreview{}, err
 	}
+	cat := snap.main
+	if id := strings.TrimSpace(in.Feature); id != "" {
+		f, err := snap.openFeature(id)
+		if err != nil {
+			return ImportPreview{}, err
+		}
+		cat = snap.featureCatalog(f.ID)
+	}
+	g, _, _, err := s.productGuide(ctx, p)
+	if err != nil {
+		return ImportPreview{}, err
+	}
 
+	v := views{snap}
 	out := ImportPreview{Drafts: []ImportDraftView{}}
 	for _, f := range in.Files {
-		view := ImportDraftView{FileName: f.Name, Warnings: []string{}}
+		view := ImportDraftView{FileName: f.Name, Warnings: []string{}, DeclaredRelations: []RelationFields{},
+			FoundRelations: []RelationProposalView{}, RelationWarnings: []string{}}
 		parsed, err := content.ParseImport(f.Name, f.Content)
 		if err != nil {
 			view.Error = err.Error()
@@ -94,6 +117,13 @@ func (s *Service) PreviewImport(ctx context.Context, actorID, productID string, 
 			continue
 		}
 		view.Item, view.Warnings = importedFields(p, actorID, parsed, in.Platforms)
+		for _, r := range parsed.Relations {
+			view.DeclaredRelations = append(view.DeclaredRelations, RelationFields{Type: r.Type, Target: r.Target})
+		}
+		item := buildItem(view.Item, p.ID, "", actorID, "")
+		found, warnings := domain.FindRelations(item, nil, parsed.Relations, cat, g)
+		view.FoundRelations = v.relationProposals(found, item.Category, cat)
+		view.RelationWarnings = orEmpty(warnings)
 		out.Drafts = append(out.Drafts, view)
 	}
 	return out, nil
@@ -204,6 +234,10 @@ func (s *Service) Import(ctx context.Context, actorID, productID string, in Impo
 		target = snap.featureCatalog(feature)
 	}
 
+	g, _, _, err := s.productGuide(ctx, p)
+	if err != nil {
+		return ImportResult{}, err
+	}
 	now := s.now()
 	usedItems := usedItemIDs(snap)
 	usedContributions := contributionIDs(snap.contributions)
@@ -237,6 +271,9 @@ func (s *Service) Import(ctx context.Context, actorID, productID string, in Impo
 			addPrefixed(&errs, prefix, err)
 			continue
 		}
+		// Relationships the file states become proposals for the product leads.
+		found, _ := domain.FindRelations(ct.Item, nil, relationsFromFields(d.DeclaredRelations), target, g)
+		ct.RelationProposals = domain.RefreshProposals(nil, found, ct.Item)
 		if in.Submit {
 			if err := ct.Submit(p, actorID, now); err != nil {
 				addPrefixed(&errs, prefix, err)

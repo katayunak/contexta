@@ -1,6 +1,7 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { actors, baseRoutes, contributionDetail, noPermissions, pendingRevision } from '../../test/fixtures';
+import type { RelationProposal } from '../../api/types';
+import { actors, baseRoutes, contributionDetail, itemSummary, noPermissions, pendingRevision } from '../../test/fixtures';
 import { mockApi } from '../../test/mockApi';
 import { renderApp } from '../../test/renderApp';
 
@@ -158,5 +159,88 @@ describe('review queue', () => {
     mockApi({ ...baseRoutes(), 'GET /api/products/bill/contributions': { contributions } });
     renderApp('/p/bill/reviews', 'maya-chen');
     expect(await screen.findByText('Nothing is waiting for your review')).toBeInTheDocument();
+  });
+});
+
+describe('relationships Contexta found', () => {
+  const decidePath = '/api/products/bill/contributions/CTR-001/relations/decide';
+  const addPath = '/api/products/bill/contributions/CTR-001/relations';
+  const found = (target: string, title: string, status: RelationProposal['status'] = 'proposed'): RelationProposal => ({
+    type: 'depends_on',
+    target,
+    targetItem: { id: target, title, category: 'api_contract', lifecycle: 'active' },
+    types: ['depends_on', 'implements'],
+    sources: ['declared'],
+    reasons: [`Declared in the file: depends on ${target}`],
+    status,
+    ...(status === 'proposed' ? {} : { decidedBy: actors.maya!, decidedAt: '2026-10-14T10:00:00Z' }),
+  });
+  const leadPermissions = { ...noPermissions, canDecideRelations: true };
+
+  it('lets a product lead accept or reject each one and add their own', async () => {
+    const detail = (proposals: RelationProposal[]) =>
+      pendingRevision({
+        relationProposals: proposals,
+        undecidedRelations: proposals.filter((p) => p.status === 'proposed').length,
+        permissions: leadPermissions,
+      });
+    const decided = detail([found('API-002', 'Submit payment', 'accepted'), found('BR-002', 'Duplicate window', 'rejected')]);
+    const decisions = [detail([found('API-002', 'Submit payment', 'accepted'), found('BR-002', 'Duplicate window')]), decided];
+    const api = mockApi({
+      ...baseRoutes(),
+      'GET /api/products/bill/contributions/CTR-001': detail([found('API-002', 'Submit payment'), found('BR-002', 'Duplicate window')]),
+      'GET /api/products/bill/items': { items: [itemSummary({ id: 'ARCH-001', title: 'Payment service' })], total: 1 },
+      'POST /api/products/bill/relation-suggestions': { found: [], warnings: [], suggestions: [] },
+      [`POST ${decidePath}`]: () => ({ body: decisions.shift() }),
+      [`POST ${addPath}`]: () => ({ body: decided }),
+    });
+    const { user } = renderApp('/p/bill/reviews/CTR-001', 'maya-chen');
+
+    const card = await screen.findByRole('region', { name: 'Relationships to approve' });
+    expect(screen.getByText(/2 relationships Contexta found wait for Maya Chen or Marcus Lee/)).toBeInTheDocument();
+    expect(within(card).getByText('Declared in the file: depends on API-002')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Accept all (2)' })).toBeEnabled();
+
+    await user.click(within(card).getByRole('button', { name: 'Accept API-002 as implements' }));
+    await waitFor(() => expect(api.callsTo('POST', decidePath)).toHaveLength(1));
+    expect(api.callsTo('POST', decidePath)[0]!.body).toEqual({ decision: 'accept', target: 'API-002', type: 'implements' });
+    expect(api.callsTo('POST', decidePath)[0]!.actor).toBe('maya-chen');
+    expect(await screen.findByText('Accepted by Maya Chen')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Reject BR-002' }));
+    await waitFor(() => expect(api.callsTo('POST', decidePath)).toHaveLength(2));
+    expect(api.callsTo('POST', decidePath)[1]!.body).toEqual({ decision: 'reject', target: 'BR-002' });
+
+    const add = await screen.findByRole('region', { name: 'Add a relationship' });
+    await user.selectOptions(within(add).getByRole('combobox', { name: 'Related item' }), 'ARCH-001');
+    await user.click(within(add).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(api.callsTo('POST', addPath)).toHaveLength(1));
+    expect(api.callsTo('POST', addPath)[0]!.body).toEqual({ type: 'depends_on', target: 'ARCH-001' });
+  });
+
+  it('tells everyone else that they wait for the product leads', async () => {
+    mockApi({
+      ...baseRoutes(),
+      'GET /api/products/bill/contributions/CTR-001': pendingRevision({
+        ...approvedByMarcus,
+        relationProposals: [found('API-002', 'Submit payment')],
+        undecidedRelations: 1,
+      }),
+    });
+    renderApp('/p/bill/reviews/CTR-001', 'daniel-okafor');
+    const card = await screen.findByRole('region', { name: 'Relationships to approve' });
+    expect(within(card).getByText('Waiting for Maya Chen or Marcus Lee to accept or reject them. Nothing is linked until they do.')).toBeInTheDocument();
+    expect(within(card).getByText('Waiting for a decision')).toBeInTheDocument();
+    expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('lists contributions with relationships to approve in the review queue', async () => {
+    const linked = contributionDetail({ id: 'CTR-012', itemId: 'NET-001', title: 'Payment client', status: 'pending_review', reviewer: actors.marcus!, undecidedRelations: 2 });
+    mockApi({ ...baseRoutes(), 'GET /api/products/bill/contributions': { contributions: [pendingRevision(), linked] } });
+    renderApp('/p/bill/reviews?view=relationships', 'maya-chen');
+    expect(await screen.findByRole('link', { name: /CTR-012/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Relationships to approve/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText(/2 relationships to approve/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /CTR-001/ })).not.toBeInTheDocument();
   });
 });

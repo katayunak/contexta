@@ -31,6 +31,9 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { categoryDescription, categoryDomain, isPlatformSection, sectionPlatforms } from '../../lib/labels';
 import { previewReviewer } from '../../lib/review';
+import { GuidePanel } from '../guide/GuidePanel';
+import { useProductGuide, useRelationSuggestions } from '../guide/hooks';
+import { RelationshipHints } from '../guide/RelationshipHints';
 import { FactsEditor, ListEditor, ReferencesEditor, RelationsEditor } from './editors';
 import styles from './ContributionEditorPage.module.css';
 
@@ -216,11 +219,18 @@ function EditorForm(props: EditorFormProps) {
   const save = useSubmit();
   const submit = useSubmit();
   const archive = useSubmit();
+  const guide = useProductGuide(product.id);
 
   const isRevision = Boolean(detail ? detail.kind === 'update' : baseItem);
   const itemId = detail?.itemId ?? baseItem?.id;
   const item = state.item;
   const setItem = (patch: Partial<ItemFields>) => setState((s) => ({ ...s, item: { ...s.item, ...patch } }));
+  const relations = useRelationSuggestions(product.id, {
+    item,
+    itemId,
+    feature: feature?.id,
+    contributionId: detail?.id,
+  });
   const error = submit.error ?? save.error;
   const errorFor = (field: string) => localErrors[field] ?? error?.fieldMessage(field);
   const ownerMember = product.team.find((m) => m.person.id === item.owner.personId);
@@ -416,6 +426,16 @@ function EditorForm(props: EditorFormProps) {
             </Field>
           </section>
 
+          <GuidePanel
+            guide={guide.data}
+            category={item.category}
+            bodyEmpty={!item.body.trim()}
+            onInsertTemplate={(body) => setItem({ body })}
+            factKeys={item.facts.map((f) => f.key)}
+            onAddFact={(key) => setItem({ facts: [...item.facts, { key, value: '' }] })}
+            defaultOpen={!item.body.trim()}
+          />
+
           <section className={form.section} aria-labelledby="content">
             <div className={styles.sectionHead}>
               <h2 id="content" className={form.sectionTitle}>
@@ -489,6 +509,16 @@ function EditorForm(props: EditorFormProps) {
               isQAScenario={item.category === 'qa_scenario'}
               errorFor={errorFor}
             />
+            {relations.data && (
+              <fieldset className={styles.fieldset}>
+                <legend>Found and suggested relationships</legend>
+                <RelationshipHints
+                  data={relations.data}
+                  loading={relations.loading}
+                  onAdd={(type, target) => setItem({ relations: [...item.relations, { type, target }] })}
+                />
+              </fieldset>
+            )}
           </section>
         </div>
 

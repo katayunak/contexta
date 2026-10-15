@@ -258,6 +258,47 @@ func (h *handler) mergeAll(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, result, err)
 }
 
+// Relationships found in contributions
+
+func (h *handler) suggestRelations(w http.ResponseWriter, r *http.Request) {
+	var in app.RelationSuggestionInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	result, err := h.svc.SuggestRelations(r.Context(), actor(r), r.PathValue("product"), in)
+	h.respond(w, r, http.StatusOK, result, err)
+}
+
+func (h *handler) decideRelations(w http.ResponseWriter, r *http.Request) {
+	var in app.RelationDecisionInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	c, err := h.svc.DecideRelations(r.Context(), actor(r), r.PathValue("product"), r.PathValue("contribution"), in)
+	h.respond(w, r, http.StatusOK, c, err)
+}
+
+func (h *handler) addRelation(w http.ResponseWriter, r *http.Request) {
+	var in app.RelationInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	c, err := h.svc.AddRelation(r.Context(), actor(r), r.PathValue("product"), r.PathValue("contribution"), in)
+	h.respond(w, r, http.StatusOK, c, err)
+}
+
+// Context guide
+
+func (h *handler) guide(w http.ResponseWriter, r *http.Request) {
+	g, err := h.svc.Guide(r.Context(), r.PathValue("product"))
+	h.respond(w, r, http.StatusOK, g, err)
+}
+
+func (h *handler) roleGuide(w http.ResponseWriter, r *http.Request) {
+	g, err := h.svc.RoleGuide(r.Context(), actor(r), r.PathValue("product"), r.PathValue("role"))
+	h.respond(w, r, http.StatusOK, g, err)
+}
+
 // Feature branches
 
 func (h *handler) listFeatures(w http.ResponseWriter, r *http.Request) {

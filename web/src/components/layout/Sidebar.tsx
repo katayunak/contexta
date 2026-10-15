@@ -1,6 +1,7 @@
 import {
   Activity,
   ArrowLeft,
+  BookOpen,
   Database,
   FolderTree,
   GitBranch,
@@ -34,6 +35,7 @@ const entries: NavEntry[] = [
   { section: 'team', label: 'Team & Roles', icon: Users },
   { section: 'explorer', label: 'Context Explorer', icon: FolderTree },
   { section: 'contribute', label: 'My work', icon: PencilLine },
+  { section: 'guide', label: 'Context guide', icon: BookOpen },
   { section: 'features', label: 'Feature branches', icon: GitBranch },
   { section: 'reviews', label: 'Review Queue', icon: GitPullRequest },
   { section: 'supervisor', label: 'Supervisor panel', icon: GitMerge, supervisorOnly: true },

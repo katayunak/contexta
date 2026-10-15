@@ -188,3 +188,18 @@ func hasWarning(warnings []string, part string) bool {
 	}
 	return false
 }
+
+func TestImportReadsDeclaredRelations(t *testing.T) {
+	file := "---\ntitle: Payment client\ncategory: client_networking\nrelations:\n  - { type: depends_on, target: api-002, pinned_version: 9 }\n  - { type: Implements, target: \" BR-002 \" }\n---\nCalls the payments API."
+	d, err := content.ParseImport("client.md", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []domain.Relation{{Type: domain.RelationDependsOn, Target: "API-002"}, {Type: domain.RelationImplements, Target: "BR-002"}}
+	if !reflect.DeepEqual(d.Relations, want) {
+		t.Fatalf("relations are read as written, without pins: %+v", d.Relations)
+	}
+	if len(d.Warnings) != 0 {
+		t.Fatalf("relations are an accepted key now: %v", d.Warnings)
+	}
+}

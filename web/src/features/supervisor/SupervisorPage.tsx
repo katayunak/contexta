@@ -1,4 +1,4 @@
-import { Archive, CircleCheck, GitBranch, GitMerge, GitMergeConflict, GitPullRequest, Undo2 } from 'lucide-react';
+import { Archive, CircleCheck, GitBranch, GitMerge, GitMergeConflict, GitPullRequest, Link2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { apiSend } from '../../api/client';
@@ -55,6 +55,7 @@ function SupervisorPanel() {
     .filter((c) => c.status === 'awaiting_merge' && !c.feature)
     .sort((a, b) => (a.decidedAt ?? a.updatedAt).localeCompare(b.decidedAt ?? b.updatedAt));
   const conflicting = ready.filter((c) => c.mergeConflict);
+  const undecided = ready.filter((c) => !c.mergeConflict && c.undecidedRelations > 0);
   const myReviews = all.filter((c) => c.status === 'pending_review' && c.reviewer?.id === actorId);
 
   const changed = (message: string) => {
@@ -105,7 +106,7 @@ function SupervisorPanel() {
                   icon={GitMerge}
                   onClick={onMergeAll}
                   busy={mergeAll.submitting}
-                  disabled={conflicting.length > 0}
+                  disabled={conflicting.length > 0 || undecided.length > 0}
                 >
                   Merge all ({ready.length})
                 </Button>
@@ -116,6 +117,12 @@ function SupervisorPanel() {
               <p className={styles.hint}>
                 Merge all is unavailable while {plural(conflicting.length, 'contribution conflicts', 'contributions conflict')} with main.
                 Send {conflicting.length === 1 ? 'it' : 'them'} back, or merge the others one at a time.
+              </p>
+            )}
+            {undecided.length > 0 && (
+              <p className={styles.hint}>
+                Merge all is unavailable while {plural(undecided.length, 'contribution has', 'contributions have')} relationships waiting for a
+                decision. Accept or reject them on the contribution, or merge the others one at a time.
               </p>
             )}
             <FormError message={mergeAll.error?.message} />
@@ -219,6 +226,12 @@ function MergeRow({ contribution: c, onChanged }: { contribution: ContributionSu
             <Badge tone="warn" icon={GitMergeConflict} title="Main changed since this contribution was approved.">
               Conflict
             </Badge>
+          ) : c.undecidedRelations > 0 ? (
+            <Link to={`/p/${product.id}/reviews/${c.id}`} className={styles.decide}>
+              <Badge tone="violet" icon={Link2} title="Accept or reject the relationships Contexta found before merging.">
+                {plural(c.undecidedRelations, 'relationship', 'relationships')} to decide
+              </Badge>
+            </Link>
           ) : (
             <Badge tone="ok" icon={CircleCheck} title="Can be merged into main as it is.">
               Ready
@@ -230,7 +243,7 @@ function MergeRow({ contribution: c, onChanged }: { contribution: ContributionSu
             icon={GitMerge}
             onClick={onMerge}
             busy={merge.submitting}
-            disabled={Boolean(c.mergeConflict)}
+            disabled={Boolean(c.mergeConflict) || c.undecidedRelations > 0}
             aria-label={`Merge ${c.id}`}
           >
             Merge

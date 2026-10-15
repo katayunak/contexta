@@ -10,6 +10,9 @@ function parsed(partial: Partial<ItemFields> = {}, draft: Partial<ImportDraft> =
     fileName: '',
     item: { ...emptyItemFields, capability: '', category: '', title: 'Payment retries', summary: 'Only connection errors are retried.', body: '## Rules', ...partial },
     warnings: [],
+    declaredRelations: [],
+    foundRelations: [],
+    relationWarnings: [],
     ...draft,
   };
 }
@@ -232,5 +235,55 @@ describe('adding context to a feature branch', () => {
     renderApp('/p/bill/contribute/import?feature=scheduled-payments', 'daniel-okafor');
     expect(await screen.findByText('Scheduled payments is closed')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save as drafts' })).not.toBeInTheDocument();
+  });
+});
+
+describe('relationships in imported files', () => {
+  it('shows what Contexta found in the file and sends the declared relations back', async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      'POST /api/products/bill/imports/preview': previewOf(
+        parsed(
+          { category: 'client_networking', capability: 'payments', platforms: ['ios'] },
+          {
+            declaredRelations: [
+              { type: 'depends_on', target: 'API-002' },
+              { type: 'depends_on', target: 'API-404' },
+            ],
+            foundRelations: [
+              {
+                type: 'depends_on',
+                target: 'API-002',
+                targetItem: { id: 'API-002', title: 'Submit payment', category: 'api_contract', lifecycle: 'active' },
+                types: ['depends_on', 'implements'],
+                sources: ['declared'],
+                reasons: ['Declared in the file: depends on API-002'],
+                status: 'proposed',
+              },
+            ],
+            relationWarnings: ['API-404 is not an approved item in Bill, so the relation to it was dropped.'],
+          },
+        ),
+      ),
+      'POST /api/products/bill/imports': () => ({ status: 201, body: { contributions: [contributionDetail()] } }),
+      'GET /api/products/bill/contributions': { contributions: [] },
+    });
+    const { user } = renderApp('/p/bill/contribute/import?platform=ios', 'daniel-okafor');
+    await user.type(await screen.findByRole('textbox', { name: 'Paste text' }), 'Calls API-002.');
+    await user.click(screen.getByRole('button', { name: 'Add as draft' }));
+
+    const card = await screen.findByRole('article', { name: 'Pasted text' });
+    const found = within(card).getByRole('region', { name: 'Relationships Contexta found' });
+    expect(within(found).getByText('Declared in the file: depends on API-002')).toBeInTheDocument();
+    expect(within(found).getByText(/API-404 is not an approved item in Bill/)).toBeInTheDocument();
+    // The preview already answered for the file as it is.
+    expect(api.callsTo('POST', '/api/products/bill/relation-suggestions')).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Save and submit for review' }));
+    await waitFor(() => expect(api.callsTo('POST', '/api/products/bill/imports')).toHaveLength(1));
+    expect(api.callsTo('POST', '/api/products/bill/imports')[0]!.body).toMatchObject({
+      submit: true,
+      drafts: [{ declaredRelations: [{ type: 'depends_on', target: 'API-002' }, { type: 'depends_on', target: 'API-404' }] }],
+    });
   });
 });

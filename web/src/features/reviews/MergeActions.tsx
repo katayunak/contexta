@@ -6,6 +6,7 @@ import { useSubmit } from '../../api/useSubmit';
 import { Button } from '../../components/ui/Button';
 import { Field, FormError, TextArea } from '../../components/ui/Field';
 import form from '../../components/ui/Form.module.css';
+import { plural } from '../../lib/labels';
 import styles from './ReviewDetailPage.module.css';
 
 export type MergeOutcome = 'merged' | 'sent_back';
@@ -60,7 +61,9 @@ export function MergeActions({ product, contribution: c, onDone }: MergeActionsP
       <p className={styles.actionsHint}>
         {c.mergeConflict
           ? 'This contribution conflicts with main, so it cannot be merged. Send it back so the contributor can update it.'
-          : `Merging writes ${c.itemId} v${mergedVersion(c)} to main and regenerates the main context. Send it back with feedback if it must change first.`}
+          : c.undecidedRelations > 0
+            ? `Accept or reject the ${plural(c.undecidedRelations, 'relationship', 'relationships')} Contexta found before merging.`
+            : `Merging writes ${c.itemId} v${mergedVersion(c)} to main and regenerates the main context. Send it back with feedback if it must change first.`}
       </p>
       <Field
         label="Feedback for the contributor"

@@ -12,6 +12,7 @@ Product (Bill)
 ├── Context items: official (approved) items, each in one capability
 ├── Contributions: drafts and proposed changes under review or awaiting merge, on main or in a feature branch
 ├── Feature branches: separate lines of context for features in progress (not Git branches)
+├── Context guide: what to write per category and role (guide.yaml, a copy of the base guide)
 └── Main context: generated from approved (merged), active items
 ```
 
@@ -59,6 +60,17 @@ Categories are grouped by the part of the product they describe. The group decid
 Frontend and mobile covers the web app and the iOS and Android apps with one set of categories, because they need the same kinds of knowledge. The item's **platforms** say which app it is about. The category list lives in `internal/domain/category.go` and is mirrored in `web/src/lib/labels.ts`.
 
 Business rules, acceptance criteria, API contracts and integrations are expected to be covered by a QA scenario. A missing or outdated QA link is reported as a gap.
+
+## Context guide
+
+The guide tells contributors which context is worth writing and what a good item answers. It is plain data, with no AI.
+
+- **Category guides**, one per category: what it is for and when to write one, 4–8 questions a good item answers, a Markdown body template with headings, suggested fact keys, and the categories it usually relates to (for example, Networking and API client *depends on* API contract; a QA scenario *validates* business rules, acceptance criteria, API contracts and integrations).
+- **Role guides**, one per role template: the categories the role usually owns, in priority order, and a short "start here" list. Custom roles without their own entry use the `general` guide.
+- **Where it lives.** The base guide is built into Contexta (`internal/guide/base.yaml`). Every product has its own copy, `products/<id>/guide.yaml`, written when the product is created; products that predate the guide get it at the next startup, and existing files are never overwritten. A lead can edit the copy in Git, for example to add questions or a guide for a custom role. Entries the file leaves out come from the base guide. A file that fails validation is not used: the base guide applies and the Guide page lists the problems.
+- **Agent instructions.** For each role, Contexta builds a Markdown prompt from the product's data: the import format (every frontmatter key, with an example file), the capabilities, the role's categories with their questions and templates, and every approved item to link to instead of duplicating. Contributors copy or download it into their own coding agent, which writes context files they then upload on Add context.
+
+The guide appears as a collapsible **Guide panel** in the editor and on each Add context draft (with **Insert template** while the body is empty), and on the **Context guide** page (`/p/:id/guide`).
 
 ## Separate status axes
 

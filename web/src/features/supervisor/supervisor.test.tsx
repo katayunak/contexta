@@ -154,3 +154,16 @@ describe('supervisor panel', () => {
     expect(await screen.findByText('Merged Scheduled payments into main: 2 items changed.')).toBeInTheDocument();
   });
 });
+
+describe('relationships waiting for a decision', () => {
+  it('keep an approved contribution out of the merge until the PM or EM decides', async () => {
+    mockApi(routes(() => [{ ...rule, undecidedRelations: 2 }, timeout]));
+    renderApp('/p/bill/supervisor', 'marcus-lee');
+    const ready = await screen.findByRole('region', { name: 'Ready to merge' });
+    expect(await within(ready).findByRole('link', { name: '2 relationships to decide' })).toHaveAttribute('href', '/p/bill/reviews/CTR-010');
+    expect(within(ready).getByRole('button', { name: 'Merge CTR-010' })).toBeDisabled();
+    expect(within(ready).getByRole('button', { name: 'Merge CTR-001' })).toBeEnabled();
+    expect(within(ready).getByRole('button', { name: 'Merge all (2)' })).toBeDisabled();
+    expect(within(ready).getByText(/Merge all is unavailable while 1 contribution has relationships waiting for a decision/)).toBeInTheDocument();
+  });
+});

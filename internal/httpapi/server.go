@@ -76,6 +76,12 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 	mux.HandleFunc("POST /api/products/{product}/contributions/{contribution}/merge", h.mergeContribution)
 	mux.HandleFunc("POST /api/products/{product}/contributions/{contribution}/send-back", h.sendBackContribution)
 	mux.HandleFunc("POST /api/products/{product}/contributions/merge-all", h.mergeAll)
+	mux.HandleFunc("POST /api/products/{product}/contributions/{contribution}/relations", h.addRelation)
+	mux.HandleFunc("POST /api/products/{product}/contributions/{contribution}/relations/decide", h.decideRelations)
+	mux.HandleFunc("POST /api/products/{product}/relation-suggestions", h.suggestRelations)
+
+	mux.HandleFunc("GET /api/products/{product}/guide", h.guide)
+	mux.HandleFunc("GET /api/products/{product}/guide/roles/{role}", h.roleGuide)
 
 	mux.HandleFunc("GET /api/products/{product}/features", h.listFeatures)
 	mux.HandleFunc("POST /api/products/{product}/features", h.createFeature)

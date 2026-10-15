@@ -28,6 +28,9 @@ const (
 	ActivityFeatureClosed         ActivityKind = "feature_closed"
 	ActivityItemArchived          ActivityKind = "item_archived"
 	ActivityLinkVerified          ActivityKind = "link_verified"
+	ActivityRelationshipAccepted  ActivityKind = "relationship_accepted"
+	ActivityRelationshipRejected  ActivityKind = "relationship_rejected"
+	ActivityRelationshipAdded     ActivityKind = "relationship_added"
 	ActivityMainContextGenerated  ActivityKind = "main_context_generated"
 )
 

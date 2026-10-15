@@ -19,6 +19,7 @@ draft | changes_requested | rejected ──archive──▶ archived
 - **Merge all** merges every contribution awaiting merge as one batch, with one main-context regeneration. If any of them conflicts with main, nothing is merged and every conflict is listed.
 - **Send back** (supervisor only, feedback required) returns an approved contribution to `changes_requested`. The feedback appears in its review history as "Sent back". The contributor edits and resubmits, and it is reviewed again.
 - **Merge conflicts**: a merge is refused (409) when a revision's base version is no longer current, or when one of its relationships points at an item that was archived since. The conflict is shown on the contribution and in the Supervisor panel; the supervisor sends it back so the contributor can update or rebase it. A revision that is already outdated cannot be approved either.
+- **Relationships to decide**: a merge is also refused (409) while relationships Contexta found in the contribution wait for the Product Manager or the supervisor (see [Relationships Contexta finds](#relationships-contexta-finds)).
 - **One revision at a time**: an item can have only one revision in progress, and a revision awaiting merge counts as in progress. Items with a revision in progress cannot be archived.
 - Contributions approved before the merge step existed are stored as `approved` and keep meaning "in main"; no migration is needed.
 - Drafts, pending, awaiting-merge, rejected and archived contributions are visible with their status, but **never** count as approved context or influence the main context.
@@ -44,7 +45,7 @@ open ──merge (supervisor)──▶ merged     every changed item enters main
 
 **Add context** (`/p/:id/contribute/import`) turns uploaded or pasted files into drafts, one draft per file, in a platform section (Shared, Backend, Frontend, Android, iOS). Parsing is deterministic and happens on the server (`internal/content/importer.go`):
 
-- `.md`, `.markdown` and `.txt` files, and pasted text, are read as Markdown. YAML frontmatter may set `title`, `summary`, `category`, `capability`, `platforms`, `facts`, `references`, `assumptions`, `open_questions` and `epistemic`. Keys Contexta controls (`id`, `version`, `owner`, `relations`, …) are ignored with a warning.
+- `.md`, `.markdown` and `.txt` files, and pasted text, are read as Markdown. YAML frontmatter may set `title`, `summary`, `category`, `capability`, `platforms`, `facts`, `references`, `assumptions`, `open_questions`, `epistemic` and `relations` (`- { type: depends_on, target: API-002 }`). Declared relations become proposals for the product leads (see below). Keys Contexta controls (`id`, `version`, `owner`, …) are ignored with a warning.
 - Without a frontmatter title, a `# heading` on the first line becomes the title (and is removed from the body), else the file name. Without a summary, the first paragraph of prose is used, shortened to 280 characters.
 - `.json`, `.yaml` and `.yml` files are kept verbatim in a fenced code block.
 - Files that are empty, not UTF-8, of another type or over 50,000 characters are listed as unusable and never saved. At most 20 files per batch.
@@ -57,6 +58,26 @@ Approved items are archived directly by a product lead, with a reason. Archived 
 ## Relationships
 
 `depends_on`, `implements` and `validates` (QA scenarios only) point from the dependent item to what it builds on. Targets must be approved, non-archived items of the same product. Each relationship pins the target **version** it was checked against; the server sets pins and ignores client values.
+
+### Relationships Contexta finds
+
+Contributors don't have to declare every relationship by hand. Contexta finds the ones a context file states itself, deterministically, when files are imported and each time a contribution is submitted:
+
+1. relations **declared** in the file's frontmatter; and
+2. IDs of approved items **mentioned** in the summary or body, such as "see API-002". The proposed type comes from the guide's pairing for the two categories, else `depends_on`. A revision only proposes the mentions it adds, because its base version was approved as it was.
+
+Only approved, non-archived items of the product (or of the feature's view) count. A declared relation with an unknown or archived target, an invalid type, or `validates` from a category other than QA scenario is dropped with a warning; mentions of things that are not items, such as ticket numbers, are ignored.
+
+Found relationships are stored on the contribution as **proposals** with their reasons. They are not relationships until a product lead decides:
+
+- The **Product Manager or the supervisor**, but not the contributor, accepts or rejects each one once the contribution is submitted (pending review or awaiting merge). Accepting adds the relationship with the chosen type, pinned by the server; **Accept all** uses the proposed types. A rejection is final for that contribution, so resubmitting never proposes it again.
+- Leads can **add their own** relationships at the same stage, from the suggestions or by picking any approved item.
+- **Merging waits.** Merge, merge all and feature merge are refused while a proposal is undecided, and say why.
+- Decisions appear in the activity log (`relationship_accepted`, `relationship_rejected`, `relationship_added`).
+
+**Suggestions** are weaker hints, computed as the contributor types (about half a second after the last change) and never stored: approved items that share a fact key with the draft, and the guide's usual pairings within the same capability. Each says why; at most 10 are listed. Contributors can add a suggestion as one of their own relationships with one click, which is reviewed with the content as before.
+
+### Stale links
 
 When the target moves past the pin, the link is **stale**. The UI explains this, for example: "BR-002 changed from v2 to v3 after QA-002 was last checked against it". A stale link is *possibly* outdated, not invalid. The item's owner or a lead can mark it as still valid, which re-pins it without changing the item's version.
 

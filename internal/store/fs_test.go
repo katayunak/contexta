@@ -258,3 +258,51 @@ func TestFeaturesPersistAsYAMLFiles(t *testing.T) {
 		t.Fatalf("the contribution's feature is persisted: %v %+v", err, gotC)
 	}
 }
+
+func TestProductGuideFilesAreKeptAsWritten(t *testing.T) {
+	st, p := emptyStore(t)
+	if data, err := st.ProductGuide(ctx, p.ID); err != nil || data != nil {
+		t.Fatalf("a product without a guide file has none: %q %v", data, err)
+	}
+	file := []byte("# Our guide\ncategories: []\n")
+	if err := st.SaveProductGuide(ctx, p.ID, file); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(st.Root(), "products", "bill", "guide.yaml")); err != nil || string(data) != string(file) {
+		t.Fatalf("guide.yaml is written verbatim: %q %v", data, err)
+	}
+	if data, _ := st.ProductGuide(ctx, p.ID); string(data) != string(file) {
+		t.Fatalf("read back: %q", data)
+	}
+	if _, err := st.ProductGuide(ctx, "../etc"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("product IDs are checked: %v", err)
+	}
+}
+
+func TestContributionsPersistRelationProposals(t *testing.T) {
+	st, _ := emptyStore(t)
+	at := time.Date(2026, 10, 3, 9, 0, 0, 0, time.UTC)
+	draft := approvedItem()
+	draft.ID, draft.Version, draft.Approved = "BR-002", 0, nil
+	proposals := []domain.RelationProposal{
+		{Type: domain.RelationImplements, Target: "DEC-001", Sources: []domain.ProposalSource{domain.SourceDeclared, domain.SourceMentioned},
+			Reasons: []string{"Declared in the file", "Mentions DEC-001 in the body"}, Status: domain.ProposalAccepted, DecidedBy: "em", DecidedAt: &at},
+		{Type: domain.RelationDependsOn, Target: "GOAL-001", Sources: []domain.ProposalSource{domain.SourceMentioned}, Status: domain.ProposalProposed},
+	}
+	c := domain.Contribution{
+		ID: "CTR-002", ProductID: "bill", Kind: domain.KindCreate, ItemID: "BR-002", ContributorID: "pm",
+		Status: domain.StatusPendingReview, Item: draft, Revision: 2, CreatedAt: at, UpdatedAt: at, RelationProposals: proposals,
+	}
+	if err := st.SaveContribution(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Contribution(ctx, "bill", "CTR-002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.RelationProposals) != 2 || got.RelationProposals[0].DecidedAt == nil || !got.RelationProposals[0].DecidedAt.Equal(at) ||
+		got.RelationProposals[0].Sources[1] != domain.SourceMentioned || got.RelationProposals[1].Status != domain.ProposalProposed ||
+		got.UndecidedRelations() != 1 {
+		t.Fatalf("proposals are persisted faithfully: %+v", got.RelationProposals)
+	}
+}

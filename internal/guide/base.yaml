@@ -1,0 +1,981 @@
+# Contexta base context guide.
+#
+# Every new product starts with a copy of this file as
+# .contexta/products/<id>/guide.yaml. A product's copy can be edited in Git;
+# categories and roles it leaves out fall back to this base guide.
+#
+# categories: one guide per category
+#   purpose     what the category is for
+#   when        when to write one
+#   questions   4 to 8 questions a good item answers
+#   template    a Markdown body with headings
+#   facts       suggested fact keys (lowercase, dots, dashes or underscores)
+#   relations   items of this category usually relate to the target
+#               categories: type, targets and why
+# roles: one guide per role
+#   categories  the categories the role usually owns, in priority order
+#   start       where someone in the role should start
+#   "general" is used by roles without their own guide, such as custom roles.
+
+categories:
+  # Product
+  - category: product_goal
+    purpose: Why the product, or one capability of it, exists and how success is measured.
+    when: Write one per goal the team is accountable for, usually when a product or a capability starts.
+    questions:
+      - What problem does this solve, and for whom?
+      - How do you measure success, and what is the target?
+      - By when should the target be reached?
+      - What is explicitly not a goal?
+      - Which capabilities contribute to this goal?
+    template: |
+      ## Problem
+      ## Goal and target
+      ## How we measure it
+      ## Not goals
+    facts: [goal.metric, goal.target, goal.deadline]
+
+  - category: user_need
+    purpose: Who the users are and what they need to get done with the product.
+    when: Write one per user group or job to be done that shapes product decisions.
+    questions:
+      - Who is the user, and in which situation do they use the product?
+      - What are they trying to get done?
+      - What gets in their way today?
+      - How often do they do it, and on which platforms?
+      - What evidence supports this need (research, tickets, data)?
+    template: |
+      ## Who
+      ## What they need to get done
+      ## Pain points today
+      ## Evidence
+    facts: [users.segment, users.platforms]
+
+  - category: scope
+    purpose: What is in and out of a release or capability, and in which order it ships.
+    when: Write one per release or milestone, and update it when priorities change.
+    questions:
+      - What is in scope for this release, in priority order?
+      - What is explicitly out of scope, and why?
+      - What must be true before it can ship?
+      - Which dependencies or risks could change the scope?
+    template: |
+      ## In scope
+      ## Out of scope
+      ## Order and milestones
+      ## Risks and dependencies
+    facts: [release.name, release.target_date]
+    relations:
+      - type: depends_on
+        targets: [product_goal, user_need]
+        why: Scope is chosen to reach the goals for the users who need it.
+
+  - category: business_rule
+    purpose: A rule the product must enforce, such as limits, fees, allowed states or deadlines.
+    when: Write one rule per item, as soon as the rule is decided, so code and tests can point to it.
+    questions:
+      - What exactly is the rule, stated so it can be tested?
+      - Which values does it use (limits, windows, amounts), and where do they come from?
+      - What happens when the rule is broken, and what does the user see?
+      - Are there exceptions, and who can grant them?
+      - Which platforms and capabilities enforce it?
+      - Why does the rule exist (regulation, risk, business choice)?
+    template: |
+      ## Rule
+      ## Values
+      ## When the rule is broken
+      ## Exceptions
+      ## Why
+    facts: [limit.max_amount, limit.window_minutes, fee.percent]
+    relations:
+      - type: implements
+        targets: [product_decision]
+        why: A rule often puts a product decision into practice.
+
+  - category: product_decision
+    purpose: A product choice and the reasons behind it, including the options that were rejected.
+    when: Write one when the team settles a question that others will ask again.
+    questions:
+      - What was decided?
+      - Which options were considered, and why were the others rejected?
+      - Who decided, and when?
+      - What would make the team revisit the decision?
+      - Which rules, flows or features follow from it?
+    template: |
+      ## Decision
+      ## Options considered
+      ## Why
+      ## When to revisit
+    facts: [decision.status]
+    relations:
+      - type: depends_on
+        targets: [product_goal, user_need]
+        why: Decisions are made to serve the product's goals and its users' needs.
+
+  - category: acceptance_criteria
+    purpose: Conditions a feature must meet to be accepted.
+    when: Write one per feature or user story before it is built, so QA scenarios can validate it.
+    questions:
+      - Which feature or story do these criteria accept?
+      - What must be true, written as Given / When / Then or as a checklist?
+      - Which edge cases and errors must be handled?
+      - Which platforms must meet the criteria?
+      - What is explicitly not required yet?
+    template: |
+      ## Feature
+      ## Criteria
+      ## Edge cases and errors
+      ## Not required yet
+    relations:
+      - type: depends_on
+        targets: [business_rule, ux_design]
+        why: Criteria check that the feature follows the rules and the designed flows.
+
+  - category: ux_design
+    purpose: Screens, user flows, interaction and visual design decisions.
+    when: Write one per flow or screen whose behavior others build or test against.
+    questions:
+      - Which user need or goal does this flow serve?
+      - What are the steps of the flow, from entry to completion?
+      - Which states does each screen have (empty, loading, error, success)?
+      - What does the user see when something goes wrong?
+      - Where are the designs (links to files or prototypes)?
+      - What differs between platforms?
+    template: |
+      ## Flow
+      ## Screens and states
+      ## Errors and edge cases
+      ## Platform differences
+      ## Designs
+    relations:
+      - type: depends_on
+        targets: [user_need, business_rule]
+        why: Flows are designed for a user need and must respect the business rules.
+
+  # Engineering practices
+  - category: code_structure
+    purpose: How repositories, modules, packages and layers are organized.
+    when: Write one per repository or app, and one for any layer with rules of its own.
+    questions:
+      - Which repositories, modules or packages exist, and what does each own?
+      - Which layers exist, and which may depend on which?
+      - Where does new code of a given kind go?
+      - Which code is generated, and how is it regenerated?
+      - What must never be imported across boundaries?
+    template: |
+      ## Layout
+      ## Layers and allowed dependencies
+      ## Where new code goes
+      ## Generated code
+    facts: [repo.name, repo.language]
+    relations:
+      - type: depends_on
+        targets: [architecture, client_architecture]
+        why: The code layout follows the architecture it implements.
+
+  - category: coding_conventions
+    purpose: Naming, patterns, error handling and other rules for writing code.
+    when: Write one per convention reviewers enforce, so contributors and agents follow it without asking.
+    questions:
+      - What is the convention, with a short example?
+      - Where does it apply, and where are the exceptions?
+      - How are errors created, wrapped and reported?
+      - How are things named (files, types, functions, tests)?
+      - Why does the team follow it?
+    template: |
+      ## Convention
+      ## Example
+      ## Exceptions
+      ## Why
+    relations:
+      - type: depends_on
+        targets: [code_structure]
+        why: Conventions apply to the modules and layers of the code structure.
+
+  - category: code_style
+    purpose: Formatters, linters and style rules enforced in reviews and CI.
+    when: Write one per language or repository when formatting is checked automatically.
+    questions:
+      - Which formatter and linter run, with which configuration file?
+      - How do you run them locally?
+      - Which rules are enforced in CI, and which only in review?
+      - How are exceptions marked in code?
+    template: |
+      ## Tools and configuration
+      ## Running locally
+      ## Enforced in CI
+      ## Exceptions
+    facts: [style.formatter, style.linter]
+    relations:
+      - type: depends_on
+        targets: [coding_conventions, dependencies]
+        why: Style tools enforce the conventions and are versioned like other tools.
+
+  - category: testing_strategy
+    purpose: How code is tested, from unit to end-to-end tests, and what counts as covered.
+    when: Write one per repository or app, and update it when the approach changes.
+    questions:
+      - Which kinds of tests exist, and what does each cover?
+      - Where do tests live, and how are they named?
+      - What is mocked, and what runs against real services?
+      - How do you run the tests locally and in CI?
+      - Which coverage or quality bar must a change meet?
+      - How is flaky test behavior handled?
+    template: |
+      ## Test levels
+      ## Location and naming
+      ## Mocks and real services
+      ## Running tests
+      ## Quality bar
+    facts: [test.unit_framework, test.coverage_min_percent]
+    relations:
+      - type: depends_on
+        targets: [code_structure, test_environment]
+        why: Tests are organized by the code structure and run in known environments.
+
+  - category: dev_workflow
+    purpose: Branching, commits, code review and the definition of done.
+    when: Write one per team or repository, so new contributors and agents work the same way.
+    questions:
+      - How are branches named, and what is merged into what?
+      - How are commits and pull requests written?
+      - Who reviews a change, and what do reviewers check?
+      - What is the definition of done?
+      - How are hotfixes handled?
+    template: |
+      ## Branches
+      ## Commits and pull requests
+      ## Review
+      ## Definition of done
+      ## Hotfixes
+    facts: [git.default_branch, review.required_approvals]
+    relations:
+      - type: depends_on
+        targets: [build_release]
+        why: The workflow ends in the pipeline that checks and ships each change.
+
+  - category: build_release
+    purpose: Build tooling, CI pipelines, environments and how releases ship.
+    when: Write one per pipeline or release process.
+    questions:
+      - How is the code built, and with which tools and versions?
+      - Which checks run in CI, and which block a merge?
+      - Which environments exist, and how does a change reach each one?
+      - How is a release versioned, approved and rolled back?
+      - Where are build logs and artifacts?
+    template: |
+      ## Build
+      ## CI checks
+      ## Environments
+      ## Release and rollback
+    facts: [ci.provider, release.versioning]
+    relations:
+      - type: depends_on
+        targets: [testing_strategy, dependencies]
+        why: CI runs the tests and builds with the declared tools.
+
+  - category: dependencies
+    purpose: Libraries, frameworks and tools in use, their versions and why they were chosen.
+    when: Write one per major dependency or toolchain, and when a dependency is added or upgraded.
+    questions:
+      - Which library or tool is it, and which version is used?
+      - What is it used for, and where?
+      - Why this one, and what was rejected?
+      - How and when is it upgraded?
+      - Are there known issues or constraints with it?
+    template: |
+      ## Dependency and version
+      ## Used for
+      ## Why this one
+      ## Upgrades
+    facts: [dependency.name, dependency.version]
+    relations:
+      - type: depends_on
+        targets: [technical_decision]
+        why: Major libraries are usually chosen in a technical decision.
+
+  - category: security
+    purpose: Secrets, personal data, threat model and secure coding rules.
+    when: Write one per kind of sensitive data or security rule that code must follow.
+    questions:
+      - Which data is sensitive or personal, and where does it flow?
+      - How are secrets stored, rotated and accessed?
+      - What must never be logged or sent to clients?
+      - Which threats does this protect against?
+      - Which laws or policies apply, and how long is data kept?
+    template: |
+      ## Sensitive data
+      ## Secrets
+      ## Rules for code
+      ## Threats
+      ## Retention and compliance
+    facts: [data.retention_days, secrets.store]
+    relations:
+      - type: depends_on
+        targets: [data_model, auth]
+        why: Security rules protect the stored data and the access that auth grants.
+
+  - category: technical_decision
+    purpose: An architecture decision record, with the choice, the options and the trade-offs.
+    when: Write one for each decision that is hard to reverse or that others will question.
+    questions:
+      - What was decided, and in which context?
+      - Which options were considered?
+      - What are the trade-offs and consequences?
+      - Who decided, and when?
+      - What would make the team revisit it?
+    template: |
+      ## Context
+      ## Decision
+      ## Options considered
+      ## Consequences
+    facts: [decision.status]
+    relations:
+      - type: depends_on
+        targets: [technical_constraint, product_decision]
+        why: Technical decisions weigh the constraints and the product's needs.
+
+  - category: technical_constraint
+    purpose: A limit the implementation must respect, such as a timeout, a quota or a platform rule.
+    when: Write one per limit, with its value as a fact, as soon as it is known.
+    questions:
+      - What is the limit, with its exact value?
+      - Where does it come from (provider, platform, regulation, budget)?
+      - What happens when it is exceeded?
+      - Which components must respect it?
+      - Can it change, and who can change it?
+    template: |
+      ## Constraint
+      ## Source
+      ## When it is exceeded
+      ## Affected components
+    facts: [limit.timeout_seconds, limit.requests_per_minute]
+    relations:
+      - type: depends_on
+        targets: [integration, performance]
+        why: Many limits come from a provider or from a performance budget.
+
+  # Backend
+  - category: architecture
+    purpose: Services, components and how requests flow between them.
+    when: Write one for the overall system and one per service or component with its own responsibilities.
+    questions:
+      - Which services or components exist, and what does each own?
+      - How does a typical request flow through them?
+      - Which data does each component own, and which does it only read?
+      - Which calls are synchronous, and which use events or queues?
+      - Where are the boundaries with other teams or providers?
+      - Which failure modes matter, and how are they contained?
+    template: |
+      ## Components
+      ## Request flow
+      ## Data ownership
+      ## Boundaries
+      ## Failure modes
+    relations:
+      - type: implements
+        targets: [technical_decision]
+        why: The architecture puts technical decisions into practice.
+
+  - category: api_contract
+    purpose: Endpoints, requests, responses, errors and versioning.
+    when: Write one per endpoint or closely related group of endpoints, before clients depend on it.
+    questions:
+      - Which method and path, and who may call it?
+      - What does the request contain, with types and limits?
+      - What does a successful response contain?
+      - Which errors can it return, with status codes and error codes?
+      - Is it idempotent, and how are retries handled?
+      - How is it versioned, and what counts as a breaking change?
+    template: |
+      ## Endpoint
+      ## Request
+      ## Response
+      ## Errors
+      ## Idempotency and retries
+      ## Versioning
+    facts: [api.path, api.method, api.version]
+    relations:
+      - type: depends_on
+        targets: [data_model, integration]
+        why: Endpoints carry the data model's entities and often call a provider.
+      - type: implements
+        targets: [business_rule]
+        why: Endpoints enforce the business rules.
+
+  - category: data_model
+    purpose: Domain entities, their fields, relationships and states.
+    when: Write one per entity or aggregate that more than one component uses.
+    questions:
+      - Which entity is it, and what does it represent?
+      - Which fields does it have, with types and constraints?
+      - Which states can it be in, and which transitions are allowed?
+      - How does it relate to other entities?
+      - Who creates, changes and deletes it?
+    template: |
+      ## Entity
+      ## Fields
+      ## States and transitions
+      ## Relationships
+    relations:
+      - type: implements
+        targets: [business_rule]
+        why: Entity states and constraints encode business rules.
+
+  - category: database
+    purpose: How a feature's data is stored, changed and kept fast.
+    when: Write one per schema area a feature owns, or when migrations have rules others must follow.
+    questions:
+      - Which tables or collections does the feature own, and which does it only read?
+      - How are migrations written, reviewed and rolled back?
+      - Which indexes matter, and which queries rely on them?
+      - Which transactions or locks are used, and why?
+      - How is data backed up, archived or deleted?
+    template: |
+      ## Tables
+      ## Migrations
+      ## Indexes and queries
+      ## Transactions
+      ## Rollback
+    facts: [db.engine, db.migration_tool]
+    relations:
+      - type: depends_on
+        targets: [data_model]
+        why: The schema stores the entities the data model defines.
+
+  - category: caching
+    purpose: What is cached where, with which keys, expiry and invalidation.
+    when: Write one per cache whose staleness could surprise someone.
+    questions:
+      - What is cached, and where (memory, Redis, CDN, client)?
+      - How are keys built?
+      - When does an entry expire, and how is it invalidated on change?
+      - What happens when the cache is down or cold?
+      - How stale may the data be, and who decided that?
+    template: |
+      ## What and where
+      ## Keys
+      ## Expiry and invalidation
+      ## When the cache fails
+    facts: [cache.ttl_seconds, cache.store]
+    relations:
+      - type: depends_on
+        targets: [api_contract, database]
+        why: Caches sit in front of endpoints or queries.
+
+  - category: messaging
+    purpose: Queues, topics, event schemas and delivery guarantees.
+    when: Write one per event or topic that another component consumes.
+    questions:
+      - Which event or message is it, and when is it published?
+      - What does its payload contain, and how is it versioned?
+      - Who publishes it, and who consumes it?
+      - Which delivery guarantee applies (at least once, ordered)?
+      - How do consumers handle duplicates and failures?
+    template: |
+      ## Event
+      ## Payload
+      ## Producers and consumers
+      ## Delivery and ordering
+      ## Failures and retries
+    facts: [event.name, event.topic]
+    relations:
+      - type: depends_on
+        targets: [data_model]
+        why: Events carry the data model's entities and state changes.
+
+  - category: background_jobs
+    purpose: Workers, scheduled jobs, retries and idempotency.
+    when: Write one per job or worker whose timing or failures matter to others.
+    questions:
+      - What does the job do, and what triggers it (schedule, event, request)?
+      - How often does it run, and how long may it take?
+      - Is it idempotent, and how is it retried?
+      - What happens to the work when it fails?
+      - How is it monitored?
+    template: |
+      ## Job
+      ## Trigger and schedule
+      ## Idempotency and retries
+      ## Failures
+      ## Monitoring
+    facts: [job.schedule, job.max_retries]
+    relations:
+      - type: depends_on
+        targets: [messaging, database]
+        why: Jobs consume events or work through stored records.
+
+  - category: integration
+    purpose: External providers and services, with their contracts, timeouts and retries.
+    when: Write one per provider or external service the product calls or receives calls from.
+    questions:
+      - Which provider is it, and what does the product use it for?
+      - Which endpoints or SDK calls are used, and with which credentials?
+      - Which timeouts, rate limits and quotas apply?
+      - How are errors and timeouts retried or reported?
+      - How is it tested (sandbox, test accounts)?
+      - What happens when the provider is down?
+    template: |
+      ## Provider and purpose
+      ## Calls used
+      ## Limits and timeouts
+      ## Errors and retries
+      ## Testing
+      ## When the provider is down
+    facts: [provider.name, provider.timeout_seconds]
+    relations:
+      - type: depends_on
+        targets: [data_model]
+        why: Provider data is mapped onto the product's data model.
+
+  - category: auth
+    purpose: Sign-in, tokens, sessions, roles and permissions.
+    when: Write one for the sign-in flow and one per permission model that features rely on.
+    questions:
+      - How do users and services authenticate?
+      - Which tokens or sessions exist, and how long do they last?
+      - Which roles and permissions exist, and who grants them?
+      - How are permissions checked in code?
+      - What happens when a token expires or is revoked?
+    template: |
+      ## Authentication
+      ## Tokens and sessions
+      ## Roles and permissions
+      ## Checks in code
+    facts: [auth.token_ttl_minutes, auth.provider]
+    relations:
+      - type: implements
+        targets: [security]
+        why: Sign-in and permissions put the security rules into practice.
+
+  - category: performance
+    purpose: Latency budgets, load, capacity and how the system scales.
+    when: Write one per budget or scaling rule that a change could break.
+    questions:
+      - Which latency or throughput budget applies, with numbers?
+      - What load is expected, at peak and on average?
+      - How does the system scale, and what is the bottleneck?
+      - How is performance measured and alerted on?
+      - What degrades first under load?
+    template: |
+      ## Budget
+      ## Expected load
+      ## Scaling
+      ## Measurement
+    facts: [latency.p95_ms, load.peak_rps]
+    relations:
+      - type: depends_on
+        targets: [architecture, database, caching]
+        why: Budgets and scaling depend on the architecture, the queries and the caches.
+
+  - category: operations
+    purpose: Deployment, infrastructure, logs, metrics, alerts and runbooks.
+    when: Write one per service or runbook that someone on call needs.
+    questions:
+      - Where and how does the service run?
+      - Which logs, metrics and traces exist, and where are they?
+      - Which alerts fire, and what should the person on call do?
+      - How is it deployed and rolled back?
+      - Who owns it, and how are incidents escalated?
+    template: |
+      ## Runtime
+      ## Observability
+      ## Alerts and runbook
+      ## Deployment and rollback
+      ## Ownership
+    facts: [service.name, service.owner_team]
+    relations:
+      - type: depends_on
+        targets: [architecture, build_release]
+        why: Operations follow the architecture and the release pipeline.
+
+  # Frontend and mobile
+  - category: client_architecture
+    purpose: How the web, iOS or Android app is structured, with its modules, layers and patterns.
+    when: Write one per app, and one per module with rules of its own.
+    questions:
+      - Which modules or layers does the app have, and what does each own?
+      - Which architecture pattern is used (for example MVVM or Redux)?
+      - How does data flow from the API to the screen?
+      - Where does new code of a given kind go?
+      - Which libraries are central to the app?
+    template: |
+      ## Modules and layers
+      ## Pattern
+      ## Data flow
+      ## Where new code goes
+    facts: [app.min_os_version, app.language]
+    relations:
+      - type: implements
+        targets: [technical_decision]
+        why: The app's structure puts technical decisions into practice.
+
+  - category: client_behavior
+    purpose: What a screen or flow does in the app, with its states, errors and edge cases.
+    when: Write one per screen or flow whose behavior QA tests or other platforms must match.
+    questions:
+      - Which screen or flow is it, and how does the user get there?
+      - What does it show in each state (empty, loading, error, success)?
+      - What does each action do, and what does it call?
+      - How are errors and offline situations handled?
+      - What differs between web, iOS and Android?
+      - Which business rules does it enforce on the client?
+    template: |
+      ## Screen or flow
+      ## States
+      ## Actions
+      ## Errors and offline
+      ## Platform differences
+    relations:
+      - type: implements
+        targets: [ux_design, business_rule]
+        why: Screens implement the designed flows and enforce business rules.
+      - type: depends_on
+        targets: [api_contract]
+        why: Screens load and submit data through the API.
+
+  - category: ui_components
+    purpose: Shared components, design tokens, theming and usage rules.
+    when: Write one per shared component or token set that screens reuse.
+    questions:
+      - Which component or token set is it, and where does it live?
+      - When should it be used, and when not?
+      - Which variants and states does it have?
+      - How does it handle accessibility and theming?
+      - Where is its design source?
+    template: |
+      ## Component
+      ## When to use it
+      ## Variants and states
+      ## Accessibility and theming
+    relations:
+      - type: implements
+        targets: [ux_design]
+        why: Components realize the design system.
+
+  - category: state_management
+    purpose: Where state lives in the app, how it changes and how screens stay in sync.
+    when: Write one per store or shared state that several screens use.
+    questions:
+      - Which state is it, and where does it live?
+      - Who may change it, and how?
+      - How does it stay in sync with the server?
+      - When is it reset or persisted?
+      - How do screens observe it?
+    template: |
+      ## State
+      ## Changes
+      ## Server sync
+      ## Persistence and reset
+    relations:
+      - type: depends_on
+        targets: [client_architecture]
+        why: State lives where the app architecture puts it.
+
+  - category: navigation
+    purpose: Routes, screen navigation, deep links and universal links.
+    when: Write one per navigation graph or link format that others link to.
+    questions:
+      - Which routes or screens exist, and how are they reached?
+      - Which deep or universal links exist, and what do they open?
+      - What happens when a link targets missing data or a signed-out user?
+      - How is the back stack handled?
+    template: |
+      ## Routes
+      ## Deep links
+      ## Missing data and sign-in
+      ## Back navigation
+    facts: [link.scheme]
+    relations:
+      - type: depends_on
+        targets: [ux_design]
+        why: Routes follow the designed flows.
+
+  - category: client_networking
+    purpose: How the app calls the backend, with its clients, timeouts, retries and auth tokens.
+    when: Write one per API client or networking rule the app follows.
+    questions:
+      - Which client or library makes the calls, and how is it configured?
+      - Which timeouts and retries apply?
+      - How are auth tokens attached and refreshed?
+      - How are errors mapped to what the user sees?
+      - What happens without a connection?
+      - Which API contracts does it call?
+    template: |
+      ## Client
+      ## Timeouts and retries
+      ## Authentication
+      ## Errors
+      ## Offline
+    facts: [http.timeout_seconds, http.max_retries]
+    relations:
+      - type: depends_on
+        targets: [api_contract, auth]
+        why: The client calls the endpoints of the API contract with the tokens auth defines.
+
+  - category: local_storage
+    purpose: What the app stores on the device, how it caches, works offline and syncs.
+    when: Write one per store on the device, such as a database, a key-value store or files.
+    questions:
+      - What is stored on the device, and where?
+      - Is any of it sensitive, and how is it protected?
+      - How long is it kept, and when is it cleared?
+      - How does it sync with the server, and how are conflicts resolved?
+      - How is the schema migrated between app versions?
+    template: |
+      ## What is stored
+      ## Protection
+      ## Lifetime
+      ## Sync and conflicts
+      ## Migrations
+    facts: [storage.engine]
+    relations:
+      - type: depends_on
+        targets: [data_model, security]
+        why: Stored data mirrors the data model and follows the privacy rules.
+
+  - category: push_background
+    purpose: Notifications, background refresh and app lifecycle handling.
+    when: Write one per notification type or background task.
+    questions:
+      - Which notification or background task is it, and what triggers it?
+      - What does the user see, and what happens when they tap it?
+      - Which permissions does it need, and what if they are denied?
+      - How does it behave when the app is closed or in the background?
+      - How is it tested?
+    template: |
+      ## Trigger
+      ## What the user sees
+      ## Permissions
+      ## App states
+      ## Testing
+    relations:
+      - type: depends_on
+        targets: [messaging, api_contract]
+        why: Notifications are triggered by backend events or endpoints.
+
+  - category: accessibility
+    purpose: Screen readers, contrast, dynamic type and keyboard support.
+    when: Write one per accessibility rule or audit that screens must meet.
+    questions:
+      - Which standard or level applies (for example WCAG 2.2 AA)?
+      - How are screens labeled for screen readers?
+      - How are contrast, text size and motion handled?
+      - How does keyboard or switch navigation work?
+      - How is accessibility tested?
+    template: |
+      ## Standard
+      ## Screen readers
+      ## Contrast, text size and motion
+      ## Keyboard
+      ## Testing
+    facts: [a11y.standard]
+    relations:
+      - type: depends_on
+        targets: [ui_components, ux_design]
+        why: Accessibility rules apply to the components and the designed flows.
+
+  - category: localization
+    purpose: Languages, translations and formats for dates, numbers and currency.
+    when: Write one per app or language rule.
+    questions:
+      - Which languages and regions are supported?
+      - Where do translations live, and how are they updated?
+      - How are dates, numbers and currency formatted?
+      - What happens with missing translations?
+      - Are there right-to-left or plural rules to follow?
+    template: |
+      ## Languages
+      ## Translations
+      ## Formats
+      ## Missing translations
+    facts: [l10n.default_locale]
+    relations:
+      - type: depends_on
+        targets: [ux_design]
+        why: Translated texts and formats belong to the designed screens.
+
+  - category: app_release
+    purpose: App store and web releases, versioning, feature flags and rollouts.
+    when: Write one per app's release process, and one per feature flag that others rely on.
+    questions:
+      - How is the app versioned and built for release?
+      - Who approves a release, and how is it submitted?
+      - How are rollouts staged, and how are they stopped?
+      - Which feature flags exist, and who controls them?
+      - How long are old versions supported?
+    template: |
+      ## Versioning
+      ## Approval and submission
+      ## Staged rollout
+      ## Feature flags
+      ## Supported versions
+    facts: [app.version, rollout.percent]
+    relations:
+      - type: depends_on
+        targets: [build_release]
+        why: App releases go through the build and CI pipeline.
+
+  # QA
+  - category: qa_scenario
+    purpose: Test cases with steps and expected results.
+    when: Write one per scenario that checks a business rule, acceptance criteria, an API contract or an integration.
+    questions:
+      - Which rule, criteria or contract does it check?
+      - Which setup and test data does it need?
+      - What are the steps?
+      - What is the expected result at each step?
+      - Which platforms and environments does it run on?
+      - Is it automated, and where?
+    template: |
+      ## Validates
+      ## Setup and data
+      ## Steps
+      ## Expected results
+      ## Platforms and automation
+    facts: [test.automated]
+    relations:
+      - type: validates
+        targets: [business_rule, acceptance_criteria, api_contract, integration]
+        why: A scenario checks a rule, criteria, a contract or an integration with steps and expected results.
+      - type: depends_on
+        targets: [test_environment]
+        why: It runs with known test data and environments.
+
+  - category: test_plan
+    purpose: What will be tested for a release or feature, how and by whom.
+    when: Write one per release or large feature.
+    questions:
+      - Which release or feature does it cover?
+      - What is in and out of scope for testing?
+      - Which kinds of testing are planned (manual, automated, exploratory)?
+      - Who tests what, and when?
+      - What are the exit criteria?
+    template: |
+      ## Coverage
+      ## Out of scope
+      ## Approach
+      ## Who and when
+      ## Exit criteria
+    relations:
+      - type: depends_on
+        targets: [acceptance_criteria, scope]
+        why: The plan covers the release's scope and its acceptance criteria.
+
+  - category: test_environment
+    purpose: Test accounts, data sets, devices and environments.
+    when: Write one per environment or test data set that others use.
+    questions:
+      - Which environment or data set is it, and where is it?
+      - Which test accounts exist, and how does someone get access?
+      - How is the data reset or refreshed?
+      - Which devices or browsers are covered?
+      - What does it not support?
+    template: |
+      ## Environment
+      ## Accounts and access
+      ## Data and reset
+      ## Devices and browsers
+      ## Limitations
+    facts: [env.name, env.url]
+    relations:
+      - type: depends_on
+        targets: [integration, operations]
+        why: Environments use provider sandboxes and the infrastructure operations runs.
+
+  - category: known_issue
+    purpose: A known bug or limitation, its impact and any workaround.
+    when: Write one per issue that users, support or other teams will run into.
+    questions:
+      - What goes wrong, and how is it reproduced?
+      - Who is affected, and how badly?
+      - Is there a workaround?
+      - Which ticket tracks it, and when is a fix expected?
+      - Which platforms and versions are affected?
+    template: |
+      ## Problem
+      ## Impact
+      ## Workaround
+      ## Tracking and fix
+    facts: [issue.ticket, issue.severity]
+    relations:
+      - type: depends_on
+        targets: [client_behavior, api_contract, integration]
+        why: An issue is usually a gap in a screen, an endpoint or a provider.
+
+roles:
+  - role: product-manager
+    categories: [product_goal, user_need, scope, business_rule, product_decision, acceptance_criteria, ux_design]
+    start:
+      - Write the product goal and the users it serves, so every other item can point back to them.
+      - Turn each rule the product must enforce into its own business rule, with its values as facts.
+      - Write acceptance criteria for each feature in the current scope.
+      - Record product decisions with the options you rejected and why.
+
+  - role: engineering-manager
+    categories: [architecture, code_structure, technical_decision, dev_workflow, build_release, testing_strategy, security, technical_constraint]
+    start:
+      - Describe the architecture and the code structure, so contributors know where things live.
+      - Record the main technical decisions and constraints, with their values as facts.
+      - Write down the development workflow and what CI checks.
+      - Approve or reject the relationships Contexta finds in submitted context.
+
+  - role: backend-developer
+    categories: [api_contract, data_model, database, integration, architecture, background_jobs, messaging, auth, caching, performance]
+    start:
+      - Write an API contract for each endpoint you own, with its errors.
+      - Describe the data model and the database tables behind it.
+      - Document each third-party integration with its timeouts and retries as facts.
+      - Generate first drafts with the agent instructions on the Context guide page, then check them.
+
+  - role: frontend-developer
+    categories: [client_behavior, client_networking, ui_components, state_management, navigation, client_architecture, accessibility, localization]
+    start:
+      - Describe each screen or flow you own, with its states and errors.
+      - Write how the web app calls the API and which contracts it depends on.
+      - Document shared components and the rules for using them.
+      - Generate first drafts with the agent instructions on the Context guide page, then check them.
+
+  - role: ios-developer
+    categories: [client_behavior, client_networking, client_architecture, local_storage, push_background, navigation, app_release, accessibility]
+    start:
+      - Describe each screen or flow you own on iOS, with its states and errors.
+      - Write how the app calls the API, with timeouts, retries and tokens as facts.
+      - Document what the app stores on the device and how it syncs.
+      - Generate first drafts with the agent instructions on the Context guide page, then check them.
+
+  - role: android-developer
+    categories: [client_behavior, client_networking, client_architecture, local_storage, push_background, navigation, app_release, accessibility]
+    start:
+      - Describe each screen or flow you own on Android, with its states and errors.
+      - Write how the app calls the API, with timeouts, retries and tokens as facts.
+      - Document what the app stores on the device and how it syncs.
+      - Generate first drafts with the agent instructions on the Context guide page, then check them.
+
+  - role: qa-engineer
+    categories: [qa_scenario, test_plan, test_environment, known_issue, acceptance_criteria]
+    start:
+      - Write a QA scenario for each business rule, acceptance criteria and API contract, and declare what it validates.
+      - Describe the test environments and test accounts others need.
+      - Record known issues with their impact and workaround.
+
+  - role: designer
+    categories: [ux_design, ui_components, user_need, accessibility, localization]
+    start:
+      - Describe each user flow with its screens and states, and link the designs.
+      - Document shared components and design tokens.
+      - Write down the accessibility rules every screen must meet.
+
+  - role: devops-engineer
+    categories: [operations, build_release, performance, security, dependencies, technical_constraint]
+    start:
+      - Write a runbook for each service, with its alerts and how to roll back.
+      - Describe the CI pipeline and the environments a change goes through.
+      - Record performance budgets and limits as facts.
+
+  - role: general
+    categories: [product_decision, technical_decision, technical_constraint, known_issue]
+    start:
+      - Pick the categories closest to your work; each category's guide lists the questions to answer.
+      - Write one small item per decision, rule or constraint, with its values as facts.
+      - Mention the IDs of related items; the PM or EM approves the relationships Contexta finds.

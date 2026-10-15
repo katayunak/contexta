@@ -294,6 +294,15 @@ func (st featureState) mergeBlockers() []string {
 			out = append(out, "Conflict with main: "+msg+".")
 		}
 	}
+	var undecided []string
+	for _, h := range st.heads {
+		if n := h.UndecidedRelations(); n > 0 && st.feature.Status == domain.FeatureOpen && h.Status == domain.StatusAwaitingMerge {
+			undecided = append(undecided, fmt.Sprintf("%s (%s)", h.ID, plural(n, "relationship", "relationships")))
+		}
+	}
+	if len(undecided) > 0 {
+		out = append(out, "Relationships to decide: "+strings.Join(undecided, ", ")+". The Product Manager or the supervisor must accept or reject them first.")
+	}
 	if len(st.heads) == 0 && len(st.openWork) == 0 {
 		out = append(out, "There are no approved changes to merge yet.")
 	}

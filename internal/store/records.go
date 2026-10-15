@@ -43,6 +43,17 @@ type contributionRecord struct {
 	MergedAt            *time.Time           `json:"mergedAt,omitempty"`
 	MergedBy            string               `json:"mergedBy,omitempty"`
 	PullRequest         *pullRequestRecord   `json:"pullRequest,omitempty"`
+	RelationProposals   []proposalRecord     `json:"relationProposals,omitempty"`
+}
+
+type proposalRecord struct {
+	Type      string     `json:"type"`
+	Target    string     `json:"target"`
+	Sources   []string   `json:"sources"`
+	Reasons   []string   `json:"reasons,omitempty"`
+	Status    string     `json:"status"`
+	DecidedBy string     `json:"decidedBy,omitempty"`
+	DecidedAt *time.Time `json:"decidedAt,omitempty"`
 }
 
 type reviewRecord struct {
@@ -186,6 +197,17 @@ func contributionFromDomain(c domain.Contribution) contributionRecord {
 	if c.PullRequest != nil {
 		rec.PullRequest = &pullRequestRecord{Provider: c.PullRequest.Provider, Number: c.PullRequest.Number, URL: c.PullRequest.URL, Branch: c.PullRequest.Branch}
 	}
+	for _, p := range c.RelationProposals {
+		pr := proposalRecord{Type: string(p.Type), Target: p.Target, Reasons: p.Reasons, Status: string(p.Status), DecidedBy: p.DecidedBy}
+		for _, src := range p.Sources {
+			pr.Sources = append(pr.Sources, string(src))
+		}
+		if p.DecidedAt != nil {
+			at := p.DecidedAt.UTC()
+			pr.DecidedAt = &at
+		}
+		rec.RelationProposals = append(rec.RelationProposals, pr)
+	}
 	return rec
 }
 
@@ -220,6 +242,23 @@ func (rec contributionRecord) toDomain() (domain.Contribution, error) {
 	}
 	if rec.PullRequest != nil {
 		c.PullRequest = &domain.PullRequestRef{Provider: rec.PullRequest.Provider, Number: rec.PullRequest.Number, URL: rec.PullRequest.URL, Branch: rec.PullRequest.Branch}
+	}
+	for i, pr := range rec.RelationProposals {
+		p := domain.RelationProposal{
+			Type:      domain.RelationType(pr.Type),
+			Target:    pr.Target,
+			Reasons:   pr.Reasons,
+			Status:    domain.ProposalStatus(pr.Status),
+			DecidedBy: pr.DecidedBy,
+			DecidedAt: pr.DecidedAt,
+		}
+		for _, src := range pr.Sources {
+			p.Sources = append(p.Sources, domain.ProposalSource(src))
+		}
+		if !p.Type.Valid() || !domain.ValidItemID(p.Target) || !p.Status.Valid() {
+			return c, fmt.Errorf("relationProposals[%d] is invalid", i)
+		}
+		c.RelationProposals = append(c.RelationProposals, p)
 	}
 	switch {
 	case !domain.ValidItemID(c.ID):
