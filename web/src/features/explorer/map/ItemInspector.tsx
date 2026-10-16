@@ -1,4 +1,5 @@
 import { ArrowRight, TriangleAlert, X } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { ItemSummary, LinkView, RelationType } from '../../../api/types';
 import { capabilityName } from '../../../components/items/CapabilityOptions';
@@ -16,12 +17,14 @@ interface ItemInspectorProps {
   itemsById: Map<string, ItemSummary>;
   onSelect: (id: string) => void;
   onClose: () => void;
+  /** Extra details shown before the relationships. */
+  children?: ReactNode;
 }
 
 const relationOrder: RelationType[] = ['depends_on', 'implements', 'validates'];
 
 /** A compact view of the selected map item, with its relationships. */
-export function ItemInspector({ item, links, itemsById, onSelect, onClose }: ItemInspectorProps) {
+export function ItemInspector({ item, links, itemsById, onSelect, onClose, children }: ItemInspectorProps) {
   const { product } = useShell();
   const outgoing = links.filter((l) => l.from === item.id);
   const incoming = links.filter((l) => l.to === item.id);
@@ -38,7 +41,8 @@ export function ItemInspector({ item, links, itemsById, onSelect, onClose }: Ite
 
       <div>
         <p className={styles.id}>
-          {item.id} · v{item.version}
+          {item.id}
+          {item.version > 0 && ` · v${item.version}`}
         </p>
         <h3 id="inspector-title" className={styles.title}>
           {item.title}
@@ -72,6 +76,8 @@ export function ItemInspector({ item, links, itemsById, onSelect, onClose }: Ite
       <Link to={`/p/${product.id}/items/${item.id}`} className={styles.open}>
         Open full details <ArrowRight size={14} aria-hidden="true" />
       </Link>
+
+      {children}
 
       <section aria-labelledby="inspector-relations">
         <h4 id="inspector-relations" className={styles.sectionTitle}>

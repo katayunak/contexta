@@ -1,6 +1,6 @@
 # Proposal: context guide and context graph
 
-Status: **approved**. M4 (context guide and relationship approval) is implemented and its tests pass. M5 (context graph) is not started.
+Status: **approved**. M4 (context guide and relationship approval) is merged and its tests pass. M5 (context graph) is implemented on `feature/context-graph` (from `main`), and its tests pass.
 
 Final decisions: in-app guide editing comes later; merging waits until every found relationship is decided; contributors can add weak suggestions as their own relationships. During M4, two details were settled: a revision only proposes the mentions it adds (its base was already approved), and seed products get their guide file at first start, like existing products, instead of a copy in `seed/`.
 
@@ -145,6 +145,15 @@ The agent instructions are a Markdown document built only from data. Contexta ma
 ## 2. Context graph
 
 This part is unchanged from the first proposal. Ghosts come from main only.
+
+Settled while building M5:
+
+- **Capabilities section.** No item belongs to it (items sit in their category's section), so its node shows the number of capabilities, and selecting it lists each capability with its items or "No approved context".
+- **Selecting a section** also opens a small panel listing its items (and its ghosts), next to highlighting them.
+- **Ghost links.** With drafts on, the relationships a proposed item declares to approved items are drawn as faded links.
+- **Wheel.** Scrolling pans and Ctrl/⌘ + scroll (or a trackpad pinch) zooms, so the page never zooms by accident.
+- **No overlaps.** Spacing along an arc depends on direction (boxes are wider than tall), and the section ring and first arc are the smallest radii an exact box test accepts; see `radialLayout.ts`.
+- **Filters** hide items and relayout; section nodes then show "3 of 8". Turning relationships off never moves a node.
 
 ### API
 

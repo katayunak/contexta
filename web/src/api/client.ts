@@ -55,6 +55,19 @@ export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> 
   return request<T>('GET', path, undefined, signal);
 }
 
+/** Fetches a text resource, such as an item's stored Markdown file. Errors arrive as JSON. */
+export async function apiGetText(path: string, signal?: AbortSignal): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(path, { signal, headers: currentActor ? { [ACTOR_HEADER]: currentActor } : {} });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw new ApiError(0, 'network_error', unreachable);
+  }
+  if (!response.ok) return parseResponse<string>(response);
+  return response.text();
+}
+
 export async function apiSend<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
   return request<T>(method, path, body);
 }

@@ -12,7 +12,8 @@
   background: var(--bg-sunken);
 }
 
-.toggle button {
+.toggle button,
+.toggle a {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -24,6 +25,14 @@
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 550;
+}
+
+.toggle a {
+  text-decoration: none;
+}
+
+.toggle a:hover {
+  color: var(--text);
 }
 
 .toggle button[aria-pressed='true'] {

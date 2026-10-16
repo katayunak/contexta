@@ -91,7 +91,8 @@ export function ContextMap({ items, links, layout, selectedId, onSelect }: Conte
   );
 }
 
-function NodeMarkers({ item }: { item: ItemSummary }) {
+/** Small icons for an item's stale links, revision in progress, certainty and lifecycle. */
+export function NodeMarkers({ item }: { item: ItemSummary }) {
   return (
     <span className={styles.markers} aria-hidden="true">
       {item.staleLinkCount > 0 && (

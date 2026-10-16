@@ -417,3 +417,70 @@ func TestGuideAndRelationshipsOverHTTP(t *testing.T) {
 	}
 	expectError(t, api.do("POST", path+"/relations", "marcus-lee", `{"type":"depends_on","target":"BR-999"}`), http.StatusUnprocessableEntity, "validation_failed")
 }
+
+func TestContextGraphOverHTTP(t *testing.T) {
+	api := newAPI(t)
+
+	type graph struct {
+		Center struct {
+			Revision  int `json:"revision"`
+			ItemCount int `json:"itemCount"`
+			Health    struct {
+				Level string `json:"level"`
+			} `json:"health"`
+		} `json:"center"`
+		Sections []struct {
+			ID      string   `json:"id"`
+			ItemIDs []string `json:"itemIds"`
+		} `json:"sections"`
+		Items []struct {
+			ID      string `json:"id"`
+			Section string `json:"section"`
+			Ghost   bool   `json:"ghost"`
+		} `json:"items"`
+		Links []struct {
+			From  string `json:"from"`
+			Ghost bool   `json:"ghost"`
+		} `json:"links"`
+	}
+	ghostCount := func(g graph) int {
+		n := 0
+		for _, it := range g.Items {
+			if it.Ghost {
+				n++
+			}
+		}
+		return n
+	}
+
+	rec := api.do("GET", "/api/products/bill/context-graph", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("context graph: %d %s", rec.Code, rec.Body.String())
+	}
+	g := decode[graph](t, rec)
+	if g.Center.ItemCount != 22 || g.Center.Revision != 1 || g.Center.Health.Level != "attention" || len(g.Sections) != 10 ||
+		len(g.Items) != 22 || ghostCount(g) != 0 || len(g.Links) == 0 {
+		t.Fatalf("unexpected graph: %+v", g.Center)
+	}
+
+	g = decode[graph](t, api.do("GET", "/api/products/bill/context-graph?drafts=true", "", ""))
+	if ghostCount(g) != 2 || g.Center.ItemCount != 22 {
+		t.Fatalf("drafts=true adds ghosts without counting them: %+v", g.Items)
+	}
+	expectError(t, api.do("GET", "/api/products/bill/context-graph?drafts=maybe", "", ""), http.StatusBadRequest, "bad_request")
+	expectError(t, api.do("GET", "/api/products/missing/context-graph", "", ""), http.StatusNotFound, "not_found")
+
+	rec = api.do("GET", "/api/products/bill/items/QA-002/file", "", "")
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/markdown; charset=utf-8" ||
+		!strings.HasPrefix(rec.Body.String(), "---\nid: QA-002\n") || !strings.Contains(rec.Body.String(), "## Scenarios") {
+		t.Fatalf("raw file: %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("raw files are never sniffed")
+	}
+	e := expectError(t, api.do("GET", "/api/products/bill/items/BR-004/file", "", ""), http.StatusNotFound, "not_found")
+	if !strings.Contains(e.Error.Message, "until it is merged") {
+		t.Fatalf("a proposed item has no file yet: %s", e.Error.Message)
+	}
+	expectError(t, api.do("GET", "/api/products/bill/items/BR-999/file", "", ""), http.StatusNotFound, "not_found")
+}

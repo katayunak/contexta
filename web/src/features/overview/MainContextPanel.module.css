@@ -17,6 +17,13 @@
   gap: 16px;
 }
 
+.actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .title {
   font-size: 17px;
   font-weight: 650;

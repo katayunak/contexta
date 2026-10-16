@@ -51,6 +51,12 @@ A feature's content stays in its contributions until it is merged; items are nev
 
 `domain.FindRelations` extracts declared and mentioned relationships; `domain.RefreshProposals` merges them with earlier decisions on import and submit; `domain.SuggestRelations` computes the weaker suggestions on request (`POST …/relation-suggestions`). `Contribution.DecideRelation` and `AddLeadRelation` enforce who may decide and when, and `prepareMerge`, `MergeAll` and the feature merge blockers refuse a merge while proposals are undecided. `guide.Instructions` renders the agent instructions from the product, role guide and approved items (`GET …/guide/roles/{role}`).
 
+## Context graph
+
+`GET …/context-graph` (`app.ContextGraph`) refreshes the main context like the Overview does, then returns its center (revision, health, counts), its sections with their item IDs, the approved active items with their section, and the links among them. With `drafts=true`, proposed new items on main are added as ghosts with the relationships they declare; ghosts never change sections or the center. `GET …/items/{id}/file` returns the item's Markdown file as stored on disk (`store.ItemFile`), not re-rendered.
+
+The page lays the graph out with `radialLayout.ts`, a pure, deterministic function: sections on a ring with slices proportional to their items, items on arcs inside their slice. It renders like the Explorer map (HTML buttons over an SVG edge layer) inside one stage that pans and zooms with a CSS transform.
+
 ## Identity and security
 
 - There is no authentication. The acting person comes from a header and must exist; the domain enforces membership, lead, reviewer and supervisor (merge) rules. Replace the header with a session identity before any shared deployment.
