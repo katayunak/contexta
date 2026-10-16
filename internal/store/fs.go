@@ -226,6 +226,23 @@ func (s *FS) SaveItem(ctx context.Context, it domain.Item) error {
 	return writeFileAtomic(filepath.Join(dir, "items", it.ID+".md"), data)
 }
 
+// ItemFile returns an official item's file exactly as stored: frontmatter
+// plus body, not re-rendered.
+func (s *FS) ItemFile(ctx context.Context, productID, itemID string) ([]byte, error) {
+	dir, err := s.productDir(productID)
+	if err != nil {
+		return nil, err
+	}
+	if !domain.ValidItemID(itemID) {
+		return nil, fmt.Errorf("item %q: %w", itemID, domain.ErrNotFound)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "items", itemID+".md"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("item %s has no file: %w", itemID, domain.ErrNotFound)
+	}
+	return data, err
+}
+
 // Generation record
 
 func (s *FS) GenerationRecord(ctx context.Context, productID string) (*domain.GenerationRecord, error) {

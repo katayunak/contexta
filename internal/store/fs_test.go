@@ -123,6 +123,29 @@ func TestItemsPersistAsMarkdownFiles(t *testing.T) {
 	}
 }
 
+func TestItemFilesAreReadAsStored(t *testing.T) {
+	st, _ := emptyStore(t)
+	file := []byte("---\n# edited by hand\nid: BR-001\n---\n\nBody\n")
+	path := filepath.Join(st.Root(), "products", "bill", "items", "BR-001.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, file, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := st.ItemFile(ctx, "bill", "BR-001"); err != nil || string(data) != string(file) {
+		t.Fatalf("the file is returned verbatim: %q %v", data, err)
+	}
+	for _, id := range []string{"BR-002", "../people", "br-001", ""} {
+		if _, err := st.ItemFile(ctx, "bill", id); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("item %q: expected not found, got %v", id, err)
+		}
+	}
+	if _, err := st.ItemFile(ctx, "../etc", "BR-001"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("product IDs are checked: %v", err)
+	}
+}
+
 func TestInvalidProductIDsAreNotFound(t *testing.T) {
 	st, _ := emptyStore(t)
 	for _, id := range []string{"../etc", "Bill", "missing"} {

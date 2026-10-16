@@ -8,6 +8,7 @@ Contexta keeps product knowledge consistent across a team. Each **product** (for
 | Overview | Brief, team, status and the generated main context: sources, conflicts, gaps, open questions |
 | Team & Roles | Product-specific members and roles (templates plus custom); designate the PM and supervisor |
 | Context Explorer | Browse by capability as a list or a map; filter; inspect items and their relationships |
+| Context graph | The main context at the center, its sections around it and the approved items that build each one, with their relationships; filter by platform and capability, show drafts as faded ghosts, inspect an item's content or its raw file. A list view shows the same content as text |
 | My work | **Add context**: upload or paste files in Shared, Backend, Frontend, Android or iOS sections, one draft per file. Or write drafts with references, facts, relationships, assumptions and open questions; submit for review. A Guide panel shows the category's questions and template. Follow your contributions to the merge, and see reviews assigned to you and your feature branches |
 | Context guide | Per role: the categories to write first, the questions each answers and its template, plus **agent instructions** to copy into your own coding agent (Claude Code, Cursor, Copilot) so it drafts context files from your code. Each product has its own guide file, started from the base guide |
 | Feature branches | Separate lines of context for features in progress, started from main. Everyone adds context per platform; approved contributions join the feature's context at once. Shows changes and conflicts vs main and the feature's context. The supervisor merges or closes a feature |
@@ -66,7 +67,7 @@ There is no sign-in yet. Choose who you are acting as in the top bar; the server
 - **No GitHub integration.** Approved content is stored as Markdown files, but no branches, commits or pull requests are created. Contributions show "no pull request". "Merge into main" is a step inside Contexta, not a Git merge, and feature branches are not Git branches.
 - **No MCP or agent API**, and **no AI inside Contexta**: the main context, the agent instructions and the relationships Contexta finds are all built deterministically from data. The agent instructions are text for *your* coding agent; Contexta never calls one.
 - Single-process file storage. Writes are serialized in memory, so do not run several servers on one data directory.
-- The web bundle is about 675 kB (mostly Markdown rendering), so Vite warns about chunk size.
+- The web bundle is about 700 kB (mostly Markdown rendering), so Vite warns about chunk size.
 - A product's guide is edited in its `guide.yaml` file (in Git); there is no in-app guide editor yet.
 
 ## Documentation

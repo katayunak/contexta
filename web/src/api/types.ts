@@ -298,6 +298,55 @@ export interface Graph {
   edges: LinkView[];
 }
 
+/** The main context's coverage of one capability. */
+export interface CapabilityCoverage {
+  id: string;
+  name: string;
+  description: string;
+  itemIds: string[];
+  missing: boolean;
+}
+
+/** The main context at the center of the context graph. */
+export interface GraphCenter {
+  revision: number;
+  generatedAt: string;
+  trigger: string;
+  itemCount: number;
+  health: Health;
+  conflicts: number;
+  staleLinks: number;
+  gaps: number;
+}
+
+/** A main-context section. itemIds lists its approved items; ghosts never count. */
+export interface GraphSection {
+  id: SectionId;
+  title: string;
+  missing: boolean;
+  itemIds: string[];
+  /** Set for the capabilities section only. */
+  capabilities?: CapabilityCoverage[];
+}
+
+/** An item and the section it builds. Ghosts are proposed new items on main, never part of the main context. */
+export interface GraphItem extends ItemSummary {
+  section: SectionId;
+  ghost: boolean;
+}
+
+/** A relationship between graph items; ghost links are declared by a proposed item. */
+export interface GraphLink extends LinkView {
+  ghost?: boolean;
+}
+
+export interface ContextGraph {
+  center: GraphCenter;
+  sections: GraphSection[];
+  items: GraphItem[];
+  links: GraphLink[];
+}
+
 export interface ItemFields {
   title: string;
   summary: string;
@@ -417,7 +466,7 @@ export interface MainContext {
       staleLinks: number;
     }[];
   }[];
-  capabilities: { id: string; name: string; description: string; itemIds: string[]; missing: boolean }[];
+  capabilities: CapabilityCoverage[];
   assumptions: NoteView[];
   openQuestions: NoteView[];
   conflicts: { key: string; claims: { itemId: string; itemTitle: string; version: number; value: string }[] }[];

@@ -11,7 +11,9 @@ export interface RecordedCall {
 
 export interface MockResponse {
   status?: number;
-  body: unknown;
+  body?: unknown;
+  /** A plain-text body, such as an item's Markdown file, instead of JSON. */
+  text?: string;
 }
 
 /** A route is a fixed JSON body, or a function of the request. */
@@ -41,6 +43,9 @@ export function mockApi(routes: Record<string, Route>) {
       return json({ error: { code: 'not_found', message: `No mock for ${method} ${url.pathname}` } }, 404);
     }
     const result: MockResponse = typeof route === 'function' ? (route as (c: RecordedCall) => MockResponse)(call) : { body: route };
+    if (result.text !== undefined) {
+      return new Response(result.text, { status: result.status ?? 200, headers: { 'Content-Type': 'text/markdown; charset=utf-8' } });
+    }
     return json(result.body, result.status ?? 200);
   });
   vi.stubGlobal('fetch', fetchMock);

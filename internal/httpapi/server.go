@@ -59,9 +59,11 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /api/products/{product}/main-context", h.mainContext)
 	mux.HandleFunc("POST /api/products/{product}/main-context/regenerate", h.regenerateMainContext)
 	mux.HandleFunc("GET /api/products/{product}/graph", h.graph)
+	mux.HandleFunc("GET /api/products/{product}/context-graph", h.contextGraph)
 
 	mux.HandleFunc("GET /api/products/{product}/items", h.listItems)
 	mux.HandleFunc("GET /api/products/{product}/items/{item}", h.getItem)
+	mux.HandleFunc("GET /api/products/{product}/items/{item}/file", h.itemFile)
 	mux.HandleFunc("POST /api/products/{product}/items/{item}/verify-link", h.verifyLink)
 	mux.HandleFunc("POST /api/products/{product}/items/{item}/archive", h.archiveItem)
 

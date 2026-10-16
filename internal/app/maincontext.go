@@ -160,7 +160,6 @@ func (v views) mainContext(mc domain.MainContext) MainContextView {
 		Fingerprint:   mc.Fingerprint,
 		Sources:       []SourceView{},
 		Sections:      []SectionView{},
-		Capabilities:  []CapabilityCoverageView{},
 		Assumptions:   []NoteView{},
 		OpenQuestions: []NoteView{},
 		Conflicts:     []ConflictView{},
@@ -180,11 +179,7 @@ func (v views) mainContext(mc domain.MainContext) MainContextView {
 		}
 		out.Sections = append(out.Sections, sv)
 	}
-	for _, cov := range mc.Capabilities {
-		out.Capabilities = append(out.Capabilities, CapabilityCoverageView{
-			ID: cov.CapabilityID, Name: cov.Name, Description: cov.Description, ItemIDs: orEmpty(cov.ItemIDs), Missing: len(cov.ItemIDs) == 0,
-		})
-	}
+	out.Capabilities = coverageViews(mc.Capabilities)
 	note := func(n domain.ContextNote) NoteView {
 		return NoteView{ItemID: n.ItemID, ItemTitle: n.ItemTitle, Owner: v.person(n.OwnerID), Text: n.Text}
 	}
@@ -206,6 +201,16 @@ func (v views) mainContext(mc domain.MainContext) MainContextView {
 	}
 	for _, l := range mc.StaleLinks {
 		out.StaleLinks = append(out.StaleLinks, v.link(l, nil))
+	}
+	return out
+}
+
+func coverageViews(covs []domain.CapabilityCoverage) []CapabilityCoverageView {
+	out := []CapabilityCoverageView{}
+	for _, cov := range covs {
+		out = append(out, CapabilityCoverageView{
+			ID: cov.CapabilityID, Name: cov.Name, Description: cov.Description, ItemIDs: orEmpty(cov.ItemIDs), Missing: len(cov.ItemIDs) == 0,
+		})
 	}
 	return out
 }

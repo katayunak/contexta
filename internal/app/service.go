@@ -24,6 +24,7 @@ type Store interface {
 	SaveProduct(ctx context.Context, p domain.Product) error
 	Items(ctx context.Context, productID string) ([]domain.Item, error)
 	SaveItem(ctx context.Context, it domain.Item) error
+	ItemFile(ctx context.Context, productID, itemID string) ([]byte, error) // the item's file as stored
 	Contributions(ctx context.Context, productID string) ([]domain.Contribution, error)
 	Contribution(ctx context.Context, productID, id string) (domain.Contribution, error)
 	SaveContribution(ctx context.Context, c domain.Contribution) error

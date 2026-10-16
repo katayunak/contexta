@@ -1,4 +1,4 @@
-import { CircleQuestionMark, FileWarning, Lightbulb, Plus, RefreshCw, Scale, TriangleAlert } from 'lucide-react';
+import { CircleQuestionMark, FileWarning, Lightbulb, Network, Plus, RefreshCw, Scale, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { apiSend } from '../../api/client';
@@ -10,7 +10,7 @@ import { EpistemicBadge } from '../../components/items/StatusBadges';
 import { ItemLink } from '../../components/items/ItemLink';
 import { useShell } from '../../components/layout/shellContext';
 import { Badge } from '../../components/ui/Badge';
-import { Button } from '../../components/ui/Button';
+import { Button, ButtonLink } from '../../components/ui/Button';
 import { FormError } from '../../components/ui/Field';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { plural } from '../../lib/labels';
@@ -86,10 +86,17 @@ export function MainContextPanel({ mainContext: mc, feature, onRegenerated }: Ma
             {mc.trigger} · <span title="Deterministic generation from structured content. No AI summary.">{mc.generator}</span>
           </p>
         </div>
-        {membership && !feature && (
-          <Button size="sm" icon={RefreshCw} onClick={onRegenerate} busy={regenerate.submitting}>
-            Regenerate
-          </Button>
+        {!feature && (
+          <div className={styles.actions}>
+            <ButtonLink to={`/p/${product.id}/graph`} size="sm" icon={Network}>
+              View as graph
+            </ButtonLink>
+            {membership && (
+              <Button size="sm" icon={RefreshCw} onClick={onRegenerate} busy={regenerate.submitting}>
+                Regenerate
+              </Button>
+            )}
+          </div>
         )}
       </header>
       <FormError message={regenerate.error?.message} />

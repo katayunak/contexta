@@ -1,5 +1,6 @@
 import type {
   ActorRef,
+  ContextGraph,
   ContributionDetail,
   FeatureDetail,
   FeatureRef,
@@ -369,5 +370,84 @@ export function featureDetail(partial: Partial<FeatureDetail> = {}): FeatureDeta
     activity: [],
     permissions: { canContribute: true, canMerge: false, canClose: false },
     ...partial,
+  };
+}
+
+/** Bill's main context as a graph: five approved items, and with drafts one proposed item. */
+export function contextGraph(drafts = false): ContextGraph {
+  const goal = { ...itemSummary({ id: 'GOAL-001', title: 'Pay bills on time', category: 'product_goal' }), section: 'purpose' as const, ghost: false };
+  const rule = {
+    ...itemSummary({ id: 'BR-002', title: 'Duplicate payment detection', version: 3, facts: [{ key: 'duplicate.window_minutes', value: '10' }] }),
+    section: 'business_rules' as const,
+    ghost: false,
+  };
+  const api = {
+    ...itemSummary({ id: 'API-003', title: 'Create payment', category: 'api_contract', capability: '', platforms: ['backend'] }),
+    section: 'backend' as const,
+    ghost: false,
+  };
+  const mobile = {
+    ...itemSummary({ id: 'MOB-001', title: 'Payment confirmation screen', category: 'client_behavior', platforms: ['android', 'ios'] }),
+    section: 'clients' as const,
+    ghost: false,
+  };
+  const qa = {
+    ...itemSummary({ id: 'QA-002', title: 'Duplicate payment scenarios', category: 'qa_scenario', version: 2, staleLinkCount: 1 }),
+    section: 'qa_acceptance' as const,
+    ghost: false,
+  };
+  const ghost = {
+    ...itemSummary({ id: 'BR-004', title: 'Biller cut-off times', status: 'draft', official: false, version: 0, contributionId: 'CTR-002', capability: 'biller-management' }),
+    section: 'business_rules' as const,
+    ghost: true,
+  };
+  const section = (id: ContextGraph['sections'][number]['id'], title: string, itemIds: string[]) => ({ id, title, missing: itemIds.length === 0, itemIds });
+  return {
+    center: {
+      revision: 4,
+      generatedAt: '2026-10-14T09:00:00Z',
+      trigger: 'CTR-001 merged',
+      itemCount: 5,
+      health: { level: 'attention', headline: 'Needs attention', reasons: ['1 conflicting decision', '1 stale relationship'] },
+      conflicts: 1,
+      staleLinks: 1,
+      gaps: 2,
+    },
+    sections: [
+      section('purpose', 'Product purpose', ['GOAL-001']),
+      section('users', 'Users and needs', []),
+      section('scope', 'Scope', []),
+      section('business_rules', 'Business rules and decisions', ['BR-002']),
+      {
+        id: 'capabilities',
+        title: 'Capabilities',
+        missing: false,
+        itemIds: [],
+        capabilities: [
+          { id: 'payments', name: 'Payments', description: '', itemIds: ['GOAL-001', 'BR-002', 'MOB-001', 'QA-002'], missing: false },
+          { id: 'biller-management', name: 'Biller management', description: '', itemIds: [], missing: true },
+        ],
+      },
+      section('ux', 'UI/UX and user flows', []),
+      section('engineering', 'Engineering practices', []),
+      section('backend', 'Backend', ['API-003']),
+      section('clients', 'Frontend and mobile', ['MOB-001']),
+      section('qa_acceptance', 'QA and acceptance criteria', ['QA-002']),
+    ],
+    items: drafts ? [goal, rule, api, mobile, qa, ghost] : [goal, rule, api, mobile, qa],
+    links: [
+      { from: 'API-003', to: 'BR-002', type: 'implements', pinnedVersion: 3, currentVersion: 3, stale: false },
+      { from: 'MOB-001', to: 'API-003', type: 'depends_on', pinnedVersion: 1, currentVersion: 1, stale: false },
+      {
+        from: 'QA-002',
+        to: 'BR-002',
+        type: 'validates',
+        pinnedVersion: 2,
+        currentVersion: 3,
+        stale: true,
+        staleReason: 'BR-002 changed from v2 to v3 after QA-002 was last checked against it.',
+      },
+      ...(drafts ? [{ from: 'BR-004', to: 'GOAL-001', type: 'depends_on' as const, pinnedVersion: 1, currentVersion: 1, stale: false, ghost: true }] : []),
+    ],
   };
 }

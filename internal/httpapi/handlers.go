@@ -121,6 +121,22 @@ func (h *handler) graph(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, g, err)
 }
 
+// contextGraph returns the main context as a graph; drafts=true adds
+// proposed new items on main as ghosts.
+func (h *handler) contextGraph(w http.ResponseWriter, r *http.Request) {
+	drafts := false
+	if v := r.URL.Query().Get("drafts"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			writeBadRequest(w, "drafts must be true or false")
+			return
+		}
+		drafts = b
+	}
+	g, err := h.svc.ContextGraph(r.Context(), r.PathValue("product"), drafts)
+	h.respond(w, r, http.StatusOK, g, err)
+}
+
 // Items
 
 func (h *handler) listItems(w http.ResponseWriter, r *http.Request) {
@@ -152,6 +168,20 @@ func (h *handler) listItems(w http.ResponseWriter, r *http.Request) {
 func (h *handler) getItem(w http.ResponseWriter, r *http.Request) {
 	item, err := h.svc.GetItem(r.Context(), actor(r), r.PathValue("product"), r.PathValue("item"), r.URL.Query().Get("feature"))
 	h.respond(w, r, http.StatusOK, item, err)
+}
+
+// itemFile returns the item's Markdown file exactly as stored.
+func (h *handler) itemFile(w http.ResponseWriter, r *http.Request) {
+	data, err := h.svc.ItemFile(r.Context(), r.PathValue("product"), r.PathValue("item"))
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 func (h *handler) verifyLink(w http.ResponseWriter, r *http.Request) {

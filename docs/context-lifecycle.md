@@ -102,3 +102,5 @@ No AI is involved and no connection is guessed.
 5. Record the source item IDs, versions and content hashes, plus a fingerprint.
 
 A new **revision** is stored only when the fingerprint changes. Merges, archiving, link re-verification and new capabilities regenerate immediately, with a recorded trigger and an activity event. Approvals do not, because approved contributions are not in main until they are merged. Edits made to files on disk are detected on the next read or at startup. Members can also request regeneration; nothing changes if the sources are the same.
+
+The **Context graph** (`/p/:id/graph`, linked from the Overview and the Explorer) draws the same main context: the main context at the center, its ten sections around it (dashed when missing) and the approved items that build each section, with their relationships. Drafts and other proposed new items on main can be shown as faded ghosts; they never count toward a section or the main context. Feature-branch work is not shown.

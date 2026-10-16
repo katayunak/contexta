@@ -1,4 +1,4 @@
-import { List, Map as MapIcon, Plus, Search, X } from 'lucide-react';
+import { List, Map as MapIcon, Network, Plus, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import type { Graph, ItemList, ItemSummary } from '../../api/types';
@@ -88,6 +88,9 @@ export function ExplorerPage() {
               <button type="button" aria-pressed={view === 'map'} onClick={() => update('view', 'map')}>
                 <MapIcon size={15} aria-hidden="true" /> Map
               </button>
+              <Link to={`/p/${product.id}/graph`}>
+                <Network size={15} aria-hidden="true" /> Graph
+              </Link>
             </div>
             {membership && (
               <ButtonLink to={`/p/${product.id}/contribute/new`} variant="primary" icon={Plus}>

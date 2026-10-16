@@ -51,7 +51,9 @@ interface SidebarProps {
 export function Sidebar({ open, onClose }: SidebarProps) {
   const { product, summary, meta, isSupervisor } = useShell();
   const location = useLocation();
-  const onItemPage = location.pathname.startsWith(`/p/${product.id}/items/`);
+  // Item pages and the context graph belong to the Explorer.
+  const inExplorer =
+    location.pathname.startsWith(`/p/${product.id}/items/`) || location.pathname === `/p/${product.id}/graph`;
   const visible = entries.filter((e) => !e.supervisorOnly || isSupervisor);
 
   return (
@@ -79,7 +81,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
               <NavLink
                 to={`/p/${product.id}/${section}`}
                 className={({ isActive }) =>
-                  isActive || (section === 'explorer' && onItemPage)
+                  isActive || (section === 'explorer' && inExplorer)
                     ? `${styles.item} ${styles.active}`
                     : styles.item
                 }

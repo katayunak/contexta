@@ -10,6 +10,7 @@ import { ContributePage } from './features/contribute/ContributePage';
 import { ContributionEditorPage } from './features/contribute/ContributionEditorPage';
 import { ImportPage } from './features/contribute/ImportPage';
 import { ExplorerPage } from './features/explorer/ExplorerPage';
+import { ContextGraphPage } from './features/graph/ContextGraphPage';
 import { GuidePage } from './features/guide/GuidePage';
 import { ItemDetailPage } from './features/explorer/ItemDetailPage';
 import { ImpactPage } from './features/impact/ImpactPage';
@@ -33,6 +34,7 @@ export function AppRoutes() {
         <Route path="overview" element={<OverviewPage />} />
         <Route path="team" element={<TeamPage />} />
         <Route path="explorer" element={<ExplorerPage />} />
+        <Route path="graph" element={<ContextGraphPage />} />
         <Route path="items/:itemId" element={<ItemDetailPage />} />
         <Route path="contribute" element={<ContributePage />} />
         <Route path="contribute/new" element={<ContributionEditorPage />} />
