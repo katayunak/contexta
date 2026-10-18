@@ -225,3 +225,24 @@ func TestMainContextFingerprintIsDeterministicAndTracksChanges(t *testing.T) {
 		t.Fatalf("re-verifying (reconnecting) a link must change the fingerprint")
 	}
 }
+
+func TestCoverageCountsSectionsWithApprovedContext(t *testing.T) {
+	api := item("API-001", domain.CategoryAPIContract, 1)
+	api.Platforms = []domain.Platform{domain.PlatformBackend}
+	cov := generate(api, item("ARCH-001", domain.CategoryArchitecture, 1)).Coverage()
+
+	// A backend-only product with capabilities covers Backend and Capabilities.
+	if cov.Covered != 2 || cov.Total != len(domain.Sections) {
+		t.Fatalf("expected 2 of %d sections covered, got %+v", len(domain.Sections), cov)
+	}
+	want := []domain.SectionID{domain.SectionPurpose, domain.SectionUsers, domain.SectionScope, domain.SectionBusinessRule,
+		domain.SectionUX, domain.SectionEngineering, domain.SectionClients, domain.SectionQA}
+	if len(cov.Missing) != len(want) {
+		t.Fatalf("missing sections: got %v, want %v", cov.Missing, want)
+	}
+	for i, id := range want {
+		if cov.Missing[i] != id {
+			t.Fatalf("missing sections in display order: got %v, want %v", cov.Missing, want)
+		}
+	}
+}

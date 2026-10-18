@@ -227,6 +227,27 @@ func (MainContextGenerator) Generate(c *Catalog) MainContext {
 	return mc
 }
 
+// Coverage counts the main-context sections that have approved context. An
+// uncovered section is not a problem to fix: a backend-only product simply
+// has no client or UX context.
+type Coverage struct {
+	Covered int
+	Total   int
+	Missing []SectionID // in display order
+}
+
+func (mc MainContext) Coverage() Coverage {
+	cov := Coverage{Total: len(mc.Sections)}
+	for _, s := range mc.Sections {
+		if s.Missing {
+			cov.Missing = append(cov.Missing, s.ID)
+		} else {
+			cov.Covered++
+		}
+	}
+	return cov
+}
+
 // capRank orders whole-product items first, then items by capability.
 func capRank(order map[string]int, id string) int {
 	if id == "" {

@@ -1,0 +1,94 @@
+.generate {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.reason {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.notice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--info-border);
+  border-radius: var(--radius);
+  background: var(--info-soft);
+  font-size: 13px;
+}
+
+.noticeTitle {
+  font-size: 13.5px;
+}
+
+.noticeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.spin {
+  flex: none;
+  color: var(--accent);
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.error {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius);
+  background: var(--danger-soft);
+  font-size: 13px;
+}
+
+.errorTitle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--danger);
+  font-weight: 650;
+}
+
+.checksIntro {
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+.checks {
+  padding-left: 18px;
+  list-style: disc;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.unchanged {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}

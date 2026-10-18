@@ -63,7 +63,7 @@ export function MergeActions({ product, contribution: c, onDone }: MergeActionsP
           ? 'This contribution conflicts with main, so it cannot be merged. Send it back so the contributor can update it.'
           : c.undecidedRelations > 0
             ? `Accept or reject the ${plural(c.undecidedRelations, 'relationship', 'relationships')} Contexta found before merging.`
-            : `Merging writes ${c.itemId} v${mergedVersion(c)} to main and regenerates the main context. Send it back with feedback if it must change first.`}
+            : `Merging writes ${c.itemId} v${mergedVersion(c)} to main, and the rules engine recalculates the main context. Send it back with feedback if it must change first.`}
       </p>
       <Field
         label="Feedback for the contributor"

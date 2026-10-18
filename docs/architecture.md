@@ -9,6 +9,9 @@ React + TypeScript (web/)  ──/api (JSON, X-Contexta-Actor)──▶  Go API 
                       main-context generator, impact analysis, guide validation,
                       relationships found in content and their approval
    internal/guide     the embedded base guide and the agent-instructions builder
+   internal/export    Markdown exports (main context, role views, AI drafts and approved versions) and the manifest
+   internal/ai        provider interface, Gemini REST client, fake provider, runner (size check,
+                      timeout, one retry), main-context task: prompt, schema, answer checks
    internal/store     file persistence (atomic writes) ── internal/content: Markdown/YAML formats
                                                                 │
                                                      .contexta/ (seeded from seed/)
@@ -25,6 +28,7 @@ React + TypeScript (web/)  ──/api (JSON, X-Contexta-Actor)──▶  Go API 
 .contexta/products/<id>/features/<feature-id>.yaml feature branches: name, description, status, who merged or closed it
 .contexta/products/<id>/events.jsonl              append-only activity log
 .contexta/products/<id>/main-context.json         latest generation: revision, trigger, sources
+.contexta/products/<id>/generated/MCD-001.json    AI-written drafts: inputs, sources, section hashes, answer, Markdown, approvals; never deleted
 ```
 
 - Official content is Git-friendly Markdown, one file per item, but Contexta does **not** commit, branch or open pull requests. Contributions have `pullRequest: null` in local mode.
@@ -57,9 +61,25 @@ A feature's content stays in its contributions until it is merged; items are nev
 
 The page lays the graph out with `radialLayout.ts`, a pure, deterministic function: sections on a ring with slices proportional to their items, items on arcs inside their slice. It renders like the Explorer map (HTML buttons over an SVG edge layer) inside one stage that pans and zooms with a CSS transform.
 
+## Exports
+
+`GET …/exports/main-context.md`, `…/exports/roles/{role}.md` and `…/exports/manifest.json` (`app.ExportMainContext`, `ExportRoleView`, `ExportManifest`) require a product member. Under the lock, they refresh the main context like the Overview does, then render with `internal/export`, which depends only on its input and the export time. `domain.ScopeRole` selects a role's context (R: the role guide's categories, filtered by the developer role's platform, plus owned items), its dependencies (D: one relationship away in either direction, plus items contradicting R's facts) and the findings about them (F), with a role fingerprint and a dependency fingerprint. Responses carry `Content-Disposition: attachment`. Once a main-context version is approved, `main-context.md` is that version's stored Markdown with frontmatter (`source: ai-approved`, approvals, content and section hashes, freshness computed at export time) and a warning line when it is outdated or, with `?draft=`, superseded; the manifest lists its active version and open draft. Until then, and for role views, the export is the rules-engine view (see [docs/04-ai-main-context.md](04-ai-main-context.md)). Exports store nothing.
+
+## AI-written main context
+
+`POST …/main-context/drafts` (`app.GenerateMainContext`) runs in three steps:
+
+1. **Under the lock:** check the actor (PM or supervisor), that AI is on and that no generation runs for the product (an in-memory flag, always cleared on return). The rules engine runs on main, and `ai.NewMainContextTask` builds the request: the embedded prompt `internal/ai/prompts/main-context-v1.md`, the product brief and every covered section's approved active items as one JSON document, and a JSON Schema that restricts section IDs and citations to what was sent.
+2. **Without the lock:** `ai.Runner` reads the model's token limits, counts the complete request and refuses it when it is too large (`input_too_large`; nothing is truncated), then generates with the output limit as the maximum, bounded by `CONTEXTA_AI_TIMEOUT`. Only an `unavailable` failure is retried, once, after 2 s. Every failure is an `*ai.Error` with a kind that `httpapi` maps to a status and an `ai_*` code.
+3. **Under the lock again:** `MainContextTask.Check` validates the answer independently of the schema, `export.MainContextDraft` renders the Markdown (the AI text, then Contexta's "From the rules engine" part), and the draft is written as one file with an ID from `domain.NextID`. A merge during step 2 leaves the draft outdated, not lost.
+
+Approve and reject (`app.ApproveDraft`, `RejectDraft`) check everything under the lock and write one file; `store.SaveGeneratedDraft` refuses to overwrite an approved draft. Active version, superseded, freshness and labels are derived on every read (`domain.History`, `MainContextFreshness`, `MainContextLabel`), so a crash leaves each draft fully before or after a change. Events (`generated_draft_*`, `generation_failed`) carry the draft ID and are appended after the draft write; they never decide state.
+
+The handler extends the connection's read and write deadlines for the generate route only (`http.ResponseController`), and the server's base context is canceled when shutdown starts, which cancels running generations. The Gemini client sends the key only in `x-goog-api-key`; logs record the kind, the provider's HTTP status and status text, token counts and the duration, never keys, headers, prompts or model output.
+
 ## Identity and security
 
-- There is no authentication. The acting person comes from a header and must exist; the domain enforces membership, lead, reviewer and supervisor (merge) rules. Replace the header with a session identity before any shared deployment.
+- There is no authentication. The acting person comes from a header and must exist; the domain enforces membership, lead, reviewer, supervisor (merge) and approval rules, and distinct person IDs for the two approvals of a draft. Approvals are therefore recorded for simulated identities (`identity: simulated`). Replace the header with a session identity before any shared deployment; the server logs a warning when it listens on a non-loopback address.
 - The server binds to loopback by default. Mutations require a JSON content type and a custom header, which blocks simple cross-site form posts.
 - Request bodies are capped at 1 MiB (4 MiB for `/imports`) and reject unknown fields. Reference links must be http(s), and Markdown is rendered without raw HTML.
 
@@ -67,6 +87,8 @@ The page lays the graph out with `radialLayout.ts`, a pure, deterministic functi
 
 React Router routes under `/p/:productId/…` keep every page scoped to the selected product. `ActorProvider` holds the acting person (stored in localStorage). Pages fetch with a small `useApi` hook; there is no global state library. Styling uses CSS modules and design tokens (`web/src/styles`).
 
+AI-written documents live in `web/src/features/generated`: the draft page (`/p/:productId/generated/:draftId`), `GeneratedDocument` (AI paragraphs with item links, warnings and section changes, then the stored "From the rules engine" Markdown), Generate with its data notice and error messages, approvals, and "Waiting for your approval". Labels and copy are in `documentText.ts`. The Overview's main-context panel (`features/overview`) switches between the approved main context and the rules-engine view. The UI never decides whether a draft is approvable: it shows the server's `approvable`, `permissions` and reasons.
+
 ## Not implemented
 
-GitHub-backed storage and pull requests, MCP/agent access, AI summaries, an in-app guide editor, authentication, multi-instance deployment.
+GitHub-backed storage and pull requests, MCP/agent access, AI role instructions and their UI (M9 and M10 of docs/04), providers other than Gemini, an in-app guide editor, authentication, multi-instance deployment.

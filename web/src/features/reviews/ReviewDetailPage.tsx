@@ -118,8 +118,8 @@ export function ReviewDetailPage() {
         <div className={styles.banner} data-tone="ok" role="status">
           <CircleCheck size={16} aria-hidden="true" />
           <p>
-            Merged. <ItemLink id={c.itemId} title={c.title} /> v{mergedVersion(c)} is now official context, and the{' '}
-            <Link to={`/p/${product.id}/overview`}>main context</Link> was regenerated.
+            Merged. <ItemLink id={c.itemId} title={c.title} /> v{mergedVersion(c)} is now official context, and the rules engine recalculated the{' '}
+            <Link to={`/p/${product.id}/overview`}>main context</Link>.
           </p>
         </div>
       )}

@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"contexta/internal/ai"
 	"contexta/internal/app"
 	"contexta/internal/config"
 	"contexta/internal/httpapi"
@@ -38,10 +40,27 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	svc := app.NewService(st)
+	opts := []app.Option{app.WithLogger(logger)}
+	provider, err := aiProvider(cfg)
+	if err != nil {
+		return err
+	}
+	if provider != nil {
+		opts = append(opts, app.WithAI(provider, cfg.AITimeout))
+	}
+	svc := app.NewService(st, opts...)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if !config.Loopback(cfg.Addr) {
+		logger.Warn("No sign-in: identities are simulated and approvals are not verified.", "addr", cfg.Addr)
+	}
+	if status := svc.AI(); status.Enabled {
+		logger.Info("ai generation on", "provider", status.Provider, "model", status.Model, "timeout", cfg.AITimeout)
+	} else {
+		logger.Info("ai generation off", "hint", "set CONTEXTA_AI_PROVIDER to gemini or fake")
+	}
 
 	if err := svc.Check(ctx); err != nil {
 		return fmt.Errorf("load data from %s: %w", cfg.DataDir, err)
@@ -58,12 +77,17 @@ func run() error {
 		},
 	}
 
+	// Requests run in a context that ends when shutdown starts, which
+	// cancels running AI generations instead of waiting for them.
+	baseCtx, cancelRequests := context.WithCancel(context.Background())
+	defer cancelRequests()
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           httpapi.New(svc, meta, logger),
+		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		ReadTimeout:       15 * time.Second, // extended for generation requests
+		WriteTimeout:      30 * time.Second, // extended for generation requests
 		IdleTimeout:       60 * time.Second,
 	}
 
@@ -83,10 +107,26 @@ func run() error {
 	}
 
 	logger.Info("shutting down", "timeout", cfg.ShutdownTimeout)
+	cancelRequests()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
 	}
 	return nil
+}
+
+// aiProvider builds the configured AI provider; nil while AI is off.
+func aiProvider(cfg config.Config) (ai.Provider, error) {
+	switch cfg.AIProvider {
+	case config.AIGemini:
+		g, err := ai.NewGemini(string(cfg.GeminiAPIKey), cfg.GeminiModel, ai.GeminiOptions{})
+		if err != nil {
+			return nil, err
+		}
+		return g, nil
+	case config.AIFake:
+		return ai.NewFake(), nil
+	}
+	return nil, nil
 }

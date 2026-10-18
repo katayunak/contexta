@@ -13,7 +13,8 @@ var activityGroups = map[string][]domain.ActivityKind{
 		domain.ActivityContributionMerged, domain.ActivityContributionSentBack,
 		domain.ActivityRelationshipAccepted, domain.ActivityRelationshipRejected, domain.ActivityRelationshipAdded},
 	"features": {domain.ActivityFeatureCreated, domain.ActivityFeatureMerged, domain.ActivityFeatureClosed},
-	"context":  {domain.ActivityItemArchived, domain.ActivityLinkVerified, domain.ActivityMainContextGenerated},
+	"context": {domain.ActivityItemArchived, domain.ActivityLinkVerified, domain.ActivityMainContextGenerated,
+		domain.ActivityDraftCreated, domain.ActivityGenerationFailed, domain.ActivityDraftApproved, domain.ActivityDraftRejected, domain.ActivityDocumentApproved},
 	"team": {domain.ActivityProductCreated, domain.ActivityBriefUpdated, domain.ActivityLeadershipChanged, domain.ActivityMemberAdded,
 		domain.ActivityMemberUpdated, domain.ActivityMemberRemoved, domain.ActivityRoleCreated, domain.ActivityCapabilityAdded},
 }

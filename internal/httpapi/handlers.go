@@ -4,9 +4,15 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"contexta/internal/app"
+	"contexta/internal/domain"
 )
+
+// generationGrace is added to the generation timeout for the size check's
+// bookkeeping and writing the response.
+const generationGrace = 30 * time.Second
 
 func actor(r *http.Request) string {
 	return strings.TrimSpace(r.Header.Get(ActorHeader))
@@ -102,13 +108,54 @@ func (h *handler) removeMember(w http.ResponseWriter, r *http.Request) {
 // Overview and main context
 
 func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
-	ov, err := h.svc.Overview(r.Context(), r.PathValue("product"))
+	ov, err := h.svc.OverviewFor(r.Context(), actor(r), r.PathValue("product"))
 	h.respond(w, r, http.StatusOK, ov, err)
 }
 
 func (h *handler) mainContext(w http.ResponseWriter, r *http.Request) {
-	mc, err := h.svc.MainContext(r.Context(), r.PathValue("product"))
+	mc, err := h.svc.MainContextFor(r.Context(), actor(r), r.PathValue("product"))
 	h.respond(w, r, http.StatusOK, mc, err)
+}
+
+// AI-written documents
+
+// generateMainContext runs one generation synchronously. The server's read
+// and write deadlines are extended for this request only, so a generation
+// may take up to CONTEXTA_AI_TIMEOUT; closing the page cancels it.
+func (h *handler) generateMainContext(w http.ResponseWriter, r *http.Request) {
+	if t := h.svc.GenerationTimeout(); t > 0 {
+		deadline := time.Now().Add(t + generationGrace)
+		rc := http.NewResponseController(w)
+		_ = rc.SetReadDeadline(deadline) // not supported by test recorders
+		_ = rc.SetWriteDeadline(deadline)
+	}
+	d, err := h.svc.GenerateMainContext(r.Context(), actor(r), r.PathValue("product"))
+	h.respond(w, r, http.StatusCreated, d, err)
+}
+
+func (h *handler) listDrafts(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	drafts, err := h.svc.Drafts(r.Context(), actor(r), r.PathValue("product"), app.DraftFilter{Kind: domain.DraftKind(q.Get("kind")), Role: q.Get("role")})
+	h.respond(w, r, http.StatusOK, map[string]any{"drafts": drafts}, err)
+}
+
+func (h *handler) getDraft(w http.ResponseWriter, r *http.Request) {
+	d, err := h.svc.Draft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"))
+	h.respond(w, r, http.StatusOK, d, err)
+}
+
+func (h *handler) approveDraft(w http.ResponseWriter, r *http.Request) {
+	d, err := h.svc.ApproveDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"))
+	h.respond(w, r, http.StatusOK, d, err)
+}
+
+func (h *handler) rejectDraft(w http.ResponseWriter, r *http.Request) {
+	var in app.RejectInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	d, err := h.svc.RejectDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"), in)
+	h.respond(w, r, http.StatusOK, d, err)
 }
 
 func (h *handler) regenerateMainContext(w http.ResponseWriter, r *http.Request) {
@@ -327,6 +374,31 @@ func (h *handler) guide(w http.ResponseWriter, r *http.Request) {
 func (h *handler) roleGuide(w http.ResponseWriter, r *http.Request) {
 	g, err := h.svc.RoleGuide(r.Context(), actor(r), r.PathValue("product"), r.PathValue("role"))
 	h.respond(w, r, http.StatusOK, g, err)
+}
+
+// Exports
+
+// exportMainContext downloads the main context as Markdown; draft= asks for
+// a specific approved version.
+func (h *handler) exportMainContext(w http.ResponseWriter, r *http.Request) {
+	f, err := h.svc.ExportMainContext(r.Context(), actor(r), r.PathValue("product"), r.URL.Query().Get("draft"))
+	h.writeFile(w, r, f, err)
+}
+
+// exportRoleView downloads one role's view, e.g. roles/backend-developer.md.
+func (h *handler) exportRoleView(w http.ResponseWriter, r *http.Request) {
+	role, ok := strings.CutSuffix(r.PathValue("file"), ".md")
+	if !ok || role == "" {
+		writeErrorBody(w, http.StatusNotFound, "not_found", "Role exports are Markdown files, e.g. roles/backend-developer.md.", nil)
+		return
+	}
+	f, err := h.svc.ExportRoleView(r.Context(), actor(r), r.PathValue("product"), role)
+	h.writeFile(w, r, f, err)
+}
+
+func (h *handler) exportManifest(w http.ResponseWriter, r *http.Request) {
+	f, err := h.svc.ExportManifest(r.Context(), actor(r), r.PathValue("product"))
+	h.writeFile(w, r, f, err)
 }
 
 // Feature branches

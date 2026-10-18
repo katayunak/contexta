@@ -27,6 +27,11 @@ export function ActivityList({ events, compact }: { events: ActivityEvent[]; com
                   {e.contributionId}
                 </Link>
               )}
+              {e.draftId && (
+                <Link className={styles.ref} to={`/p/${product.id}/generated/${encodeURIComponent(e.draftId)}`}>
+                  {e.draftId}
+                </Link>
+              )}
             </p>
             {e.summary && <p className={styles.summary}>{e.summary}</p>}
             <time className={styles.time} dateTime={e.at} title={formatDateTime(e.at)}>

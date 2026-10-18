@@ -9,7 +9,7 @@ export function ProductSwitcher() {
   const navigate = useNavigate();
   const location = useLocation();
   const section = sectionFromPath(location.pathname);
-  const target = section === 'items' ? 'explorer' : section;
+  const target = section === 'items' ? 'explorer' : section === 'generated' ? 'overview' : section;
 
   return (
     <div className={styles.switcher}>

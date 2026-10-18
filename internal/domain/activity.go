@@ -32,6 +32,14 @@ const (
 	ActivityRelationshipRejected  ActivityKind = "relationship_rejected"
 	ActivityRelationshipAdded     ActivityKind = "relationship_added"
 	ActivityMainContextGenerated  ActivityKind = "main_context_generated"
+
+	// AI-written documents. Draft files are authoritative; these events are
+	// supplementary history and never decide a draft's state.
+	ActivityDraftCreated     ActivityKind = "generated_draft_created"
+	ActivityGenerationFailed ActivityKind = "generation_failed"
+	ActivityDraftApproved    ActivityKind = "generated_draft_approved" // one per approval
+	ActivityDraftRejected    ActivityKind = "generated_draft_rejected"
+	ActivityDocumentApproved ActivityKind = "generated_document_approved"
 )
 
 // ActivityEvent records something that happened in a product.
@@ -44,6 +52,7 @@ type ActivityEvent struct {
 	ItemID         string
 	ContributionID string
 	FeatureID      string // the feature branch the event belongs to, if any
+	DraftID        string // the generated draft the event is about, if any
 	Summary        string
 }
 

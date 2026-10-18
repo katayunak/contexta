@@ -7,6 +7,7 @@
 //	<root>/products/<id>/contributions/<CTR-ID>.json    drafts, pending and decided contributions
 //	<root>/products/<id>/events.jsonl                   append-only activity log
 //	<root>/products/<id>/main-context.json              latest main-context generation record
+//	<root>/products/<id>/generated/<MCD-ID>.json        AI-written drafts and approved versions; never deleted
 //
 // Writes are atomic per file (write to a temp file, then rename). Callers
 // serialize multi-file operations; see app.Service.

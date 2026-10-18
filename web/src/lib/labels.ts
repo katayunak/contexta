@@ -241,6 +241,11 @@ export const activityLabel: Record<ActivityKind, string> = {
   relationship_rejected: 'Relationship rejected',
   relationship_added: 'Relationship added',
   main_context_generated: 'Main context generated',
+  generated_draft_created: 'AI draft generated',
+  generation_failed: 'AI generation failed',
+  generated_draft_approved: 'AI draft approved',
+  generated_draft_rejected: 'AI draft rejected',
+  generated_document_approved: 'AI document approved',
 };
 
 export const featureStatusLabel: Record<FeatureStatus, string> = {

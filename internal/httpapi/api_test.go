@@ -484,3 +484,61 @@ func TestContextGraphOverHTTP(t *testing.T) {
 	}
 	expectError(t, api.do("GET", "/api/products/bill/items/BR-999/file", "", ""), http.StatusNotFound, "not_found")
 }
+
+func TestExportsDownloadAsFiles(t *testing.T) {
+	api := newAPI(t)
+
+	rec := api.do("GET", "/api/products/bill/exports/main-context.md", "maya-chen", "")
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/markdown; charset=utf-8" ||
+		rec.Header().Get("Content-Disposition") != `attachment; filename=bill-main-context.md` {
+		t.Fatalf("main context export: %d %v", rec.Code, rec.Header())
+	}
+	if body := rec.Body.String(); !strings.HasPrefix(body, "---\ncontexta: main-context\n") || !strings.Contains(body, "Rules-engine view (not an approved AI document)") {
+		t.Fatalf("main context export body:\n%s", body)
+	}
+
+	rec = api.do("GET", "/api/products/bill/exports/roles/backend-developer.md", "maya-chen", "")
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Disposition") != `attachment; filename=bill-backend-developer-instructions.md` ||
+		!strings.Contains(rec.Body.String(), "role: backend-developer\n") {
+		t.Fatalf("role export: %d %v\n%s", rec.Code, rec.Header(), rec.Body.String())
+	}
+
+	rec = api.do("GET", "/api/products/bill/exports/manifest.json", "maya-chen", "")
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json; charset=utf-8" ||
+		rec.Header().Get("Content-Disposition") != `attachment; filename=bill-contexta-manifest.json` {
+		t.Fatalf("manifest export: %d %v", rec.Code, rec.Header())
+	}
+	m := decode[struct {
+		Identity  string `json:"identity"`
+		Documents []struct {
+			Status string `json:"status"`
+		} `json:"documents"`
+	}](t, rec)
+	if m.Identity != "simulated" || len(m.Documents) < 2 || m.Documents[0].Status != "none" {
+		t.Fatalf("manifest: %+v", m)
+	}
+
+	expectError(t, api.do("GET", "/api/products/bill/exports/main-context.md", "", ""), http.StatusUnauthorized, "unauthenticated")
+	expectError(t, api.do("GET", "/api/products/bill/exports/main-context.md?draft=MCD-001", "maya-chen", ""), http.StatusNotFound, "not_found")
+	expectError(t, api.do("GET", "/api/products/bill/exports/roles/backend-developer", "maya-chen", ""), http.StatusNotFound, "not_found")
+	expectError(t, api.do("GET", "/api/products/bill/exports/roles/astronaut.md", "maya-chen", ""), http.StatusNotFound, "not_found")
+}
+
+func TestMainContextReportsCoverageAndIdentity(t *testing.T) {
+	api := newAPI(t)
+	rec := api.do("GET", "/api/products/bill/main-context", "", "")
+	mc := decode[struct {
+		Coverage struct {
+			Covered int `json:"covered"`
+			Total   int `json:"total"`
+			Missing []struct {
+				ID    string `json:"id"`
+				Title string `json:"title"`
+			} `json:"missing"`
+		} `json:"coverage"`
+		Identity string `json:"identity"`
+	}](t, rec)
+	if rec.Code != http.StatusOK || mc.Coverage.Total != 10 || mc.Coverage.Covered+len(mc.Coverage.Missing) != 10 || mc.Identity != "simulated" {
+		t.Fatalf("main context coverage and identity: %d %+v", rec.Code, mc)
+	}
+}

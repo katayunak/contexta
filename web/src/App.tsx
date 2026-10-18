@@ -10,6 +10,7 @@ import { ContributePage } from './features/contribute/ContributePage';
 import { ContributionEditorPage } from './features/contribute/ContributionEditorPage';
 import { ImportPage } from './features/contribute/ImportPage';
 import { ExplorerPage } from './features/explorer/ExplorerPage';
+import { DraftPage } from './features/generated/DraftPage';
 import { ContextGraphPage } from './features/graph/ContextGraphPage';
 import { GuidePage } from './features/guide/GuidePage';
 import { ItemDetailPage } from './features/explorer/ItemDetailPage';
@@ -41,6 +42,7 @@ export function AppRoutes() {
         <Route path="contribute/import" element={<ImportPage />} />
         <Route path="contribute/:contributionId" element={<ContributionEditorPage />} />
         <Route path="guide" element={<GuidePage />} />
+        <Route path="generated/:draftId" element={<DraftPage />} />
         <Route path="reviews" element={<ReviewQueuePage />} />
         <Route path="reviews/:contributionId" element={<ReviewDetailPage />} />
         <Route path="supervisor" element={<SupervisorPage />} />

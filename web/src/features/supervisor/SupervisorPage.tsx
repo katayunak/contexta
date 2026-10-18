@@ -18,6 +18,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateV
 import { formatRelative } from '../../lib/format';
 import { categoryLabel, plural } from '../../lib/labels';
 import { featureProgress } from '../branches/featureText';
+import { DraftsAwaitingApproval } from '../generated/DraftsAwaitingApproval';
 import { SendBackForm, mergedVersion } from '../reviews/MergeActions';
 import styles from './SupervisorPage.module.css';
 
@@ -81,7 +82,7 @@ function SupervisorPanel() {
       <PageHeader
         eyebrow={product.name}
         title="Supervisor panel"
-        description={`Approved contributions wait here until you merge them into main. Merging makes them official context and regenerates the main context. As ${product.supervisorTitle}, only you can merge.`}
+        description={`Approved contributions wait here until you merge them into main. Merging makes them official context, and the rules engine recalculates the main context. As ${product.supervisorTitle}, only you can merge.`}
       />
       {notice && (
         <p className={styles.notice} role="status">
@@ -142,6 +143,8 @@ function SupervisorPanel() {
             )}
           </Card>
 
+          <DraftsAwaitingApproval />
+
           <FeatureBranches features={features.data?.features} error={features.error?.message} onChanged={changed} />
 
           <div className={styles.columns}>
@@ -195,7 +198,7 @@ function MergeRow({ contribution: c, onChanged }: { contribution: ContributionSu
     const result = await merge.run(() =>
       apiSend<ContributionDetail>('POST', `/api/products/${product.id}/contributions/${encodeURIComponent(c.id)}/merge`),
     );
-    if (result) onChanged(`Merged ${c.id}. ${c.itemId} v${mergedVersion(c)} is now in main and the main context was regenerated.`);
+    if (result) onChanged(`Merged ${c.id}. ${c.itemId} v${mergedVersion(c)} is now in main and the rules engine recalculated the main context.`);
   };
 
   return (

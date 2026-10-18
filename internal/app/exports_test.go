@@ -1,0 +1,144 @@
+package app_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"contexta/internal/app"
+	"contexta/internal/domain"
+)
+
+// backendOnlyBill gives Bill approved backend context only: an architecture
+// item and an API contract, both merged.
+func backendOnlyBill(t *testing.T) *app.Service {
+	t.Helper()
+	svc, _ := newService(t)
+	createBill(t, svc)
+	arch := fields(domain.CategoryArchitecture, "Payment service")
+	arch.Platforms = []domain.Platform{domain.PlatformBackend}
+	approveNew(t, svc, "daniel", arch)
+	api := fields(domain.CategoryAPIContract, "Submit payment")
+	api.Platforms = []domain.Platform{domain.PlatformBackend}
+	approveNew(t, svc, "daniel", api)
+	return svc
+}
+
+func TestUncoveredSectionsAreCoverageNotProblems(t *testing.T) {
+	svc := backendOnlyBill(t)
+	ov, err := svc.Overview(ctx, "bill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cov := ov.MainContext.Coverage
+	if cov.Covered != 2 || cov.Total != 10 || len(cov.Missing) != 8 || cov.Missing[0].ID != domain.SectionPurpose || cov.Missing[0].Title != "Product purpose" {
+		t.Fatalf("Backend and Capabilities are covered, the other 8 sections are listed: %+v", cov)
+	}
+	if ov.Counts.MissingSections != 8 {
+		t.Fatalf("missing sections are still counted: %+v", ov.Counts)
+	}
+	if ov.Health.Level == app.HealthAttention {
+		t.Fatalf("uncovered sections must not need attention: %+v", ov.Health)
+	}
+	for _, r := range ov.Health.Reasons {
+		if strings.Contains(r, "section") {
+			t.Fatalf("health must not mention sections: %v", ov.Health.Reasons)
+		}
+	}
+	if ov.MainContext.Identity != "simulated" {
+		t.Fatalf("the main context says identities are simulated: %q", ov.MainContext.Identity)
+	}
+}
+
+func TestExportsNeedAProductMember(t *testing.T) {
+	svc := backendOnlyBill(t)
+	_, err := svc.ExportMainContext(ctx, "", "bill", "")
+	requireErr(t, err, domain.ErrUnauthenticated)
+	_, err = svc.ExportRoleView(ctx, "noah", "bill", "backend-developer")
+	requireErr(t, err, domain.ErrForbidden)
+	_, err = svc.ExportManifest(ctx, "noah", "bill")
+	requireErr(t, err, domain.ErrForbidden)
+	_, err = svc.ExportRoleView(ctx, "lena", "bill", "astronaut")
+	requireErr(t, err, domain.ErrNotFound)
+	_, err = svc.ExportMainContext(ctx, "lena", "bill", "MCD-001")
+	requireErr(t, err, domain.ErrNotFound) // no AI drafts exist yet
+}
+
+func TestExportsContainOnlyMergedContext(t *testing.T) {
+	svc := backendOnlyBill(t)
+	// Not in main: a draft, a pending review and an approved contribution awaiting merge.
+	draft(t, svc, "daniel", fields(domain.CategoryDatabase, "Draft table"))
+	submit(t, svc, "daniel", draft(t, svc, "daniel", fields(domain.CategoryDataModel, "Pending model")).ID)
+	waiting := submit(t, svc, "daniel", draft(t, svc, "daniel", fields(domain.CategoryCaching, "Waiting cache")).ID)
+	review(t, svc, waiting.Reviewer.ID, waiting.ID, domain.DecisionApprove, "")
+
+	mc, err := svc.ExportMainContext(ctx, "lena", "bill", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mc.Name != "bill-main-context.md" || !strings.HasPrefix(mc.ContentType, "text/markdown") {
+		t.Fatalf("main context file: %s %s", mc.Name, mc.ContentType)
+	}
+	role, err := svc.ExportRoleView(ctx, "lena", "bill", "backend-developer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if role.Name != "bill-backend-developer-instructions.md" {
+		t.Fatalf("role file: %s", role.Name)
+	}
+	for name, data := range map[string]string{"main context": string(mc.Data), "role view": string(role.Data)} {
+		for _, want := range []string{"source: rules-engine", "identity: simulated", "Rules-engine view (not an approved AI document)", "Payment service", "Submit payment"} {
+			if !strings.Contains(data, want) {
+				t.Errorf("%s should contain %q:\n%s", name, want, data)
+			}
+		}
+		for _, never := range []string{"Draft table", "Pending model", "Waiting cache"} {
+			if strings.Contains(data, never) {
+				t.Errorf("%s must not contain unmerged %q", name, never)
+			}
+		}
+	}
+}
+
+func TestManifestListsEveryRoleAsNotApproved(t *testing.T) {
+	svc := backendOnlyBill(t)
+	f, err := svc.ExportManifest(ctx, "daniel", "bill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Name != "bill-contexta-manifest.json" || !strings.HasPrefix(f.ContentType, "application/json") {
+		t.Fatalf("manifest file: %s %s", f.Name, f.ContentType)
+	}
+	var m struct {
+		Identity  string `json:"identity"`
+		Documents []struct {
+			Kind       string  `json:"kind"`
+			Role       string  `json:"role"`
+			Status     string  `json:"status"`
+			Source     string  `json:"source"`
+			Active     *string `json:"active"`
+			HasContext *bool   `json:"has_context"`
+		} `json:"documents"`
+	}
+	if err := json.Unmarshal(f.Data, &m); err != nil {
+		t.Fatal(err)
+	}
+	p, err := svc.GetProduct(ctx, "bill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Identity != "simulated" || len(m.Documents) != 1+len(p.Roles) || m.Documents[0].Kind != "main_context" {
+		t.Fatalf("manifest: %+v", m)
+	}
+	for _, d := range m.Documents {
+		if d.Status != "none" || d.Source != "rules-engine" || d.Active != nil {
+			t.Fatalf("nothing is approved yet: %+v", d)
+		}
+		if d.Role == "backend-developer" && (d.HasContext == nil || !*d.HasContext) {
+			t.Fatalf("the backend developer has context: %+v", d)
+		}
+		if d.Role == "designer" && (d.HasContext == nil || *d.HasContext) {
+			t.Fatalf("the designer has none: %+v", d)
+		}
+	}
+}

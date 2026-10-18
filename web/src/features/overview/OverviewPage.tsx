@@ -2,6 +2,7 @@ import { FileUp, PencilLine } from 'lucide-react';
 import { Link } from 'react-router';
 import type { Overview } from '../../api/types';
 import { useApi } from '../../api/useApi';
+import { useActor } from '../../app/actor';
 import { ActivityList } from '../../components/activity/ActivityList';
 import { useShell } from '../../components/layout/shellContext';
 import { ButtonLink } from '../../components/ui/Button';
@@ -16,7 +17,9 @@ import styles from './OverviewPage.module.css';
 
 export function OverviewPage() {
   const { product, membership, refreshProduct } = useShell();
-  const { data, error, loading, reload, refresh } = useApi<Overview>(`/api/products/${product.id}/overview`);
+  const { actorId } = useActor();
+  // The main context says what the acting person may do with its AI-written document.
+  const { data, error, loading, reload, refresh } = useApi<Overview>(`/api/products/${product.id}/overview`, actorId);
 
   if (loading) return <LoadingState label="Generating the product overview…" />;
   if (error) return <ErrorState title="The overview could not be loaded" message={error.message} onRetry={reload} />;
@@ -49,7 +52,7 @@ export function OverviewPage() {
         />
       )}
       <div className={styles.columns}>
-        <MainContextPanel mainContext={data.mainContext} onRegenerated={refresh} />
+        <MainContextPanel mainContext={data.mainContext} />
         <div className={styles.aside}>
           <BriefCard
             onSaved={() => {

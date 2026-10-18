@@ -5,10 +5,14 @@ by the product's supervisor, and each product's main context is generated from m
 items only. Overview, config and limitations: README.md.
 
 ## Stack
-- Go API: `cmd/contexta`, `internal/{domain,app,httpapi,store,content,guide,config}`.
+- Go API: `cmd/contexta`, `internal/{domain,app,httpapi,store,content,guide,export,ai,config}`.
 - React + TypeScript (Vite, Vitest) in `web/`.
-- Markdown files are the source of truth. No database. No AI inside the product:
-  everything is deterministic and explainable.
+- Markdown files are the source of truth. No database.
+- AI drafts, people approve. The rules engine (sources, conflicts, gaps, stale links)
+  stays deterministic and explainable. AI-written documents (`internal/ai`,
+  `docs/04-ai-main-context.md`) cite their sources, are drafts until people approve
+  them, and never change an item. AI is off by default; providers sit behind
+  `ai.Provider` (Gemini over plain `net/http`, and a fake).
 
 ## Read before editing
 - Product and review rules: `docs/product-model.md`, `docs/context-lifecycle.md`
@@ -31,5 +35,12 @@ items only. Overview, config and limitations: README.md.
 - Never silently resolve contradictory context or invent missing facts; surface them
   as conflicts or open questions.
 - Pending, rejected and draft items never influence the generated main context.
-- Never hardcode secrets; never expose GitHub credentials to the frontend.
-- The app must keep working locally with no external integration configured.
+- Never hardcode secrets; never expose GitHub or AI credentials to the frontend. Never log
+  keys, request headers, prompts or model output; client messages never carry provider
+  response bodies.
+- Only approved, merged, active items are sent to an AI provider: never drafts, pending,
+  rejected or feature-branch work, people's names or emails.
+- The app must keep working locally with no external integration configured, AI included.
+- Identities are simulated ("acting as", no sign-in): never claim approvals are verified.
+  Shared deployment needs the production-readiness gate (`docs/04-ai-main-context.md`,
+  section 13): verified sign-in, TLS, AI data terms, one instance per data directory.

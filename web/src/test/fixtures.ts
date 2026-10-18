@@ -1,13 +1,20 @@
 import type {
+  ActiveVersion,
   ActorRef,
+  Approval,
   ContextGraph,
   ContributionDetail,
+  DraftSummary,
+  DraftView,
   FeatureDetail,
   FeatureRef,
+  GenerateStatus,
   ItemFields,
   ItemSummary,
   MainContext,
   Meta,
+  MissingApprover,
+  OpenDraft,
   Overview,
   Person,
   ProductDetail,
@@ -311,6 +318,12 @@ export function mainContext(partial: Partial<MainContext> = {}): MainContext {
     staleLinks: [
       { from: 'QA-002', to: 'BR-002', type: 'validates', pinnedVersion: 2, currentVersion: 3, stale: true, staleReason: 'BR-002 changed from v2 to v3 after QA-002 was last checked against it.' },
     ],
+    coverage: {
+      covered: sections.filter((s) => !s.missing).length,
+      total: sections.length,
+      missing: sections.filter((s) => s.missing).map((s) => ({ id: s.id, title: s.title })),
+    },
+    identity: 'simulated',
     ...partial,
   };
 }
@@ -450,4 +463,165 @@ export function contextGraph(drafts = false): ContextGraph {
       ...(drafts ? [{ from: 'BR-004', to: 'GOAL-001', type: 'depends_on' as const, pinnedVersion: 1, currentVersion: 1, stale: false, ghost: true }] : []),
     ],
   };
+}
+
+// AI-written main context (docs/04-ai-main-context.md). Maya is Bill's Product
+// Manager and Marcus its supervisor (Engineering Manager): the two approvals.
+
+export const approvals: Record<'pm' | 'supervisor', Approval> = {
+  pm: { person: actors.maya!, as: 'product_manager', asLabel: 'Product Manager', at: '2026-10-16T10:00:00Z' },
+  supervisor: { person: actors.marcus!, as: 'supervisor', asLabel: 'Engineering Manager', at: '2026-10-16T11:00:00Z' },
+};
+
+export const missingApprovers: Record<'pm' | 'supervisor', MissingApprover> = {
+  pm: { as: 'product_manager', asLabel: 'Product Manager', person: actors.maya! },
+  supervisor: { as: 'supervisor', asLabel: 'Engineering Manager', person: actors.marcus! },
+};
+
+const current = { current: true, reasons: [] };
+
+/** MCD-001, approved by Maya and Marcus, current. */
+export function activeVersion(partial: Partial<ActiveVersion> = {}): ActiveVersion {
+  return {
+    draft: 'MCD-001',
+    approvedAt: '2026-10-16T11:00:00Z',
+    approvals: [approvals.pm, approvals.supervisor],
+    freshness: current,
+    writtenBy: 'gemini / gemini-2.5-flash-001 / main-context-v1',
+    ...partial,
+  };
+}
+
+/** MCD-002, approved by Maya and waiting for Marcus. */
+export function openDraft(partial: Partial<OpenDraft> = {}): OpenDraft {
+  return {
+    draft: 'MCD-002',
+    label: 'waiting_for_approval',
+    freshness: current,
+    approvals: [approvals.pm],
+    missing: [missingApprovers.supervisor],
+    permissions: { canApprove: false, canReject: true, reason: "You already approved MCD-002; it needs another person's approval." },
+    ...partial,
+  };
+}
+
+/** Gemini is on and the acting lead may generate from Bill's three approved items. */
+export function generateStatus(partial: Partial<GenerateStatus> = {}): GenerateStatus {
+  return { enabled: true, provider: 'gemini', model: 'gemini-2.5-flash', allowed: true, running: false, items: 3, ...partial };
+}
+
+const rulesEngine =
+  'Contexta wrote this part from the same approved items, without AI.\n\n### Key facts\n\n' +
+  '- `duplicate.window_minutes` = 10 (BR-002 v3 · conflict, see below)\n- `duplicate.window_minutes` = 5 (QA-002 v2 · conflict, see below)\n';
+
+/**
+ * MCD-002: a new draft waiting for both approvals, compared with the active
+ * MCD-001. Its business rules changed, QA is new and "In short" is the same.
+ */
+export function draftView(partial: Partial<DraftView> = {}): DraftView {
+  const mc = mainContext();
+  return {
+    id: 'MCD-002',
+    kind: 'main_context',
+    status: 'ready',
+    label: 'waiting_for_approval',
+    active: false,
+    freshness: current,
+    createdAt: '2026-10-17T08:00:00Z',
+    createdBy: actors.maya!,
+    approvals: [],
+    writtenBy: 'gemini / gemini-2.5-flash-001 / main-context-v1',
+    canApprove: true,
+    productId: 'bill',
+    approvable: true,
+    missing: [missingApprovers.pm, missingApprovers.supervisor],
+    inputs: { sourceFingerprint: '0123456789abcdef', sourceRevision: 4 },
+    sources: mc.sources,
+    sections: [
+      { id: 'summary', title: 'In short', hash: 'h-summary', change: 'unchanged' },
+      { id: 'business_rules', title: 'Business rules and decisions', hash: 'h-rules-2', change: 'changed' },
+      { id: 'qa_acceptance', title: 'QA and acceptance criteria', hash: 'h-qa', change: 'new' },
+    ],
+    comparison: { against: 'MCD-001', sourceChanges: ['BR-002 v2 → v3', 'QA-002 added'], removedSections: [] },
+    answer: {
+      summary: [{ entry: 'summary.1', text: 'Bill lets customers pay their bills from one place.', sources: ['GOAL-001'] }],
+      sections: [
+        {
+          id: 'business_rules',
+          title: 'Business rules and decisions',
+          paragraphs: [{ entry: 'business_rules.1', text: 'Duplicate payments are detected within a time window.', sources: ['BR-002'] }],
+        },
+        {
+          id: 'qa_acceptance',
+          title: 'QA and acceptance criteria',
+          paragraphs: [{ entry: 'qa_acceptance.1', text: 'QA checks duplicate payments within 5 minutes.', sources: ['QA-002'] }],
+        },
+      ],
+    },
+    warnings: [
+      { entry: 'qa_acceptance.1', kind: 'conflict_side', message: 'Mentions 5 for duplicate.window_minutes, one side of a conflict.' },
+      { kind: 'uncited_item', message: 'No paragraph cites BR-003.' },
+    ],
+    findings: { conflicts: mc.conflicts, gaps: [], assumptions: [], openQuestions: mc.openQuestions, staleLinks: [] },
+    generation: {
+      provider: 'gemini',
+      model: 'gemini-2.5-flash',
+      modelVersion: 'gemini-2.5-flash-001',
+      promptVersion: 'main-context-v1',
+      usage: { input: 1200, output: 300, thinking: 80 },
+      durationMs: 4200,
+    },
+    contentHash: 'c0ffee',
+    markdown: '# Bill: main context\n\n## In short\n\nBill lets customers pay their bills from one place. [GOAL-001 v1]\n\n## From the rules engine\n\n' + rulesEngine,
+    rulesEngine,
+    permissions: { canApprove: true, canReject: true },
+    identity: 'simulated',
+    identityNote: "Approvals are recorded for the person selected in Acting as. Without sign-in, Contexta can't verify that two different people approved.",
+    ...partial,
+  };
+}
+
+/** MCD-001, the active version: approved by Maya and Marcus, before BR-002 v3. */
+export function activeDraft(partial: Partial<DraftView> = {}): DraftView {
+  return draftView({
+    id: 'MCD-001',
+    status: 'approved',
+    label: 'active',
+    active: true,
+    createdAt: '2026-10-16T09:00:00Z',
+    approvedAt: '2026-10-16T11:00:00Z',
+    approvals: [approvals.pm, approvals.supervisor],
+    canApprove: false,
+    approvable: false,
+    notApprovable: 'MCD-001 is already approved.',
+    missing: [],
+    sources: [
+      { itemId: 'GOAL-001', title: 'Pay bills on time', version: 1, contentHash: 'aaaaaaaaaaaa' },
+      { itemId: 'BR-002', title: 'Duplicate payment detection', version: 2, contentHash: 'bbbbbbbbbbb2' },
+    ],
+    sections: [
+      { id: 'summary', title: 'In short', hash: 'h-summary' },
+      { id: 'business_rules', title: 'Business rules and decisions', hash: 'h-rules-1' },
+    ],
+    comparison: null,
+    answer: {
+      summary: [{ entry: 'summary.1', text: 'Bill lets customers pay their bills from one place.', sources: ['GOAL-001'] }],
+      sections: [
+        {
+          id: 'business_rules',
+          title: 'Business rules and decisions',
+          paragraphs: [{ entry: 'business_rules.1', text: 'Duplicate payments are blocked for ten minutes.', sources: ['BR-002'] }],
+        },
+      ],
+    },
+    warnings: [],
+    permissions: { canApprove: false, canReject: false, reason: 'MCD-001 is already approved.' },
+    ...partial,
+  });
+}
+
+/** The history row of a draft. */
+export function draftSummary(d: DraftView): DraftSummary {
+  const { id, kind, role, status, label, active, freshness, createdAt, createdBy, approvedAt, approvals: a, writtenBy, canApprove } = d;
+  return { id, kind, role, status, label, active, freshness, createdAt, createdBy, approvedAt, approvals: a, writtenBy, canApprove };
 }
