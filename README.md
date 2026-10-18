@@ -1,5 +1,7 @@
 # Contexta
 
+> **Not technical?** Start with [OVERVIEW.md](OVERVIEW.md): what Contexta does, how it speeds up AI-assisted development, and what's next. Short Persian version: [OVERVIEW.fa.md](OVERVIEW.fa.md).
+
 Contexta keeps product knowledge consistent across a team. Each **product** (for example *Bill*) has its own team and roles, capabilities (for example *Payments*), and context items contributed by any role. Every contribution is reviewed, then **merged into main by the product's supervisor**, and the product's **main context is built by the rules engine from merged items only**, with links back to every source. Optionally, an AI provider drafts a readable main context from the same items: **AI drafts, people approve**. A draft becomes the product's main context only when the Product Manager and the supervisor approve it.
 
 | Area | What it does |
