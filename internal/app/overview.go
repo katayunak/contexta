@@ -42,7 +42,16 @@ type Overview struct {
 
 const overviewActivityLimit = 8
 
+// Overview returns the product's home without anyone's permissions. See
+// OverviewFor.
 func (s *Service) Overview(ctx context.Context, productID string) (Overview, error) {
+	return s.OverviewFor(ctx, "", productID)
+}
+
+// OverviewFor returns the product's home, with what the acting person may
+// do with the AI-written main context: generate it, or approve or reject
+// its open draft.
+func (s *Service) OverviewFor(ctx context.Context, actorID, productID string) (Overview, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	snap, err := s.load(ctx, productID)
@@ -50,6 +59,10 @@ func (s *Service) Overview(ctx context.Context, productID string) (Overview, err
 		return Overview{}, err
 	}
 	mc, err := s.refreshMainContextLocked(ctx, snap.catalog, SystemActor, "")
+	if err != nil {
+		return Overview{}, err
+	}
+	drafts, err := s.store.GeneratedDrafts(ctx, productID)
 	if err != nil {
 		return Overview{}, err
 	}
@@ -64,6 +77,7 @@ func (s *Service) Overview(ctx context.Context, productID string) (Overview, err
 		Issues:         []IssueView{},
 		RecentActivity: []ActivityView{},
 	}
+	s.attachDocument(&ov.MainContext, draftContext{snap: snap, mc: mc, drafts: drafts}, actorID)
 	for _, ct := range snap.contributions {
 		if ct.Status == domain.StatusPendingReview {
 			ov.PendingReviews = append(ov.PendingReviews, v.contributionSummary(ct))
@@ -133,8 +147,9 @@ func countItems(snap snapshot, mc domain.MainContext) OverviewCounts {
 }
 
 // assessHealth summarizes the product's context status. Contradictions,
-// stale links, open questions, content issues and missing sections need
-// attention; pending reviews and merges only need review.
+// stale links, open questions and content issues need attention; pending
+// reviews and merges only need review. Sections without approved context are
+// not a problem: they are reported as coverage instead.
 func assessHealth(c OverviewCounts) Health {
 	var reasons []string
 	add := func(n int, one, many string) {
@@ -145,7 +160,6 @@ func assessHealth(c OverviewCounts) Health {
 	add(c.Conflicts, "conflicting decision", "conflicting decisions")
 	add(c.StaleLinks, "stale relationship", "stale relationships")
 	add(c.OpenQuestions, "unresolved question", "unresolved questions")
-	add(c.MissingSections, "main-context section without approved context", "main-context sections without approved context")
 	add(c.Issues, "content issue", "content issues")
 	needsAttention := len(reasons) > 0
 	add(c.PendingReview, "contribution awaiting review", "contributions awaiting review")

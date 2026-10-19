@@ -29,6 +29,12 @@ func newClock() *testClock {
 // newService returns a service over an empty data directory with a few people.
 func newService(t *testing.T) (*app.Service, *store.FS) {
 	t.Helper()
+	return newServiceWith(t)
+}
+
+// newServiceWith is newService with more options, such as AI.
+func newServiceWith(t *testing.T, opts ...app.Option) (*app.Service, *store.FS) {
+	t.Helper()
 	st, err := store.Open(t.TempDir(), "")
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +50,7 @@ func newService(t *testing.T) (*app.Service, *store.FS) {
 	if err := st.SavePeople(ctx, people); err != nil {
 		t.Fatal(err)
 	}
-	return app.NewService(st, app.WithClock(newClock().now)), st
+	return app.NewService(st, append([]app.Option{app.WithClock(newClock().now)}, opts...)...), st
 }
 
 // seededService returns a service over a copy of the repository's seed data.

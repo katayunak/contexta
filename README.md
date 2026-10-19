@@ -1,11 +1,13 @@
 # Contexta
 
-Contexta keeps product knowledge consistent across a team. Each **product** (for example *Bill*) has its own team and roles, capabilities (for example *Payments*), and context items contributed by any role. Every contribution is reviewed, then **merged into main by the product's supervisor**, and the product's **main context is generated from merged items only**, with links back to every source.
+> **Not technical?** Start with [OVERVIEW.md](OVERVIEW.md): what Contexta does, how it speeds up AI-assisted development, and what's next. Short Persian version: [OVERVIEW.fa.md](OVERVIEW.fa.md).
+
+Contexta keeps product knowledge consistent across a team. Each **product** (for example *Bill*) has its own team and roles, capabilities (for example *Payments*), and context items contributed by any role. Every contribution is reviewed, then **merged into main by the product's supervisor**, and the product's **main context is built by the rules engine from merged items only**, with links back to every source. Optionally, an AI provider drafts a readable main context from the same items: **AI drafts, people approve**. A draft becomes the product's main context only when the Product Manager and the supervisor approve it.
 
 | Area | What it does |
 |---|---|
 | Product Catalog | List products; create one with its brief, Product Manager, supervisor and capabilities |
-| Overview | Brief, team, status and the generated main context: sources, conflicts, gaps, open questions |
+| Overview | Brief, team, status and the main context in two views: the **approved main context** (AI-written, approved by the PM and the supervisor, with its status) and the **rules-engine view** (the covered sections with their sources, conflicts, gaps and open questions, and the sections not covered yet). The PM or supervisor generates a new draft from here. Export the main context, one role's view and a manifest as Markdown |
 | Team & Roles | Product-specific members and roles (templates plus custom); designate the PM and supervisor |
 | Context Explorer | Browse by capability as a list or a map; filter; inspect items and their relationships |
 | Context graph | The main context at the center, its sections around it and the approved items that build each one, with their relationships; filter by platform and capability, show drafts as faded ghosts, inspect an item's content or its raw file. A list view shows the same content as text |
@@ -13,13 +15,14 @@ Contexta keeps product knowledge consistent across a team. Each **product** (for
 | Context guide | Per role: the categories to write first, the questions each answers and its template, plus **agent instructions** to copy into your own coding agent (Claude Code, Cursor, Copilot) so it drafts context files from your code. Each product has its own guide file, started from the base guide |
 | Feature branches | Separate lines of context for features in progress, started from main. Everyone adds context per platform; approved contributions join the feature's context at once. Shows changes and conflicts vs main and the feature's context. The supervisor merges or closes a feature |
 | Review Queue | Approve, reject, request changes, reassign reviewers. The PM or supervisor accepts or rejects the **relationships Contexta finds** in submitted context. Approved contributions wait for the merge |
-| Supervisor panel | Supervisor only: merge approved contributions into main one by one or all at once, or send them back; merge or close feature branches; reviews waiting for you; context health |
+| Main-context drafts | One AI-written draft (`/p/:id/generated/:draft`): its text with citations and warnings, sections new, changed or unchanged against the active version (side by side), source changes, what the rules engine left unresolved, approvals with Approve and Reject, and the history of every draft |
+| Supervisor panel | Supervisor only: merge approved contributions into main one by one or all at once, or send them back; merge or close feature branches; AI drafts and reviews waiting for you; context health |
 | Changes & Impact | Direct and possible downstream impact, stale relationships, owners and QA scenarios for a change |
 | Activity | Contribution, review, merge, feature branch, team and main-context generation events |
 
 ## Prerequisites
 
-Go 1.26+ and Node.js 20+ with npm. No accounts, credentials or external services are needed.
+Go 1.26+ and Node.js 20+ with npm. No accounts, credentials or external services are needed; AI generation is optional.
 
 ## Run locally
 
@@ -59,13 +62,50 @@ There is no sign-in yet. Choose who you are acting as in the top bar; the server
 | `CONTEXTA_SEED_DIR` | `seed` | Copied into an empty data directory on first start; `off` disables it |
 | `CONTEXTA_STORAGE_MODE` | `local` | Only `local` exists; `github` refuses to start |
 | `CONTEXTA_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
-| `CONTEXTA_SHUTDOWN_TIMEOUT` | `10s` | Grace period on SIGINT/SIGTERM |
+| `CONTEXTA_SHUTDOWN_TIMEOUT` | `10s` | Grace period on SIGINT/SIGTERM. Running AI generations are canceled at once |
+| `CONTEXTA_AI_PROVIDER` | `off` | `off`, `gemini` or `fake`. A `GEMINI_API_KEY` alone does not turn AI on. `fake` needs no key: it repeats each item's summary, says so, and lets you try the approval workflow |
+| `GEMINI_API_KEY` | | Required for `gemini`. Sent only in the `x-goog-api-key` header; never logged or returned |
+| `GEMINI_MODEL` | | Required for `gemini`, e.g. a Flash model the [rate-limits page](https://ai.google.dev/gemini-api/docs/rate-limits) lists for the free tier. `gemini-flash-latest` moves to newer models; pin a version for stable output |
+| `CONTEXTA_AI_TIMEOUT` | `120s` | One generation, including the size check (at most `30m`) |
+
+The server refuses to start when `gemini` is chosen without a key or a model. It never needs the network to start.
+
+## AI-written main context
+
+With `CONTEXTA_AI_PROVIDER` set, the PM or the supervisor generates a main-context draft from the approved, merged items. Contexta checks the answer (every section, every paragraph cited, only the items it sent), saves it as a draft, and adds the rules engine's findings itself. The PM **and** the supervisor approve it; the newest approved draft is the **active** version. Its status (current or outdated, with the items that changed) updates automatically; its text never does: generate a new draft when needed. Details: [docs/04-ai-main-context.md](docs/04-ai-main-context.md).
+
+In the app: the Overview's main-context panel shows the status (**Active · current**, **Active · outdated** with the reasons, or **None**) and the newest draft (**Waiting for approval**, **Draft outdated** or **Rejected**). **Generate main context** first shows what is sent to which provider; the new draft opens for review. Each lead approves on the draft page after a confirmation; drafts waiting for you are also listed in the Supervisor panel and My work. The API, with your `X-Contexta-Actor` header:
+
+| Method and path | Does |
+|---|---|
+| `GET /api/ai` | Whether AI is on, the provider and the model |
+| `POST /api/products/{p}/main-context/drafts` | Generate a draft (PM or supervisor). `201` with the draft, or an `ai_*` error such as `429 ai_rate_limited` with `Retry-After` |
+| `GET /api/products/{p}/generated` | History, newest first, with each draft's status, label and freshness |
+| `GET /api/products/{p}/generated/{draft}` | One draft: text with citations, warnings, approvals, changes against the active version |
+| `POST /api/products/{p}/generated/{draft}/approve` | Approve as PM or supervisor |
+| `POST /api/products/{p}/generated/{draft}/reject` | Reject with `{"feedback": "…"}` |
+
+`GET /api/products/{p}/main-context` and the Overview also return the `active` version, the `openDraft` and whether you may `generate`; each history row says whether you may approve it (`canApprove`).
+
+**Privacy.** Only approved, merged items, the brief and the rules engine's findings are sent: never people's names or emails, drafts, reviews, activity or keys. Token counting sends the same content. On Gemini's unpaid tier, Google may use prompts and responses to improve its products and human reviewers may read them; in the EEA, Switzerland and the UK the paid terms apply to all use. Don't send confidential product context on the free tier until you have checked the [Gemini API terms](https://ai.google.dev/gemini-api/terms) and your company's policy.
+
+## Exports
+
+Product members can download these files from the Overview's **Export** section, or from the API with their `X-Contexta-Actor` header:
+
+| File | API | Contains |
+|---|---|---|
+| `<product>-main-context.md` | `GET /api/products/{p}/exports/main-context.md` | The covered sections and their items, capabilities, conflicts, assumptions, open questions, missing information, the sections not covered yet, and the sources with versions and hashes |
+| `<product>-<role>-instructions.md` | `GET /api/products/{p}/exports/roles/{role}.md` | One role's approved context (its role guide's categories, for developer roles only shared items and items for their platform, plus items the role owns), the items one relationship away or contradicting it, the findings about them, and what to do when information is missing |
+| `<product>-contexta-manifest.json` | `GET /api/products/{p}/exports/manifest.json` | Every document with its status, freshness and fingerprints, so a script can check whether a committed export is still current |
+
+Once an AI-written main context is approved, `main-context.md` is the active version exactly as approved, with `source: ai-approved`, its approvals, content and section hashes, and its freshness computed at download time (an outdated version starts with a warning). `?draft=MCD-…` downloads an earlier approved version, marked superseded. Until then, the Markdown files start with YAML frontmatter (`source: rules-engine`, `identity: simulated`, fingerprints and item versions) and are titled **Rules-engine view (not an approved AI document)**; role views stay rules-engine views for now. Commit them next to your code, for example under `docs/contexta/`, and reference them from `AGENTS.md` or `CLAUDE.md` by hand. Contexta never writes to your repository.
 
 ## Known limitations
 
-- **No authentication.** "Acting as" is a demo identity sent in the `X-Contexta-Actor` header. Do not expose the server beyond localhost.
+- **No authentication.** "Acting as" is a demo identity sent in the `X-Contexta-Actor` header, so approvals are recorded for a simulated identity: Contexta can't verify that two different people approved, and says `identity: simulated`. Do not expose the server beyond localhost; it logs a warning when it listens elsewhere. Before a team uses Contexta on a shared server, the [production-readiness gate](docs/04-ai-main-context.md#13-production-readiness-gate) must be met: verified sign-in, authorization and approvals on that identity, TLS, AI data terms approved for the data, and one instance per data directory.
 - **No GitHub integration.** Approved content is stored as Markdown files, but no branches, commits or pull requests are created. Contributions show "no pull request". "Merge into main" is a step inside Contexta, not a Git merge, and feature branches are not Git branches.
-- **No MCP or agent API**, and **no AI inside Contexta**: the main context, the agent instructions and the relationships Contexta finds are all built deterministically from data. The agent instructions are text for *your* coding agent; Contexta never calls one.
+- **No MCP or agent API.** AI is optional and off by default. When it is on, it only writes main-context drafts that people approve; the rules-engine view, conflicts, gaps, the agent instructions and the relationships Contexta finds stay deterministic. The agent instructions are text for *your* coding agent; Contexta never calls one. Role instructions written by AI are not built yet.
 - Single-process file storage. Writes are serialized in memory, so do not run several servers on one data directory.
 - The web bundle is about 700 kB (mostly Markdown rendering), so Vite warns about chunk size.
 - A product's guide is edited in its `guide.yaml` file (in Git); there is no in-app guide editor yet.
@@ -77,4 +117,4 @@ There is no sign-in yet. Choose who you are acting as in the top bar; the server
 - [Architecture](docs/architecture.md): components, storage, data flow
 - [Testing](docs/testing.md): coverage and commands
 - [Product discovery](docs/01-product-discovery.md): the original Phase 1 analysis
-- [Upload, merge gate and feature branches](docs/02-branches-merge-upload.md) and [context guide and graph](docs/03-context-guide-graph.md): design proposals
+- [Upload, merge gate and feature branches](docs/02-branches-merge-upload.md), [context guide and graph](docs/03-context-guide-graph.md) and [AI main context and role instructions](docs/04-ai-main-context.md): design proposals

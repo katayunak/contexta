@@ -41,6 +41,7 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 
 	mux.HandleFunc("GET /api/health", h.health)
 	mux.HandleFunc("GET /api/meta", h.getMeta)
+	mux.HandleFunc("GET /api/ai", h.getAI)
 
 	mux.HandleFunc("GET /api/people", h.listPeople)
 	mux.HandleFunc("POST /api/people", h.createPerson)
@@ -58,6 +59,11 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /api/products/{product}/overview", h.overview)
 	mux.HandleFunc("GET /api/products/{product}/main-context", h.mainContext)
 	mux.HandleFunc("POST /api/products/{product}/main-context/regenerate", h.regenerateMainContext)
+	mux.HandleFunc("POST /api/products/{product}/main-context/drafts", h.generateMainContext)
+	mux.HandleFunc("GET /api/products/{product}/generated", h.listDrafts)
+	mux.HandleFunc("GET /api/products/{product}/generated/{draft}", h.getDraft)
+	mux.HandleFunc("POST /api/products/{product}/generated/{draft}/approve", h.approveDraft)
+	mux.HandleFunc("POST /api/products/{product}/generated/{draft}/reject", h.rejectDraft)
 	mux.HandleFunc("GET /api/products/{product}/graph", h.graph)
 	mux.HandleFunc("GET /api/products/{product}/context-graph", h.contextGraph)
 
@@ -94,6 +100,10 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 	mux.HandleFunc("POST /api/products/{product}/imports/preview", h.previewImport)
 	mux.HandleFunc("POST /api/products/{product}/imports", h.importDrafts)
 
+	mux.HandleFunc("GET /api/products/{product}/exports/main-context.md", h.exportMainContext)
+	mux.HandleFunc("GET /api/products/{product}/exports/roles/{file}", h.exportRoleView)
+	mux.HandleFunc("GET /api/products/{product}/exports/manifest.json", h.exportManifest)
+
 	mux.HandleFunc("GET /api/products/{product}/impact", h.impact)
 	mux.HandleFunc("GET /api/products/{product}/activity", h.activity)
 
@@ -107,6 +117,12 @@ func (h *handler) health(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) getMeta(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.meta)
+}
+
+// getAI says whether AI generation is on, with its provider and model;
+// never keys or URLs.
+func (h *handler) getAI(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.svc.AI())
 }
 
 func (h *handler) notFound(w http.ResponseWriter, r *http.Request) {

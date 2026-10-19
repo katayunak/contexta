@@ -16,7 +16,8 @@ export function Breadcrumbs() {
   const base = `/p/${product.id}`;
 
   const crumbs: Crumb[] = [{ label: product.name, to: `${base}/overview` }];
-  const sectionPath = section === 'items' ? 'explorer' : section;
+  // Items live in the explorer; AI drafts belong to the main context on the Overview.
+  const sectionPath = section === 'items' ? 'explorer' : section === 'generated' ? 'overview' : section;
   crumbs.push({ label: sectionLabel[section] ?? 'Not found', to: `${base}/${sectionPath}` });
   const named: Record<string, string> = { new: 'New contribution', import: 'Add context' };
   if (sub) crumbs.push({ label: named[sub] ?? decodeURIComponent(sub), mono: !named[sub] });

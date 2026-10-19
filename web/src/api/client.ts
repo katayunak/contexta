@@ -8,13 +8,25 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly fields: FieldError[];
+  /** The answer checks that failed (ai_output_invalid). */
+  readonly checks: string[];
+  /** How long to wait before trying again (ai_rate_limited), when the provider said. */
+  readonly retryAfterSeconds: number | undefined;
 
-  constructor(status: number, code: string, message: string, fields: FieldError[] = []) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    fields: FieldError[] = [],
+    extra: { checks?: string[]; retryAfterSeconds?: number } = {},
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.fields = fields;
+    this.checks = extra.checks ?? [];
+    this.retryAfterSeconds = extra.retryAfterSeconds;
   }
 
   /** The message for one field, if the server reported one. */
@@ -24,7 +36,7 @@ export class ApiError extends Error {
 }
 
 interface ErrorEnvelope {
-  error?: { code?: string; message?: string; fields?: FieldError[] };
+  error?: { code?: string; message?: string; fields?: FieldError[]; checks?: string[]; retryAfterSeconds?: number };
 }
 
 const unreachable =
@@ -110,12 +122,19 @@ async function parseResponse<T>(response: Response): Promise<T> {
       err?.code ?? 'http_error',
       err?.message ?? `Request failed with status ${response.status}.`,
       err?.fields ?? [],
+      { checks: err?.checks, retryAfterSeconds: err?.retryAfterSeconds ?? retryAfter(response) },
     );
   }
   if (body === undefined) {
     throw new ApiError(response.status, 'invalid_response', 'The server returned an empty or invalid response.');
   }
   return body as T;
+}
+
+/** The Retry-After header in seconds, when it is a number. */
+function retryAfter(response: Response): number | undefined {
+  const seconds = Number(response.headers.get('Retry-After') ?? '');
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
 }
 
 export function toApiError(err: unknown): ApiError {

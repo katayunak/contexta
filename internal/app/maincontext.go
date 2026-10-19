@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"contexta/internal/domain"
+	"contexta/internal/export"
 )
 
 // MainContextView is the generated main context. Every entry links back to
@@ -25,6 +26,30 @@ type MainContextView struct {
 	Conflicts     []ConflictView           `json:"conflicts"`
 	Gaps          []GapView                `json:"gaps"`
 	StaleLinks    []LinkView               `json:"staleLinks"`
+	Coverage      CoverageView             `json:"coverage"`
+	// Identity says how approvals are identified: "simulated" until Contexta
+	// has sign-in.
+	Identity string `json:"identity"`
+
+	// The AI-written main context, on main only: its active version (null
+	// until one is approved), the newest draft when it isn't approved (null
+	// when there is none), and whether the acting person can generate.
+	Active    *ActiveVersionView  `json:"active"`
+	OpenDraft *OpenDraftView      `json:"openDraft"`
+	Generate  *GenerateStatusView `json:"generate,omitempty"`
+}
+
+// CoverageView counts the sections that have approved context and lists
+// the others. Uncovered sections are not shown as problems.
+type CoverageView struct {
+	Covered int          `json:"covered"`
+	Total   int          `json:"total"`
+	Missing []SectionRef `json:"missing"`
+}
+
+type SectionRef struct {
+	ID    domain.SectionID `json:"id"`
+	Title string           `json:"title"`
 }
 
 type SourceView struct {
@@ -95,19 +120,11 @@ type RegenerateResult struct {
 }
 
 // MainContext returns the current main context, regenerating it first if
-// approved content changed since the last generation.
+// approved content changed since the last generation, with the status of
+// its AI-written document. See MainContextFor for the acting person's
+// permissions.
 func (s *Service) MainContext(ctx context.Context, productID string) (MainContextView, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	snap, err := s.load(ctx, productID)
-	if err != nil {
-		return MainContextView{}, err
-	}
-	mc, err := s.refreshMainContextLocked(ctx, snap.catalog, SystemActor, "")
-	if err != nil {
-		return MainContextView{}, err
-	}
-	return views{snap}.mainContext(mc), nil
+	return s.MainContextFor(ctx, "", productID)
 }
 
 // RegenerateMainContext lets a member request regeneration explicitly. A new
@@ -165,6 +182,14 @@ func (v views) mainContext(mc domain.MainContext) MainContextView {
 		Conflicts:     []ConflictView{},
 		Gaps:          []GapView{},
 		StaleLinks:    []LinkView{},
+		Identity:      export.IdentitySimulated,
+	}
+	cov := mc.Coverage()
+	out.Coverage = CoverageView{Covered: cov.Covered, Total: cov.Total, Missing: []SectionRef{}}
+	for _, sec := range mc.Sections {
+		if sec.Missing {
+			out.Coverage.Missing = append(out.Coverage.Missing, SectionRef{ID: sec.ID, Title: sec.Title})
+		}
 	}
 	for _, src := range mc.Sources {
 		out.Sources = append(out.Sources, SourceView{ItemID: src.ItemID, Title: title(src.ItemID), Version: src.Version, ContentHash: src.ContentHash})

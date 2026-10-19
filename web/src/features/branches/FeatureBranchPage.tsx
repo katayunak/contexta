@@ -165,7 +165,7 @@ function MergePanel({ feature: f, onChanged }: { feature: FeatureDetail; onChang
     onChanged(
       result,
       kind === 'merge'
-        ? `Merged ${f.name} into main: ${plural(result.changedItems, 'item', 'items')} changed and the main context was regenerated.`
+        ? `Merged ${f.name} into main: ${plural(result.changedItems, 'item', 'items')} changed and the rules engine recalculated the main context.`
         : `Closed ${f.name}. Its work was archived and nothing reached main.`,
     );
   };
@@ -201,7 +201,7 @@ function MergePanel({ feature: f, onChanged }: { feature: FeatureDetail; onChang
       ) : (
         <p className={styles.muted}>
           Merging writes each of the {plural(f.changedItems, 'changed item', 'changed items')} to main as its next version, marks the
-          feature's contributions merged and regenerates the main context once.
+          feature's contributions merged; the rules engine recalculates the main context once.
           {!isSupervisor && ` Only ${product.supervisor.name}, the ${product.supervisorTitle}, can merge.`}
         </p>
       )}

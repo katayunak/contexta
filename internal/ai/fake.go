@@ -1,0 +1,206 @@
+package ai
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Fake is a provider without a model, for tests and for trying the
+// approval workflow locally (CONTEXTA_AI_PROVIDER=fake). By default it
+// answers main-context requests by repeating each item's summary, citing it,
+// and says so in "In short". Tests replace Answer to block, fail with any
+// kind or return a fixed answer.
+type Fake struct {
+	Model        string
+	InputLimit   int
+	OutputLimit  int
+	ModelVersion string
+	// Tokens counts a request; by default about four characters per token.
+	Tokens func(Request) int
+	// Answer replaces the default answer.
+	Answer func(ctx context.Context, req Request) (Response, error)
+	// LimitsErr and CountErr make the size check fail.
+	LimitsErr, CountErr error
+
+	mu          sync.Mutex
+	completions []Request
+}
+
+// NewFake returns a fake with generous limits.
+func NewFake() *Fake {
+	return &Fake{Model: "fake-echo", InputLimit: 1_000_000, OutputLimit: 65_536, ModelVersion: "fake-echo-1"}
+}
+
+func (f *Fake) Info() Info { return Info{Provider: "fake", Model: f.Model} }
+
+func (f *Fake) Limits(ctx context.Context) (Limits, error) {
+	if f.LimitsErr != nil {
+		return Limits{}, f.LimitsErr
+	}
+	return Limits{InputTokens: f.InputLimit, OutputTokens: f.OutputLimit}, nil
+}
+
+func (f *Fake) CountTokens(ctx context.Context, req Request) (int, error) {
+	if f.CountErr != nil {
+		return 0, f.CountErr
+	}
+	if f.Tokens != nil {
+		return f.Tokens(req), nil
+	}
+	return (len(req.System) + len(req.Prompt) + len(req.Schema)) / 4, nil
+}
+
+func (f *Fake) Complete(ctx context.Context, req Request) (Response, error) {
+	f.mu.Lock()
+	f.completions = append(f.completions, req)
+	f.mu.Unlock()
+	if f.Answer != nil {
+		return f.Answer(ctx, req)
+	}
+	data, err := Echo(req)
+	if err != nil {
+		return Response{}, err
+	}
+	return Response{JSON: data, ModelVersion: f.ModelVersion, Usage: Usage{InputTokens: len(req.Prompt) / 4, OutputTokens: len(data) / 4}}, nil
+}
+
+// Completions returns the requests sent to Complete, in order.
+func (f *Fake) Completions() []Request {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Request(nil), f.completions...)
+}
+
+// Script answers with the given steps in order, then echoes. A step with
+// Err fails; a step with Wait blocks until the channel is closed or the
+// request ends.
+func Script(steps ...Step) func(ctx context.Context, req Request) (Response, error) {
+	var mu sync.Mutex
+	next := 0
+	return func(ctx context.Context, req Request) (Response, error) {
+		mu.Lock()
+		var step *Step
+		if next < len(steps) {
+			step = &steps[next]
+			next++
+		}
+		mu.Unlock()
+		if step == nil {
+			data, err := Echo(req)
+			return Response{JSON: data, ModelVersion: "fake-echo-1"}, err
+		}
+		if step.Wait != nil {
+			select {
+			case <-step.Wait:
+			case <-ctx.Done():
+				return Response{}, ctx.Err()
+			}
+		}
+		if step.Err != nil {
+			return Response{}, step.Err
+		}
+		if step.JSON != "" {
+			return Response{JSON: json.RawMessage(step.JSON), ModelVersion: "fake-echo-1"}, nil
+		}
+		data, err := Echo(req)
+		return Response{JSON: data, ModelVersion: "fake-echo-1"}, err
+	}
+}
+
+// Step is one scripted answer of the fake provider.
+type Step struct {
+	JSON string        // the answer; empty echoes
+	Err  error         // fail instead
+	Wait chan struct{} // block until closed
+}
+
+// Fail returns an error of the given kind, as a provider would.
+func Fail(kind Kind) *Error {
+	switch kind {
+	case KindMisconfigured:
+		return misconfigured(403, "PERMISSION_DENIED")
+	case KindUnavailable:
+		return unavailable(503, "UNAVAILABLE", "HTTP 503")
+	case KindRateLimited:
+		return rateLimited(0, 429, "RESOURCE_EXHAUSTED")
+	case KindQuotaExhausted:
+		return quotaExhausted(429, "RESOURCE_EXHAUSTED")
+	case KindBlocked:
+		return blocked("SAFETY")
+	case KindTruncated:
+		return truncated()
+	case KindInvalidOutput:
+		return InvalidOutput([]string{"The answer is not valid JSON."})
+	case KindTimeout:
+		return timedOut(DefaultTimeout)
+	case KindCanceled:
+		return canceled()
+	case KindInputTooLarge:
+		return inputTooLarge(0, 0)
+	case KindDisabled:
+		return Disabled()
+	}
+	return Internal("scripted failure")
+}
+
+// RateLimitedAfter returns a rate-limit error with the provider's delay.
+func RateLimitedAfter(d time.Duration) *Error { return rateLimited(d, 429, "RESOURCE_EXHAUSTED") }
+
+// Echo answers a main-context request without a model: "In short" says that
+// no model wrote the draft, and each section repeats its items' titles and
+// summaries, citing them. It reads the JSON document in the prompt.
+func Echo(req Request) (json.RawMessage, error) {
+	if req.Task != MainContextPrompt {
+		return nil, Internal("the fake provider has no answer for task " + req.Task)
+	}
+	_, doc, ok := strings.Cut(req.Prompt, inputMarker)
+	if !ok {
+		return nil, Internal("the prompt has no input document")
+	}
+	var in mcInput
+	if err := json.NewDecoder(strings.NewReader(doc)).Decode(&in); err != nil {
+		return nil, Internal("read the input document: " + err.Error())
+	}
+	var a answerJSON
+	for _, s := range in.Sections {
+		sec := struct {
+			ID         string          `json:"id"`
+			Paragraphs []paragraphJSON `json:"paragraphs"`
+		}{ID: s.ID}
+		for i, it := range s.Items {
+			text := fmt.Sprintf("%s (%s): %s", it.Title, it.ID, it.Summary)
+			if i < maxSectionParagraphs-1 || len(s.Items) <= maxSectionParagraphs {
+				sec.Paragraphs = append(sec.Paragraphs, paragraphJSON{Text: strings.TrimSpace(text), Sources: []string{it.ID}})
+				continue
+			}
+			// From the twelfth item on, items share the last paragraph.
+			if len(sec.Paragraphs) < maxSectionParagraphs {
+				sec.Paragraphs = append(sec.Paragraphs, paragraphJSON{Text: "Also covered:"})
+			}
+			last := &sec.Paragraphs[len(sec.Paragraphs)-1]
+			if len(last.Sources) < maxParagraphSources && len(last.Text)+len(it.Title)+len(it.ID)+5 < maxParagraphChars {
+				last.Text += fmt.Sprintf(" %s (%s).", it.Title, it.ID)
+				last.Sources = append(last.Sources, it.ID)
+			}
+		}
+		a.Sections = append(a.Sections, sec)
+		if len(a.Summary) == 0 && len(s.Items) > 0 {
+			a.Summary = append(a.Summary, paragraphJSON{
+				Text:    "Written by Contexta's fake provider: each section repeats its items' titles and summaries. No model wrote this draft.",
+				Sources: []string{s.Items[0].ID},
+			})
+		}
+	}
+	if len(a.Summary) == 0 {
+		return nil, Internal("the input document has no items")
+	}
+	data, err := json.Marshal(a)
+	if err != nil {
+		return nil, Internal("encode the echo answer: " + err.Error())
+	}
+	return data, nil
+}

@@ -111,7 +111,12 @@ export type ActivityKind =
   | 'relationship_accepted'
   | 'relationship_rejected'
   | 'relationship_added'
-  | 'main_context_generated';
+  | 'main_context_generated'
+  | 'generated_draft_created'
+  | 'generation_failed'
+  | 'generated_draft_approved'
+  | 'generated_draft_rejected'
+  | 'generated_document_approved';
 
 export interface ActorRef {
   id: string;
@@ -472,6 +477,176 @@ export interface MainContext {
   conflicts: { key: string; claims: { itemId: string; itemTitle: string; version: number; value: string }[] }[];
   gaps: { kind: GapKind; section?: SectionId; capabilityId?: string; itemId?: string; message: string }[];
   staleLinks: LinkView[];
+  /** Sections with approved context; uncovered sections are listed, not treated as problems. */
+  coverage: { covered: number; total: number; missing: { id: SectionId; title: string }[] };
+  /** Approvals are recorded for the "acting as" person until Contexta has sign-in. */
+  identity: 'simulated';
+  /** The AI-written main context's active version; null until one is approved, absent for a feature's context. */
+  active?: ActiveVersion | null;
+  /** The newest draft when it isn't an approved version; null when there is none. */
+  openDraft?: OpenDraft | null;
+  /** Whether the acting person can generate a new main-context draft now. */
+  generate?: GenerateStatus;
+}
+
+// AI-written documents (docs/04-ai-main-context.md)
+
+export interface AIStatus {
+  enabled: boolean;
+  provider: 'off' | 'gemini' | 'fake' | (string & {});
+  model?: string;
+}
+
+export type DraftKind = 'main_context' | 'role_instructions';
+export type DraftStatus = 'ready' | 'approved' | 'rejected';
+/** What people see for a draft (section 3 of the proposal). */
+export type DraftLabel = 'active' | 'superseded' | 'waiting_for_approval' | 'draft_outdated' | 'rejected';
+export type ApproverRole = 'product_manager' | 'supervisor' | 'role_member';
+export type WarningKind = 'uncited_item' | 'unsupported_number' | 'unsupported_code' | 'conflict_side' | 'out_of_scope_citation';
+/** A main-context section ID, or "summary" for "In short". */
+export type DraftSectionId = SectionId | 'summary';
+
+/** Computed on every read: whether recorded inputs still match approved context. */
+export interface Freshness {
+  current: boolean;
+  reasons: string[];
+}
+
+export interface Approval {
+  person: ActorRef;
+  as: ApproverRole;
+  /** "Product Manager", the supervisor's title, or "role member". */
+  asLabel: string;
+  at: string;
+}
+
+export interface MissingApprover {
+  as: ApproverRole;
+  asLabel: string;
+  /** Who holds that responsibility now, when it is one person. */
+  person?: ActorRef;
+}
+
+export interface Rejection {
+  person: ActorRef;
+  at: string;
+  feedback: string;
+}
+
+export interface DraftPermissions {
+  canApprove: boolean;
+  canReject: boolean;
+  /** Why the acting person can't approve, when they can't. */
+  reason?: string;
+}
+
+export interface ActiveVersion {
+  draft: string;
+  approvedAt: string;
+  approvals: Approval[];
+  freshness: Freshness;
+  /** provider / model version / prompt version */
+  writtenBy: string;
+}
+
+export interface OpenDraft {
+  draft: string;
+  label: DraftLabel;
+  freshness: Freshness;
+  approvals: Approval[];
+  missing: MissingApprover[];
+  rejection?: Rejection;
+  permissions: DraftPermissions;
+}
+
+export interface GenerateStatus {
+  enabled: boolean;
+  provider: string;
+  model?: string;
+  allowed: boolean;
+  /** Why the acting person can't generate now. */
+  reason?: string;
+  running: boolean;
+  /** Approved items that would be sent, for the data notice. */
+  items?: number;
+}
+
+/** One row of a document's history. */
+export interface DraftSummary {
+  id: string;
+  kind: DraftKind;
+  role?: string;
+  status: DraftStatus;
+  label: DraftLabel;
+  active: boolean;
+  freshness: Freshness;
+  createdAt: string;
+  createdBy: ActorRef;
+  approvedAt?: string;
+  approvals: Approval[];
+  writtenBy: string;
+  /** Whether the acting person may approve it now. */
+  canApprove: boolean;
+}
+
+export interface DraftParagraph {
+  /** e.g. backend.2, as named by warnings */
+  entry: string;
+  text: string;
+  sources: string[];
+}
+
+export interface DraftWarning {
+  entry?: string;
+  kind: WarningKind;
+  message: string;
+}
+
+export type SectionChange = 'new' | 'changed' | 'unchanged';
+
+/** One draft in full, as reviewed on the draft page. */
+export interface DraftView extends DraftSummary {
+  productId: string;
+  approvable: boolean;
+  /** Why the draft can't be approved by anyone now. */
+  notApprovable?: string;
+  missing: MissingApprover[];
+  rejection?: Rejection;
+  inputs: { sourceFingerprint: string; sourceRevision: number };
+  sources: { itemId: string; title: string; version: number; contentHash: string; scope?: string }[];
+  /** The AI-written sections with their hashes, and how each compares with the active version. */
+  sections: { id: DraftSectionId; title: string; hash: string; change?: SectionChange }[];
+  /** Set when the draft is compared with an active version that isn't itself. */
+  comparison: { against: string; sourceChanges: string[]; removedSections: { id: SectionId; title: string }[] } | null;
+  answer: {
+    summary: DraftParagraph[];
+    sections: { id: SectionId; title: string; paragraphs: DraftParagraph[] }[];
+  };
+  warnings: DraftWarning[];
+  /** What the rules engine found when the draft was generated. */
+  findings: {
+    conflicts: MainContext['conflicts'];
+    gaps: MainContext['gaps'];
+    assumptions: NoteView[];
+    openQuestions: NoteView[];
+    staleLinks: LinkView[];
+  };
+  generation: {
+    provider: string;
+    model: string;
+    modelVersion: string;
+    promptVersion: string;
+    usage: { input: number; output: number; thinking: number };
+    durationMs: number;
+  };
+  contentHash: string;
+  /** The document as reviewed and, once approved, exported. */
+  markdown: string;
+  /** The part of markdown that Contexta wrote without AI. */
+  rulesEngine: string;
+  permissions: DraftPermissions;
+  identity: 'simulated';
+  identityNote: string;
 }
 
 export interface ActivityEvent {
@@ -483,6 +658,8 @@ export interface ActivityEvent {
   itemTitle?: string;
   contributionId?: string;
   feature?: FeatureRef;
+  /** The AI-written draft the event is about, e.g. MCD-004. */
+  draftId?: string;
   summary: string;
 }
 

@@ -1,22 +1,21 @@
-import { CircleQuestionMark, FileWarning, Lightbulb, Network, Plus, RefreshCw, Scale, TriangleAlert } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { CircleQuestionMark, Cog, FileWarning, Lightbulb, Network, Plus, Scale, TriangleAlert } from 'lucide-react';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { apiSend } from '../../api/client';
 import type { Category, FeatureRef, MainContext, SectionId } from '../../api/types';
-import { useSubmit } from '../../api/useSubmit';
 import { capabilityName } from '../../components/items/CapabilityOptions';
 import { PlatformBadges } from '../../components/items/Platforms';
 import { EpistemicBadge } from '../../components/items/StatusBadges';
 import { ItemLink } from '../../components/items/ItemLink';
 import { useShell } from '../../components/layout/shellContext';
 import { Badge } from '../../components/ui/Badge';
-import { Button, ButtonLink } from '../../components/ui/Button';
-import { FormError } from '../../components/ui/Field';
+import { ButtonLink } from '../../components/ui/Button';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { plural } from '../../lib/labels';
+import { ApprovedMainContext, DocumentStatus } from './AIMainContext';
+import { MainContextExports } from './MainContextExports';
 import styles from './MainContextPanel.module.css';
 
-/** The category suggested when contributing to an empty section. */
+/** The category suggested when contributing to an uncovered section. */
 const sectionCategory: Partial<Record<SectionId, Category>> = {
   purpose: 'product_goal',
   users: 'user_need',
@@ -33,27 +32,41 @@ interface MainContextPanelProps {
   mainContext: MainContext;
   /** Set to show a feature branch's context: main plus the feature's approved changes. */
   feature?: FeatureRef;
-  onRegenerated?: () => void;
 }
 
-/**
- * The generated main context. It is built only from approved, active items;
- * every entry links back to its source item and version, and conflicts and
- * gaps are shown rather than resolved. For a feature branch it shows the
- * same generator's output for main plus the feature.
- */
-export function MainContextPanel({ mainContext: mc, feature, onRegenerated }: MainContextPanelProps) {
-  const { product, membership } = useShell();
-  const regenerate = useSubmit();
+/** States that the view comes from the rules engine, not from AI. */
+export const rulesEngineCopy = 'Rules engine · recalculated automatically from merged items. No AI.';
+const featureRulesEngineCopy = "Rules engine · recalculated automatically from main and the feature's approved changes. No AI.";
 
-  const onRegenerate = async () => {
-    const result = await regenerate.run(() =>
-      apiSend<{ changed: boolean }>('POST', `/api/products/${product.id}/main-context/regenerate`),
-    );
-    if (result) onRegenerated?.();
-  };
+type View = 'approved' | 'rules';
+
+const viewLabel: Record<View, string> = {
+  approved: 'Approved main context',
+  rules: 'Rules-engine view',
+};
+
+/**
+ * The main context. On main it has two views: the approved AI-written main
+ * context, the default once a version is active, and the rules engine's
+ * view. For a feature branch it shows only the rules engine's view of main
+ * plus the feature.
+ */
+export function MainContextPanel({ mainContext: mc, feature }: MainContextPanelProps) {
+  const { product, membership } = useShell();
+  const [chosen, setChosen] = useState<View>();
   const titleId = feature ? 'feature-context-title' : 'main-context-title';
-  const contributeQuery = feature ? `&feature=${encodeURIComponent(feature.id)}` : '';
+  const active = feature ? null : (mc.active ?? null);
+  // Members read the approved version first; others can only read the rules-engine view.
+  const view: View = active ? (chosen ?? (membership ? 'approved' : 'rules')) : 'rules';
+  const views: View[] = ['approved', 'rules'];
+
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const next = view === 'approved' ? 'rules' : 'approved';
+    setChosen(next);
+    document.getElementById(`${titleId}-tab-${next}`)?.focus();
+  };
 
   return (
     <section className={styles.panel} aria-labelledby={titleId}>
@@ -69,37 +82,92 @@ export function MainContextPanel({ mainContext: mc, feature, onRegenerated }: Ma
             </p>
           ) : (
             <p className={styles.subtitle}>
-              Generated from {plural(mc.sources.length, 'approved item', 'approved items')} in main. Drafts, pending reviews,
+              Built from {plural(mc.sources.length, 'approved item', 'approved items')} in main. Drafts, pending reviews,
               contributions awaiting merge and rejected ones are never included.
             </p>
           )}
-          <p className={styles.meta}>
-            {!feature && (
-              <>
-                Revision {mc.revision} · generated{' '}
-                <time dateTime={mc.generatedAt} title={formatDateTime(mc.generatedAt)}>
-                  {formatRelative(mc.generatedAt)}
-                </time>{' '}
-                ·{' '}
-              </>
-            )}
-            {mc.trigger} · <span title="Deterministic generation from structured content. No AI summary.">{mc.generator}</span>
-          </p>
         </div>
         {!feature && (
           <div className={styles.actions}>
             <ButtonLink to={`/p/${product.id}/graph`} size="sm" icon={Network}>
               View as graph
             </ButtonLink>
-            {membership && (
-              <Button size="sm" icon={RefreshCw} onClick={onRegenerate} busy={regenerate.submitting}>
-                Regenerate
-              </Button>
-            )}
           </div>
         )}
       </header>
-      <FormError message={regenerate.error?.message} />
+
+      {!feature && <DocumentStatus mainContext={mc} />}
+
+      {active ? (
+        <>
+          <div className={styles.tabs} role="tablist" aria-label="Main context views">
+            {views.map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                id={`${titleId}-tab-${v}`}
+                aria-selected={view === v}
+                aria-controls={`${titleId}-view`}
+                tabIndex={view === v ? 0 : -1}
+                className={styles.tab}
+                onClick={() => setChosen(v)}
+                onKeyDown={onTabKey}
+              >
+                {viewLabel[v]}
+              </button>
+            ))}
+          </div>
+          <div id={`${titleId}-view`} role="tabpanel" aria-labelledby={`${titleId}-tab-${view}`} className={styles.view}>
+            {view === 'approved' ? <ApprovedMainContext active={active} /> : <RulesEngineView mainContext={mc} />}
+          </div>
+        </>
+      ) : (
+        <RulesEngineView mainContext={mc} feature={feature} />
+      )}
+
+      {!feature && <MainContextExports active={active} />}
+    </section>
+  );
+}
+
+/**
+ * The rules engine's view of the main context. It is built only from
+ * approved, active items and recalculated whenever they change; every entry
+ * links back to its source item and version, and conflicts and gaps are
+ * shown rather than resolved. Only covered sections are shown; the others
+ * are listed as not covered yet.
+ */
+function RulesEngineView({ mainContext: mc, feature }: MainContextPanelProps) {
+  const { product, membership } = useShell();
+  const titleId = feature ? 'feature-context-title' : 'main-context-title';
+  const contributeQuery = feature ? `&feature=${encodeURIComponent(feature.id)}` : '';
+  const covered = mc.sections.filter((s) => !s.missing);
+
+  return (
+    <>
+      <div>
+        <p className={styles.engine}>
+          <Cog size={13} aria-hidden="true" />
+          {feature ? featureRulesEngineCopy : rulesEngineCopy}
+        </p>
+        <p className={styles.meta}>
+          <strong className={styles.coverage}>
+            {mc.coverage.covered} of {plural(mc.coverage.total, 'section', 'sections')} covered
+          </strong>{' '}
+          ·{' '}
+          {!feature && (
+            <>
+              Revision {mc.revision} · updated{' '}
+              <time dateTime={mc.generatedAt} title={formatDateTime(mc.generatedAt)}>
+                {formatRelative(mc.generatedAt)}
+              </time>{' '}
+              ·{' '}
+            </>
+          )}
+          {mc.trigger} · {mc.generator}
+        </p>
+      </div>
 
       {mc.conflicts.length > 0 && (
         <Callout tone="danger" icon={Scale} title={`${plural(mc.conflicts.length, 'conflicting decision', 'conflicting decisions')}`}>
@@ -122,48 +190,29 @@ export function MainContextPanel({ mainContext: mc, feature, onRegenerated }: Ma
       )}
 
       <div className={styles.sections}>
-        {mc.sections.map((section) => (
-          <section key={section.id} className={styles.section} aria-labelledby={`section-${section.id}`} data-missing={section.missing || undefined}>
+        {covered.length === 0 && <p className={styles.noneCovered}>No section has approved context yet.</p>}
+        {covered.map((section) => (
+          <section key={section.id} className={styles.section} aria-labelledby={`section-${section.id}`}>
             <h3 id={`section-${section.id}`} className={styles.sectionTitle}>
               {section.title}
-              {section.missing && (
-                <Badge tone="warn" icon={FileWarning}>
-                  Missing
-                </Badge>
-              )}
             </h3>
             {section.id === 'capabilities' ? (
-              mc.capabilities.length === 0 ? (
-                <Missing text="No capabilities are defined for this product." action={<Link to={`/p/${product.id}/team`}>Add a capability</Link>} />
-              ) : (
-                <ul className={styles.capabilities}>
-                  {mc.capabilities.map((cap) => (
-                    <li key={cap.id}>
-                      <span className={styles.capName}>{cap.name}</span>
-                      {cap.missing ? (
-                        <span className={styles.missingInline}>No approved context</span>
-                      ) : (
-                        <span className={styles.capItems}>
-                          {cap.itemIds.map((id) => (
-                            <ItemLink key={id} id={id} />
-                          ))}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )
-            ) : section.missing ? (
-              <Missing
-                text="No approved context yet. This section stays empty until an item is merged into main; nothing is inferred."
-                action={
-                  membership && sectionCategory[section.id] ? (
-                    <Link to={`/p/${product.id}/contribute/new?category=${sectionCategory[section.id]}${contributeQuery}`}>
-                      <Plus size={13} aria-hidden="true" /> Contribute
-                    </Link>
-                  ) : undefined
-                }
-              />
+              <ul className={styles.capabilities}>
+                {mc.capabilities.map((cap) => (
+                  <li key={cap.id}>
+                    <span className={styles.capName}>{cap.name}</span>
+                    {cap.missing ? (
+                      <span className={styles.missingInline}>No approved context</span>
+                    ) : (
+                      <span className={styles.capItems}>
+                        {cap.itemIds.map((id) => (
+                          <ItemLink key={id} id={id} />
+                        ))}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
             ) : (
               <ul className={styles.entries}>
                 {section.entries.map((e) => (
@@ -197,6 +246,33 @@ export function MainContextPanel({ mainContext: mc, feature, onRegenerated }: Ma
           </section>
         ))}
       </div>
+
+      {mc.coverage.missing.length > 0 && (
+        <section className={styles.uncovered} aria-labelledby={`${titleId}-uncovered`}>
+          <h3 id={`${titleId}-uncovered`} className={styles.uncoveredTitle}>
+            Not covered yet
+          </h3>
+          <p className={styles.uncoveredIntro}>
+            No approved context exists for these sections, so they are left out. Nothing about them is inferred.
+          </p>
+          <ul className={styles.uncoveredList}>
+            {mc.coverage.missing.map((s) => (
+              <li key={s.id}>
+                {s.title}
+                {membership && s.id === 'capabilities' && <Link to={`/p/${product.id}/team`}>Add a capability</Link>}
+                {membership && sectionCategory[s.id] && (
+                  <Link
+                    to={`/p/${product.id}/contribute/new?category=${sectionCategory[s.id]}${contributeQuery}`}
+                    aria-label={`Contribute to ${s.title}`}
+                  >
+                    <Plus size={13} aria-hidden="true" /> Contribute
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className={styles.notes}>
         <NoteList title="Unresolved questions" icon={CircleQuestionMark} tone="danger" empty="No unresolved questions.">
@@ -251,15 +327,7 @@ export function MainContextPanel({ mainContext: mc, feature, onRegenerated }: Ma
           ))}
         </ul>
       </details>
-    </section>
-  );
-}
-
-function Missing({ text, action }: { text: string; action?: ReactNode }) {
-  return (
-    <p className={styles.missing}>
-      {text} {action}
-    </p>
+    </>
   );
 }
 

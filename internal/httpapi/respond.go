@@ -8,9 +8,12 @@ import (
 	"mime"
 	"net/http"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
+	"contexta/internal/ai"
+	"contexta/internal/app"
 	"contexta/internal/domain"
 )
 
@@ -27,6 +30,10 @@ type errorBody struct {
 	Code    string       `json:"code"`
 	Message string       `json:"message"`
 	Fields  []fieldError `json:"fields,omitempty"`
+	// Checks lists the answer checks that failed (ai_output_invalid).
+	Checks []string `json:"checks,omitempty"`
+	// RetryAfterSeconds repeats the Retry-After header (ai_rate_limited).
+	RetryAfterSeconds int `json:"retryAfterSeconds,omitempty"`
 }
 
 type fieldError struct {
@@ -84,6 +91,20 @@ func (h *handler) decodeLimit(w http.ResponseWriter, r *http.Request, v any, lim
 	return true
 }
 
+// writeFile sends an export as a download. Errors use the JSON envelope.
+func (h *handler) writeFile(w http.ResponseWriter, r *http.Request, f app.ExportFile, err error) {
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", f.ContentType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(f.Data)
+}
+
 func (h *handler) respond(w http.ResponseWriter, r *http.Request, status int, v any, err error) {
 	if err != nil {
 		h.writeError(w, r, err)
@@ -96,7 +117,10 @@ func (h *handler) respond(w http.ResponseWriter, r *http.Request, status int, v 
 // logged in full and reported without internal details.
 func (h *handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var verr *domain.ValidationError
+	var aerr *ai.Error
 	switch {
+	case errors.As(err, &aerr):
+		h.writeAIError(w, r, aerr)
 	case errors.As(err, &verr):
 		fields := make([]fieldError, len(verr.Fields))
 		for i, f := range verr.Fields {
@@ -115,6 +139,50 @@ func (h *handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 		h.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 		writeErrorBody(w, http.StatusInternalServerError, "internal", "Something went wrong on the server. Check the server log for details.", nil)
 	}
+}
+
+// aiErrors maps each kind of generation failure to its HTTP status and
+// error code.
+var aiErrors = map[ai.Kind]struct {
+	status int
+	code   string
+}{
+	ai.KindDisabled:       {http.StatusServiceUnavailable, "ai_disabled"},
+	ai.KindMisconfigured:  {http.StatusServiceUnavailable, "ai_misconfigured"},
+	ai.KindUnavailable:    {http.StatusServiceUnavailable, "ai_unavailable"},
+	ai.KindRateLimited:    {http.StatusTooManyRequests, "ai_rate_limited"},
+	ai.KindQuotaExhausted: {http.StatusTooManyRequests, "ai_quota_exhausted"},
+	ai.KindInputTooLarge:  {http.StatusRequestEntityTooLarge, "ai_input_too_large"},
+	ai.KindTimeout:        {http.StatusGatewayTimeout, "ai_timeout"},
+	ai.KindBlocked:        {http.StatusBadGateway, "ai_blocked"},
+	ai.KindTruncated:      {http.StatusBadGateway, "ai_output_truncated"},
+	ai.KindInvalidOutput:  {http.StatusBadGateway, "ai_output_invalid"},
+}
+
+// statusClientClosed is recorded for a canceled generation (nginx's 499).
+const statusClientClosed = 499
+
+// writeAIError reports a generation failure. Its message and checks are
+// safe for clients by construction; internal errors are reported without
+// detail, and a canceled request gets no body because nobody is waiting
+// for it.
+func (h *handler) writeAIError(w http.ResponseWriter, r *http.Request, e *ai.Error) {
+	if e.Kind == ai.KindCanceled {
+		w.WriteHeader(statusClientClosed)
+		return
+	}
+	m, ok := aiErrors[e.Kind]
+	if !ok {
+		writeErrorBody(w, http.StatusInternalServerError, "internal", "Something went wrong on the server. Check the server log for details.", nil)
+		return
+	}
+	body := errorBody{Code: m.code, Message: e.Message, Checks: e.Checks}
+	if e.Kind == ai.KindRateLimited && e.RetryAfter > 0 {
+		secs := int((e.RetryAfter + time.Second - 1) / time.Second)
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		body.RetryAfterSeconds = secs
+	}
+	writeJSON(w, m.status, errorEnvelope{Error: body})
 }
 
 // userMessage strips the sentinel prefix ("forbidden: ") from a wrapped error.
@@ -138,6 +206,9 @@ func (s *statusRecorder) WriteHeader(code int) {
 	s.status = code
 	s.ResponseWriter.WriteHeader(code)
 }
+
+// Unwrap lets http.ResponseController reach the connection.
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
 func (h *handler) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

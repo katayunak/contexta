@@ -98,9 +98,25 @@ No AI is involved and no connection is guessed.
 1. Collect **approved, active** items of the product.
 2. Group them into sections by category: purpose, users and needs, scope, business rules and decisions, capabilities, UI/UX and user flows, engineering practices, backend, frontend and mobile, QA and acceptance. Whole-product items (no capability) are listed first in each section.
 3. Each entry links to its item and shows its version, summary and facts.
-4. Report **assumptions**, **open questions**, **conflicts** (approved items stating different values for the same fact key; both values are shown, none is chosen), **gaps** (empty sections, capabilities without context, missing or outdated QA coverage) and stale links.
+4. Report **assumptions**, **open questions**, **conflicts** (approved items stating different values for the same fact key; both values are shown, none is chosen), **gaps** (empty sections, capabilities without context, missing or outdated QA coverage) and stale links. Empty sections are reported as **coverage** ("2 of 10 sections covered"), not as problems: the Overview shows only covered sections and lists the others as "Not covered yet", and they do not make a product "Needs attention".
 5. Record the source item IDs, versions and content hashes, plus a fingerprint.
 
-A new **revision** is stored only when the fingerprint changes. Merges, archiving, link re-verification and new capabilities regenerate immediately, with a recorded trigger and an activity event. Approvals do not, because approved contributions are not in main until they are merged. Edits made to files on disk are detected on the next read or at startup. Members can also request regeneration; nothing changes if the sources are the same.
+A new **revision** is stored only when the fingerprint changes. Merges, archiving, link re-verification and new capabilities regenerate immediately, with a recorded trigger and an activity event. Approvals do not, because approved contributions are not in main until they are merged. Edits made to files on disk are detected on the next read or at startup. The Overview says so ("Rules engine · recalculated automatically from merged items. No AI.") and has no Regenerate button; `POST …/main-context/regenerate` remains for compatibility, and nothing changes if the sources are the same.
+
+Members can export the main context, one role's view and a manifest as Markdown and JSON (see the README). Until an AI-written version is approved, every export is labelled as the rules-engine view, not an approved AI document.
+
+## AI-written main context
+
+AI drafts, people approve ([docs/04-ai-main-context.md](04-ai-main-context.md)). The rules engine above stays the source of every finding; an AI provider only writes readable text on top of it.
+
+1. The PM or the supervisor generates a draft (`POST …/main-context/drafts`). Only approved, merged, active items of the covered sections are sent, with the product brief and the rules engine's findings. No people, drafts, reviews or activity.
+2. The answer is checked: every section once, every paragraph cited, only items that were sent, nothing too long. A failing answer is never saved. Warnings (an uncited item, a number or code span no cited item contains, one side of a conflict, citations from other sections only) are kept with the draft.
+3. The draft (`MCD-001`, …) is saved as **ready** with its sources, the rules engine's fingerprint, a hash per AI-written section and of its Markdown. Contexta adds the deterministic parts itself under **From the rules engine**: capabilities, key facts, conflicts, assumptions, open questions, missing information, uncovered sections and sources.
+4. The **Product Manager and the supervisor** approve it: two different people, each once. Either may reject it with feedback. Only a draft that is ready, not superseded by a newer draft and **current** can be approved.
+5. The newest approved draft is the **active** version. Older approved versions are **superseded** and stay readable and exportable.
+
+**Freshness** is computed on every read, never stored. A draft or version is current while the rules engine's fingerprint equals the one it recorded; otherwise it is outdated, with reasons such as "DB-001 v1 → v2", "API-007 added" or "BR-002 archived". Merging never regenerates AI text: the status changes at once, and a lead generates a new draft when needed. An outdated active version stays the active version and says so; Contexta never falls back to an older one.
+
+Approvals are recorded for the "acting as" person. Without sign-in, Contexta can't verify that two different people approved; drafts, exports and the manifest say `identity: simulated`.
 
 The **Context graph** (`/p/:id/graph`, linked from the Overview and the Explorer) draws the same main context: the main context at the center, its ten sections around it (dashed when missing) and the approved items that build each section, with their relationships. Drafts and other proposed new items on main can be shown as faded ghosts; they never count toward a section or the main context. Feature-branch work is not shown.

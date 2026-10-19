@@ -8,14 +8,17 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
+	"log/slog"
 	"sync"
 	"time"
 
+	"contexta/internal/ai"
 	"contexta/internal/domain"
 )
 
 // Store persists people, products, official items, contributions, feature
-// branches, events and main-context generation records.
+// branches, events, main-context generation records and AI-written drafts.
 type Store interface {
 	People(ctx context.Context) ([]domain.Person, error)
 	SavePeople(ctx context.Context, people []domain.Person) error
@@ -37,16 +40,26 @@ type Store interface {
 	SaveGenerationRecord(ctx context.Context, productID string, rec domain.GenerationRecord) error
 	ProductGuide(ctx context.Context, productID string) ([]byte, error) // nil when the product has no guide file
 	SaveProductGuide(ctx context.Context, productID string, data []byte) error
+	GeneratedDrafts(ctx context.Context, productID string) ([]domain.GeneratedDraft, error)
+	GeneratedDraft(ctx context.Context, productID, id string) (domain.GeneratedDraft, error)
+	SaveGeneratedDraft(ctx context.Context, d domain.GeneratedDraft) error // refuses to overwrite an approved draft
 }
 
 // Service exposes Contexta's workflows. All writes are serialized through
 // one mutex so multi-file updates (item + contribution + event + main
-// context record) never interleave.
+// context record) never interleave. AI calls happen outside the mutex,
+// between a snapshot and a re-check; generating marks the products with a
+// generation in progress, one at a time per product.
 type Service struct {
 	store Store
 	gen   domain.MainContextGenerator
 	now   func() time.Time
 	mu    sync.Mutex
+	log   *slog.Logger
+
+	ai           *ai.Runner // nil while AI is off
+	aiRetryDelay *time.Duration
+	generating   map[string]bool
 }
 
 type Option func(*Service)
@@ -56,10 +69,36 @@ func WithClock(now func() time.Time) Option {
 	return func(s *Service) { s.now = now }
 }
 
+// WithAI turns on AI generation with the provider. Each generation,
+// including the size check, is bounded by timeout.
+func WithAI(p ai.Provider, timeout time.Duration) Option {
+	return func(s *Service) { s.ai = ai.NewRunner(p, timeout) }
+}
+
+// WithAIRetryDelay changes the wait before retrying an unavailable
+// provider, for tests.
+func WithAIRetryDelay(d time.Duration) Option {
+	return func(s *Service) { s.aiRetryDelay = &d }
+}
+
+// WithLogger sets the logger for generation outcomes. It never receives
+// keys, prompts or model output.
+func WithLogger(l *slog.Logger) Option {
+	return func(s *Service) { s.log = l }
+}
+
 func NewService(store Store, opts ...Option) *Service {
-	s := &Service{store: store, now: func() time.Time { return time.Now().UTC() }}
+	s := &Service{
+		store:      store,
+		now:        func() time.Time { return time.Now().UTC() },
+		log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+		generating: map[string]bool{},
+	}
 	for _, opt := range opts {
 		opt(s)
+	}
+	if s.ai != nil && s.aiRetryDelay != nil {
+		s.ai.RetryDelay = *s.aiRetryDelay
 	}
 	return s
 }
@@ -67,9 +106,9 @@ func NewService(store Store, opts ...Option) *Service {
 // SystemActor is recorded for events Contexta performs on its own.
 const SystemActor = "contexta"
 
-// Check loads every product once so data errors surface at startup, gives
-// products without a guide file a copy of the base guide, and brings each
-// main context up to date with its approved items.
+// Check loads every product and its drafts once so data errors surface at
+// startup, gives products without a guide file a copy of the base guide,
+// and brings each main context up to date with its approved items.
 func (s *Service) Check(ctx context.Context) error {
 	if _, err := s.store.People(ctx); err != nil {
 		return err
@@ -86,6 +125,9 @@ func (s *Service) Check(ctx context.Context) error {
 			return err
 		}
 		if err := s.ensureProductGuide(ctx, p.ID); err != nil {
+			return err
+		}
+		if _, err := s.store.GeneratedDrafts(ctx, p.ID); err != nil {
 			return err
 		}
 		if _, err := s.refreshMainContextLocked(ctx, snap.catalog, SystemActor, ""); err != nil {
@@ -196,6 +238,11 @@ func (s *Service) recordContribution(ctx context.Context, actorID string, kind d
 	return s.recordEvent(ctx, domain.ActivityEvent{
 		ProductID: ct.ProductID, ActorID: actorID, Kind: kind, ItemID: ct.ItemID, ContributionID: ct.ID, FeatureID: ct.Feature, Summary: summary,
 	})
+}
+
+// recordDraft appends an event about a generated draft. Callers hold s.mu.
+func (s *Service) recordDraft(ctx context.Context, productID, actorID string, kind domain.ActivityKind, draftID, summary string) error {
+	return s.recordEvent(ctx, domain.ActivityEvent{ProductID: productID, ActorID: actorID, Kind: kind, DraftID: draftID, Summary: summary})
 }
 
 // recordEvent stamps and appends an event. Callers hold s.mu.

@@ -15,6 +15,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateV
 import { formatRelative } from '../../lib/format';
 import { categoryLabel, defaultSection, platformSections, plural } from '../../lib/labels';
 import { featureProgress } from '../branches/featureText';
+import { DraftsAwaitingApproval } from '../generated/DraftsAwaitingApproval';
 import styles from './ContributePage.module.css';
 
 /** Route: /p/:productId/contribute. Everyone's own work: adding context and following it to main. */
@@ -125,6 +126,8 @@ export function ContributePage() {
           </ul>
         </Card>
       )}
+
+      <DraftsAwaitingApproval />
 
       <MyFeatures />
 
