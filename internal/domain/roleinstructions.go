@@ -51,9 +51,11 @@ func RoleInstructionSectionTitle(id SectionID) (string, bool) {
 
 // RelevantSections selects the sections of a main-context version that
 // matter to a role (S): the sections its guide categories map to, plus every
-// section with a paragraph citing an item in the role's context or its
-// dependencies. "In short" and unrelated sections are left out. Sections
-// keep the version's order and come with their section hashes.
+// section with a paragraph citing an item in the role's context, what it
+// reads or its dependencies, so each item sent as a summary comes with the
+// approved paragraphs that cite it. "In short" and unrelated sections are
+// left out. Sections keep the version's order and come with their section
+// hashes.
 func RelevantSections(sc RoleScope, mc GeneratedDraft) ([]AnswerSection, []SectionHash) {
 	mapped := map[SectionID]bool{}
 	for _, cat := range sc.Categories {
@@ -63,7 +65,7 @@ func RelevantSections(sc RoleScope, mc GeneratedDraft) ([]AnswerSection, []Secti
 	for _, it := range sc.Context {
 		used[it.ID] = true
 	}
-	for _, d := range sc.Dependencies {
+	for _, d := range sc.Summarized() {
 		used[d.Item.ID] = true
 	}
 	hash := map[SectionID]string{}

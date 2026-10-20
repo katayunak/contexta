@@ -269,7 +269,7 @@ func (s *Service) Import(ctx context.Context, actorID, productID string, in Impo
 		ct.Item = buildItem(d.Item, productID, ct.ItemID, actorID, role)
 		ct.Item.Relations = pinRelations(ct.Item.Relations, nil, nil, target)
 		if featureDef != nil {
-			if err := featureDef.Allows(ct.Item.Category); err != nil {
+			if err := featureDef.Allows(ct.RoutingCategory()); err != nil {
 				addPrefixed(&errs, prefix, err)
 				continue
 			}

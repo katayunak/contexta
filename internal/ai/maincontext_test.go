@@ -74,7 +74,7 @@ func TestMainContextRequestSendsOnlyApprovedActiveItems(t *testing.T) {
 	if req.Task != ai.MainContextPrompt || !strings.Contains(req.System, "Never pick a value in a listed conflict") {
 		t.Fatalf("the versioned prompt is the system instruction: %q", req.Task)
 	}
-	for _, want := range []string{"ARCH-001 body text.", "`idempotency_key`", "BR-001 body text.", "Refund failed payments?", "provider.timeout_seconds", "Payments fail silently.", `"pinnedVersion": 1`} {
+	for _, want := range []string{"ARCH-001 body text.", "`idempotency_key`", "BR-001 body text.", "Refund failed payments?", "provider.timeout_seconds", "Payments fail silently.", `"pinnedVersion":1`} {
 		if !strings.Contains(req.Prompt, want) {
 			t.Errorf("the prompt must contain %q", want)
 		}
@@ -285,5 +285,16 @@ func TestEchoAnswerPassesTheChecks(t *testing.T) {
 	}
 	if len(warnings) != 0 {
 		t.Fatalf("every item is cited and nothing is invented: %+v", warnings)
+	}
+}
+
+func TestMainContextRequestSize(t *testing.T) {
+	tk := task(t, backendProduct())
+	size, req := tk.Size(), tk.Request
+	if size.Full != len(tk.Sources) || size.Summaries != 0 || size.Bytes != len(req.System)+len(req.Prompt)+len(req.Schema) {
+		t.Fatalf("every item in full, and every byte sent: %+v", size)
+	}
+	if len(size.Largest) != 3 || size.Largest[0].ItemID != "API-001" || size.Largest[0].Percent <= 0 {
+		t.Fatalf("the largest items first, with their share: %+v", size.Largest)
 	}
 }

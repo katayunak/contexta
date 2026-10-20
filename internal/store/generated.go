@@ -49,6 +49,7 @@ type inputsRecord struct {
 	MainContext           *mainContextRef `json:"mainContext,omitempty"`
 	MainContextSections   []sectionHash   `json:"mainContextSections,omitempty"`
 	RoleFingerprint       string          `json:"roleFingerprint,omitempty"`
+	ReadingFingerprint    string          `json:"readingFingerprint,omitempty"`
 	DependencyFingerprint string          `json:"dependencyFingerprint,omitempty"`
 }
 
@@ -333,7 +334,7 @@ func generatedFromDomain(d domain.GeneratedDraft) generatedRecord {
 func inputsFromDomain(in domain.DraftInputs) inputsRecord {
 	rec := inputsRecord{
 		SourceFingerprint: in.SourceFingerprint, SourceRevision: in.SourceRevision,
-		RoleFingerprint: in.RoleFingerprint, DependencyFingerprint: in.DependencyFingerprint,
+		RoleFingerprint: in.RoleFingerprint, ReadingFingerprint: in.ReadingFingerprint, DependencyFingerprint: in.DependencyFingerprint,
 	}
 	if m := in.MainContext; m != nil {
 		rec.MainContext = &mainContextRef{Draft: m.Draft, ContentHash: m.ContentHash, SourceFingerprint: m.SourceFingerprint, PromptVersion: m.PromptVersion}
@@ -348,7 +349,7 @@ func inputsFromDomain(in domain.DraftInputs) inputsRecord {
 func (rec inputsRecord) toDomain() domain.DraftInputs {
 	in := domain.DraftInputs{
 		SourceFingerprint: rec.SourceFingerprint, SourceRevision: rec.SourceRevision,
-		RoleFingerprint: rec.RoleFingerprint, DependencyFingerprint: rec.DependencyFingerprint,
+		RoleFingerprint: rec.RoleFingerprint, ReadingFingerprint: rec.ReadingFingerprint, DependencyFingerprint: rec.DependencyFingerprint,
 	}
 	if m := rec.MainContext; m != nil {
 		in.MainContext = &domain.MainContextRef{Draft: m.Draft, ContentHash: m.ContentHash, SourceFingerprint: m.SourceFingerprint, PromptVersion: m.PromptVersion}

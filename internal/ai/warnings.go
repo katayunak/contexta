@@ -133,6 +133,22 @@ func writeItemText(b *strings.Builder, it domain.Item) {
 	}
 }
 
+// writeSummaryText writes what a role request sends of an item it reads or
+// depends on: no body and no assumptions.
+func writeSummaryText(b *strings.Builder, it domain.Item) {
+	for _, s := range []string{it.ID, it.Title, it.Summary} {
+		b.WriteString(s)
+		b.WriteByte('\n')
+	}
+	for _, f := range it.Facts {
+		b.WriteString(f.Key + " = " + f.Value + "\n")
+	}
+	for _, s := range it.OpenQuestions {
+		b.WriteString(s)
+		b.WriteByte('\n')
+	}
+}
+
 func citesAny(p domain.Paragraph, cf domain.FactConflict) bool {
 	for _, cl := range cf.Claims {
 		if domain.ContainsString(p.Sources, cl.ItemID) {

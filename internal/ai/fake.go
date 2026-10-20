@@ -217,9 +217,9 @@ func echoMainContext(req Request) (json.RawMessage, error) {
 
 // echoRole answers a role-instructions request without a model: "Role and
 // scope" says that no model wrote the instructions, each item of the role's
-// context becomes an entry repeating its title and summary in the section
-// its category suggests, and each dependency becomes an entry under
-// "Dependencies and contracts".
+// context and each item it reads becomes an entry repeating its title and
+// summary in the section its category suggests, and each dependency becomes
+// an entry under "Dependencies and contracts".
 func echoRole(req Request) (json.RawMessage, error) {
 	_, doc, ok := strings.Cut(req.Prompt, inputMarker)
 	if !ok {
@@ -233,12 +233,12 @@ func echoRole(req Request) (json.RawMessage, error) {
 		return nil, Internal("the input document has no role context")
 	}
 	entries := map[domain.SectionID][]paragraphJSON{}
-	add := func(section domain.SectionID, verb string, it itemInput) {
+	add := func(section domain.SectionID, verb, id, title, summary string) {
 		if len(entries[section]) >= maxRoleEntries {
 			return
 		}
-		text := shorten(fmt.Sprintf("%s %s (%s): %s", verb, it.Title, it.ID, it.Summary), maxRoleEntryChars)
-		entries[section] = append(entries[section], paragraphJSON{Text: strings.TrimSpace(text), Sources: []string{it.ID}})
+		text := shorten(fmt.Sprintf("%s %s (%s): %s", verb, title, id, summary), maxRoleEntryChars)
+		entries[section] = append(entries[section], paragraphJSON{Text: strings.TrimSpace(text), Sources: []string{id}})
 	}
 	entries[domain.RoleSectionScope] = []paragraphJSON{{
 		Text: fmt.Sprintf("Written by Contexta's fake provider for the %s role: each entry repeats an approved item's title and summary. No model wrote these instructions.",
@@ -246,10 +246,13 @@ func echoRole(req Request) (json.RawMessage, error) {
 		Sources: []string{in.RoleContext[0].ID},
 	}}
 	for _, it := range in.RoleContext {
-		add(echoSection(it.Category), "Follow", it)
+		add(echoSection(it.Category), "Follow", it.ID, it.Title, it.Summary)
+	}
+	for _, it := range in.Reads {
+		add(echoSection(it.Category), "Know", it.ID, it.Title, it.Summary)
 	}
 	for _, d := range in.Dependencies {
-		add(domain.RoleSectionDependencies, "Check", d.itemInput)
+		add(domain.RoleSectionDependencies, "Check", d.ID, d.Title, d.Summary)
 	}
 	a := roleAnswerJSON{}
 	for _, s := range in.Write {

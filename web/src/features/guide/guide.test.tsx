@@ -29,7 +29,7 @@ const guide: Guide = {
   source: 'product',
   problems: [],
   categories: [ruleGuide, apiGuide],
-  roles: [{ role: { id: 'backend-developer', name: 'Backend Developer' }, fallback: false, categories: ['api_contract'], start: ['Write an API contract for each endpoint you own.'] }],
+  roles: [{ role: { id: 'backend-developer', name: 'Backend Developer' }, fallback: false, categories: ['api_contract'], reads: ['business_rule'], start: ['Write an API contract for each endpoint you own.'] }],
 };
 
 function roleGuide(role: string, name: string, partial: Partial<RoleGuideDetail> = {}): RoleGuideDetail {
@@ -37,6 +37,7 @@ function roleGuide(role: string, name: string, partial: Partial<RoleGuideDetail>
     role: { id: role, name },
     fallback: false,
     categories: ['api_contract', 'business_rule'],
+    reads: ['acceptance_criteria'],
     start: [`Start as ${name}.`],
     guides: [apiGuide, ruleGuide],
     instructions: `# Write ${name} context for Bill\n\n| API-002 | Submit payment |`,

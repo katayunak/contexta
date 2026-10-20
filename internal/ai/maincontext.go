@@ -42,7 +42,11 @@ type MainContextTask struct {
 	sectionOf    map[string]domain.SectionID
 	conflicts    []domain.FactConflict
 	sectionTitle map[domain.SectionID]string
+	size         RequestSize
 }
+
+// Size is the request's size for the data notice: every item goes in full.
+func (t *MainContextTask) Size() RequestSize { return t.size }
 
 // WrittenSections are the main-context sections the AI writes: every
 // covered section except Capabilities, which the rules engine writes.
@@ -94,6 +98,7 @@ func NewMainContextTask(c *domain.Catalog, mc domain.MainContext) (*MainContextT
 	for _, cp := range p.Capabilities {
 		in.Capabilities = append(in.Capabilities, capabilityInput{ID: cp.ID, Name: cp.Name, Description: cp.Description})
 	}
+	sizes := itemSizes{}
 	for _, sec := range written {
 		t.Sections = append(t.Sections, sec.ID)
 		t.sectionTitle[sec.ID] = sec.Title
@@ -106,13 +111,17 @@ func NewMainContextTask(c *domain.Catalog, mc domain.MainContext) (*MainContextT
 			t.items[it.ID] = it
 			t.sectionOf[it.ID] = sec.ID
 			t.Sources = append(t.Sources, domain.DraftSource{ItemID: it.ID, Version: it.Version, ContentHash: it.ContentHash()})
-			si.Items = append(si.Items, itemInputFor(c, it, capName(it.Capability), nil))
+			ii := itemInputFor(c, it, capName(it.Capability), nil)
+			if err := sizes.add(it.ID, ii); err != nil {
+				return nil, false, err
+			}
+			si.Items = append(si.Items, ii)
 		}
 		in.Sections = append(in.Sections, si)
 	}
 	in.Findings = findingsFor(mc)
 
-	data, err := json.MarshalIndent(in, "", " ")
+	data, err := json.Marshal(in)
 	if err != nil {
 		return nil, false, err
 	}
@@ -130,6 +139,7 @@ func NewMainContextTask(c *domain.Catalog, mc domain.MainContext) (*MainContextT
 			inputMarker + "\n" + string(data) + "\n",
 		Schema: schema,
 	}
+	t.size = requestSize(t.Request, len(t.Sources), 0, sizes)
 	return t, true, nil
 }
 

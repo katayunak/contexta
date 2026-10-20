@@ -1,6 +1,6 @@
 # Proposal: one draft per document, fixing selected parts, role scope and teams
 
-Status: **approved 2026-10-20; M9.0 committed (`5e3d0f6`); M9.1 implemented and tested, waiting for review.** It revises [docs/04-ai-main-context.md](04-ai-main-context.md) where they differ (sections 3, 6, 7, 9, 10, 11, 12 and 14), and each of those sections points here. The constitution was amended to v3.0.0 (section 9).
+Status: **approved 2026-10-20; M9.0 committed (`5e3d0f6`); M9.1 committed (`ccc6a99`); M9.2 implemented and tested.** It revises [docs/04-ai-main-context.md](04-ai-main-context.md) where they differ (sections 3, 6, 7, 9, 10, 11, 12 and 14), and each of those sections points here. The constitution was amended to v3.0.0 (section 9).
 
 Goals, in the maintainer's words: no clutter in the context flow; each role gets the context it needs, including what reaches it through relationships, with as few tokens as possible; the AI proposes **one** draft, and when it isn't right, the supervisor selects the wrong parts and the AI fixes only those.
 
@@ -74,7 +74,8 @@ Goals, in the maintainer's words: no clutter in the context flow; each role gets
 | Engineering practices, Backend, Frontend and mobile | EM | The PM, as today | EM |
 | QA | The requested reviewer, else the EM | The other lead, as today | EM |
 
-- A pending product contribution can be reassigned only to the PM or another product-team member, never the EM.
+- A pending product contribution can be reassigned only to the PM or another product-team member, never the EM, and only by the PM or its current reviewer.
+- **Category changes.** A revision is routed by its new category, except that moving product-group context into another group stays product context: the PM reviews and merges it, and a technical feature refuses it. The revision stores the category it started from (`baseCategory`; revisions saved earlier get it from their base when read). A product feature needs the PM's confirmation when it changed an item that is product context on main, even if a later change in the chain kept it technical. Moving other context into the product group is product context through its new category.
 - **Merge all** merges every contribution awaiting merge that the acting supervisor may merge, as one all-or-nothing batch with one regeneration. The other supervisor's contributions are listed but left alone.
 - The Supervisor panel shows each supervisor their own group; the other group is read-only.
 - **Feature branches** (decision 16). Creating one asks for its kind:
@@ -112,11 +113,11 @@ Added to `internal/guide/base.yaml`; a product's `guide.yaml` can change them, a
 | QA Engineer | business rule, API contract, testing strategy, screen and flow behavior, third-party integration |
 | Product Designer | scope, business rule, acceptance criteria, screen and flow behavior |
 | DevOps Engineer | architecture, third-party integration, background jobs, database, development workflow |
-| General (custom roles) | scope, business rule, technical decision |
+| General (custom roles) | scope, business rule (technical decision is already one of the general guide's categories, so it isn't read) |
 
 ### Size before sending
 
-Counting tokens with the provider sends the content, so it can't happen before the person agrees. The Generate notice therefore shows what Contexta can compute locally: "6 items in full, 9 as summaries, 42 KB", and the three largest items with their share ("BR-001 is 31% of this request"). Very large items are the cheapest place to save tokens: splitting one into small items, as the guide already asks, lets each role read only the part it needs. Each draft revision records the tokens the provider reports, and the role's page shows them.
+Requests are sent as compact JSON, without indentation. Counting tokens with the provider sends the content, so it can't happen before the person agrees. The Generate notice therefore shows what Contexta can compute locally: "6 items in full, 9 as summaries, 42 KB", and the three largest items with their share ("BR-001 is 31% of this request"). Very large items are the cheapest place to save tokens: splitting one into small items, as the guide already asks, lets each role read only the part it needs. Each draft revision records the tokens the provider reports, and the role's page shows them.
 
 ### Agent instructions (M4)
 
@@ -256,5 +257,7 @@ Each stops for review. Tests run only with approval; nothing is committed or pus
 - Feature kinds: product features need the confirmations of the supervisors whose groups they changed; technical features are the EM's (decision 16).
 - The Contexta product ships its context as contributions waiting for review (M9.0).
 - Real team members' names stay in local data only (M9.0). The local copy of Rewards was moved to the Trash.
+- Only the PM or the current reviewer reassigns product context (section 2), as M9.1 built it.
+- A revision moving product-group context into another group stays with the PM, and a technical feature refuses it (section 2).
 
 No questions are open.

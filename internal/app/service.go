@@ -225,7 +225,7 @@ func (s *Service) load(ctx context.Context, productID string) (snapshot, error) 
 		return snapshot{}, err
 	}
 	main := domain.NewCatalog(product, items)
-	return snapshot{
+	snap := snapshot{
 		product:       product,
 		catalog:       main,
 		main:          main,
@@ -233,7 +233,11 @@ func (s *Service) load(ctx context.Context, productID string) (snapshot, error) 
 		features:      features,
 		people:        people,
 		featureCats:   map[string]*domain.Catalog{},
-	}, nil
+	}
+	for i := range snap.contributions {
+		snap.contributions[i] = snap.withBaseCategory(snap.contributions[i])
+	}
+	return snap, nil
 }
 
 func (s *Service) peopleIndex(ctx context.Context) (map[string]domain.Person, error) {

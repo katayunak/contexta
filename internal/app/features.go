@@ -256,7 +256,7 @@ func (st featureState) required() []domain.Confirmer {
 func (st featureState) productContributions() int {
 	n := 0
 	for _, ct := range st.all {
-		if ct.Status.Open() && ct.Item.Category.IsProductGroup() {
+		if ct.Status.Open() && ct.RoutingCategory().IsProductGroup() {
 			n++
 		}
 	}
@@ -288,7 +288,10 @@ func (snap snapshot) featureState(f domain.Feature) featureState {
 	}
 	st.heads = sortedHeads(featureHeads(snap.contributions, f.ID, status))
 	for _, h := range st.heads {
-		if h.Item.Category.IsProductGroup() {
+		// Compared with main too: an earlier change in the chain may have
+		// moved the item out of the product group.
+		onMain, _ := snap.main.Item(h.ItemID)
+		if h.RoutingCategory().IsProductGroup() || onMain.Category.IsProductGroup() {
 			st.changesProduct = true
 		} else {
 			st.changesOther = true

@@ -18,8 +18,9 @@ func ownedItem(id string, cat domain.Category, role string) domain.Item {
 
 // roleProduct has backend context (an architecture item and an API contract
 // that disagree on a timeout), a QA scenario validating the API, a business
-// rule, a UX design in another capability and an operations item. Only the
-// first three matter to the backend developer.
+// rule, a UX design in another capability and an operations item. The
+// backend developer writes the first two, depends on the QA scenario and
+// reads the business rule.
 func roleProduct() (*domain.Catalog, domain.GeneratedDraft) {
 	p := product()
 	p.Capabilities = append(p.Capabilities, domain.Capability{ID: "profiles", Name: "PROFILES-CAP"})
@@ -33,7 +34,7 @@ func roleProduct() (*domain.Catalog, domain.GeneratedDraft) {
 	qa := ownedItem("QA-001", domain.CategoryQAScenario, "qa-engineer")
 	qa.Relations = []domain.Relation{{Type: domain.RelationValidates, Target: "API-001", PinnedVersion: 2}}
 	br := ownedItem("BR-001", domain.CategoryBusinessRule, domain.RoleProductManager)
-	br.Body = "BR-BODY-TEXT"
+	br.Body = "BR-BODY-TEXT: a late fee of 42 applies."
 	des := ownedItem("DES-001", domain.CategoryUXDesign, "designer")
 	des.Capability = "profiles"
 	des.Body = "DES-BODY-TEXT"
@@ -64,7 +65,7 @@ func roleProduct() (*domain.Catalog, domain.GeneratedDraft) {
 func roleGuide() domain.Guide {
 	start := []string{"Start here"}
 	return domain.Guide{Roles: []domain.RoleGuide{
-		{Role: "backend-developer", Categories: []domain.Category{domain.CategoryAPIContract, domain.CategoryArchitecture}, Start: start},
+		{Role: "backend-developer", Categories: []domain.Category{domain.CategoryAPIContract, domain.CategoryArchitecture}, Reads: []domain.Category{domain.CategoryBusinessRule}, Start: start},
 		{Role: domain.GeneralRole, Categories: []domain.Category{domain.CategoryTechnicalDecision}, Start: start},
 	}}
 }
@@ -94,19 +95,22 @@ func TestRoleRequestSendsOnlyTheRolesInputs(t *testing.T) {
 		t.Fatalf("the versioned prompt is the system instruction: %q", req.Task)
 	}
 	for _, want := range []string{
-		"ARCH-001 body text.", "`idempotency_key`", "QA-001 body text.", // R and D in full
-		"BACKEND-PARAGRAPH", "QA-PARAGRAPH", "Operations alert after 9 failures.", // S with citations
+		"ARCH-001 body text.", "`idempotency_key`", // R in full
+		"BR-001 summary.", "QA-001 summary.", `"reads":["Business rule"]`, // N and D as summaries
+		"BACKEND-PARAGRAPH", "QA-PARAGRAPH", "BUSINESS-PARAGRAPH", "Operations alert after 9 failures.", // S with citations
 		"provider.timeout_seconds", "Payments fail silently.", "Backend Developer", "role_scope", "Tests and acceptance criteria",
-		`"from": "QA-001"`, `"type": "validates"`,
+		`"from":"QA-001"`, `"type":"validates"`,
 	} {
 		if !strings.Contains(req.Prompt, want) {
 			t.Errorf("the prompt must contain %q", want)
 		}
 	}
 	for _, leak := range []string{
-		"UNRELATED-UX-PARAGRAPH", "BUSINESS-PARAGRAPH", "SUMMARY-PARAGRAPH", // unrelated sections and In short
-		"DES-BODY-TEXT", "BR-BODY-TEXT", "OPS-BODY-TEXT", "PROFILES-CAP", // items and capabilities outside the scope
+		"UNRELATED-UX-PARAGRAPH", "SUMMARY-PARAGRAPH", // unrelated sections and In short
+		"BR-BODY-TEXT", "QA-001 body text.", // N and D without their bodies
+		"DES-BODY-TEXT", "OPS-BODY-TEXT", "PROFILES-CAP", // items and capabilities outside the scope
 		"owner-person-id", "author-person-id", "reviewer-person-id", // people
+		"\n ", // compact JSON: no indentation tokens
 	} {
 		if strings.Contains(req.Prompt, leak) {
 			t.Errorf("the prompt must not contain %q", leak)
@@ -117,11 +121,11 @@ func TestRoleRequestSendsOnlyTheRolesInputs(t *testing.T) {
 	for _, s := range tk.Sources {
 		got = append(got, fmt.Sprintf("%s@%d:%s", s.ItemID, s.Version, s.Scope))
 	}
-	if strings.Join(got, " ") != "API-001@2:role ARCH-001@1:role QA-001@1:dependency OPS-001@1:main_context_section" {
-		t.Fatalf("R, D and the other items cited in S, with their scope: %v", got)
+	if strings.Join(got, " ") != "API-001@2:role ARCH-001@1:role BR-001@1:reads QA-001@1:dependency OPS-001@1:main_context_section" {
+		t.Fatalf("R, N, D and the other items cited in S, with their scope: %v", got)
 	}
-	if len(tk.Sections) != 2 || tk.Sections[0].ID != domain.SectionBackend || tk.Sections[1].ID != domain.SectionQA || len(tk.Hashes) != 2 {
-		t.Fatalf("S is Backend (mapped) and QA (cites a dependency): %+v", tk.Sections)
+	if len(tk.Sections) != 3 || tk.Sections[0].ID != domain.SectionBusinessRule || tk.Sections[1].ID != domain.SectionBackend || tk.Sections[2].ID != domain.SectionQA || len(tk.Hashes) != 3 {
+		t.Fatalf("S is Business rules (cites what the role reads), Backend (mapped) and QA (cites a dependency): %+v", tk.Sections)
 	}
 	schema := string(req.Schema)
 	for _, want := range []string{`"OPS-001"`, `"QA-001"`, `"role_scope"`, `"tests"`} {
@@ -129,7 +133,7 @@ func TestRoleRequestSendsOnlyTheRolesInputs(t *testing.T) {
 			t.Errorf("the schema allows %s", want)
 		}
 	}
-	if strings.Contains(schema, "DES-001") || strings.Contains(schema, "BR-001") || strings.Contains(schema, "maxItems") {
+	if strings.Contains(schema, "DES-001") || !strings.Contains(schema, "BR-001") || strings.Contains(schema, "maxItems") {
 		t.Fatalf("the schema allows only the items sent and states no lengths: %s", schema)
 	}
 
@@ -216,7 +220,7 @@ func TestRoleAnswerChecks(t *testing.T) {
 		{"uncited", roleAnswer(t, map[string][]roleEntry{"requirements": {{Text: "Do it.", Sources: []string{}}}}), "entry 1 cites no items."},
 		{"outside the scope", roleAnswer(t, map[string][]roleEntry{"requirements": {{Text: "Do it.", Sources: []string{"DES-001"}}}}), "cites DES-001, which is not one of the items sent."},
 		{"garbage citation", roleAnswer(t, map[string][]roleEntry{"requirements": {{Text: "Do it.", Sources: []string{"<script>"}}}}), "cites an invalid ID"},
-		{"mention outside the scope", roleAnswer(t, map[string][]roleEntry{"requirements": {{Text: "Follow BR-001 too.", Sources: []string{"API-001"}}}}), "mentions BR-001, which is not one of the items sent."},
+		{"mention outside the scope", roleAnswer(t, map[string][]roleEntry{"requirements": {{Text: "Follow DES-001 too.", Sources: []string{"API-001"}}}}), "mentions DES-001, which is not one of the items sent."},
 	} {
 		_, _, err := tk.Check(json.RawMessage(tc.answer))
 		var e *ai.Error
@@ -237,6 +241,7 @@ func TestRoleAnswerWarnings(t *testing.T) {
 			{Text: "Time out after 7 seconds.", Sources: []string{"API-001"}},
 			{Text: "Send `retry_token` with every call.", Sources: []string{"API-001"}},
 			{Text: "Use a 3 second provider timeout.", Sources: []string{"API-001", "QA-001"}},
+			{Text: "Charge a late fee of 42.", Sources: []string{"BR-001"}},
 		},
 		"constraints": {{Text: "Alert after 9 failures.", Sources: []string{"OPS-001"}}},
 	})
@@ -251,6 +256,7 @@ func TestRoleAnswerWarnings(t *testing.T) {
 	for _, want := range []string{
 		"requirements.1 unsupported_number",
 		"requirements.2 unsupported_code",
+		"requirements.4 unsupported_number", // 42 is only in BR-001's body, which isn't sent
 		"constraints.1 out_of_scope_citation",
 		" uncited_item",
 	} {
@@ -294,4 +300,23 @@ func asAIError(err error, target **ai.Error) bool {
 		*target = e
 	}
 	return ok
+}
+
+func TestRoleRequestSize(t *testing.T) {
+	tk, _ := roleTask(t, "backend-developer")
+	size, req := tk.Size(), tk.Request
+	if size.Full != 2 || size.Summaries != 2 || size.Bytes != len(req.System)+len(req.Prompt)+len(req.Schema) {
+		t.Fatalf("R in full, N and D as summaries, and every byte sent: %+v", size)
+	}
+	if len(size.Largest) != 3 || size.Largest[0].Bytes < size.Largest[1].Bytes || size.Largest[1].Bytes < size.Largest[2].Bytes {
+		t.Fatalf("the three largest items, largest first: %+v", size.Largest)
+	}
+	for _, l := range size.Largest {
+		if l.Percent <= 0 || l.Percent >= 100 || l.Bytes >= size.Bytes {
+			t.Errorf("each item's share of the request: %+v", l)
+		}
+	}
+	if size.Largest[0].ItemID != "API-001" {
+		t.Errorf("the API contract, sent in full with its body, is the largest: %+v", size.Largest)
+	}
 }

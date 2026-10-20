@@ -235,7 +235,7 @@ func TestActivationGeneratesRoleInstructionsInTheBackground(t *testing.T) {
 				t.Errorf("a role request contains %q", leak)
 			}
 		}
-		if strings.Contains(r.Prompt, `"id": "backend-developer"`) && (strings.Contains(r.Prompt, "UX-ONLY-TEXT") || strings.Contains(r.Prompt, "Checkout flow")) {
+		if strings.Contains(r.Prompt, `"id":"backend-developer"`) && (strings.Contains(r.Prompt, "UX-ONLY-TEXT") || strings.Contains(r.Prompt, "Checkout flow")) {
 			t.Error("the backend developer's request contains the unrelated UX section")
 		}
 	}
@@ -254,7 +254,7 @@ func TestActivationGeneratesRoleInstructionsInTheBackground(t *testing.T) {
 		rd.Trigger == nil || rd.Trigger.StartedBy.ID != "marcus" || rd.MainContextFreshness == nil || !rd.MainContextFreshness.Current {
 		t.Fatalf("the recorded inputs and the activation: %+v %+v", rd.RoleInputs, rd.Trigger)
 	}
-	if rd.Generation.PromptVersion != "role-instructions-v1" || len(rd.Answer.Sections) != 6 || rd.Answer.Sections[0].Title != "Role and scope" ||
+	if rd.Generation.PromptVersion != "role-instructions-v2" || len(rd.Answer.Sections) != 6 || rd.Answer.Sections[0].Title != "Role and scope" ||
 		!strings.Contains(rd.Markdown, "## From the rules engine") || rd.RulesEngine == "" {
 		t.Fatalf("the instructions: %+v", rd.Answer.Sections)
 	}
@@ -609,5 +609,60 @@ func TestRestartGeneratesMissingRoles(t *testing.T) {
 	}
 	if err := restarted.ResumeRoleInstructions(ctx); err != nil || len(countEvents(t, restarted, domain.ActivityRoleInstructionsStarted)) != 2 {
 		t.Fatalf("nothing is missing anymore: %v", err)
+	}
+}
+
+func TestRolesReadOtherRolesContextAsSummaries(t *testing.T) {
+	f := aiBill(t)
+	rule := fields(domain.CategoryBusinessRule, "Payment cut-off")
+	rule.Summary = "Payments after 18:00 are sent the next day."
+	rule.Body = "RULE-BODY-ONLY"
+	approveNew(t, f.svc, "maya", rule)
+	ux := fields(domain.CategoryUXDesign, "Checkout flow")
+	ux.Body = "UX-ONLY-TEXT"
+	approveNew(t, f.svc, "lena", ux)
+
+	g := mainContextFor(t, f.svc, "maya").Generate
+	if g.Request == nil || g.Request.Full != 4 || g.Request.Summaries != 0 || !strings.HasPrefix(g.Request.Text, "4 items in full, ") ||
+		len(g.Request.Largest) != 3 || g.Request.Largest[0].Title == "" {
+		t.Fatalf("the Generate notice shows the size of the request: %+v", g.Request)
+	}
+	generate(t, f.svc, "maya")
+	approveBoth(t, f.svc, "MCD-001")
+
+	var backend *ai.Request
+	for _, r := range roleRequests(f.fake) {
+		if strings.Contains(r.Prompt, `"id":"backend-developer"`) {
+			backend = &r
+		}
+	}
+	if backend == nil {
+		t.Fatal("the backend developer has context, so it gets a request")
+	}
+	if !strings.Contains(backend.Prompt, "Payments after 18:00 are sent the next day.") || strings.Contains(backend.Prompt, "RULE-BODY-ONLY") {
+		t.Error("the backend developer reads the business rule as a summary, without its body")
+	}
+	if strings.Contains(backend.Prompt, "UX-ONLY-TEXT") || strings.Contains(backend.Prompt, "Checkout flow") {
+		t.Error("nothing from what the role neither writes, reads nor links to")
+	}
+
+	row := roleRow(t, instructionsView(t, f.svc, "marcus"), "backend-developer")
+	if row.ContextItems != 2 || row.Reading != 1 || row.Request == nil || row.Request.Full != 2 || row.Request.Summaries != 1 ||
+		!strings.HasPrefix(row.Request.Text, "2 items in full, 1 as summaries, ") || !strings.HasSuffix(row.Request.Largest[0].Text, "% of this request") {
+		t.Fatalf("each role shows the size of its request: %+v %+v", row, row.Request)
+	}
+	rd, err := f.svc.Draft(ctx, "daniel", "bill", row.Draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes := map[string]string{}
+	for _, s := range rd.Sources {
+		scopes[s.ItemID] = s.Scope
+	}
+	if scopes["BR-001"] != "reads" || rd.RoleInputs == nil || rd.RoleInputs.ReadingFingerprint == "" {
+		t.Fatalf("the instructions record what the role read: %v %+v", scopes, rd.RoleInputs)
+	}
+	if fm, _ := exportRole(t, f.svc, "backend-developer", ""); fm["reads"] == nil {
+		t.Fatalf("the export lists what the role read: %v", fm)
 	}
 }

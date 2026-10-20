@@ -84,6 +84,7 @@ type frontmatter struct {
 	Coverage                   *coverage       `yaml:"coverage,omitempty,flow"`
 	Sources                    []string        `yaml:"sources,omitempty,flow"`
 	RoleContext                *itemGroup      `yaml:"role_context,omitempty,flow"`
+	Reads                      *itemGroup      `yaml:"reads,omitempty,flow"`
 	Dependencies               *itemGroup      `yaml:"dependencies,omitempty,flow"`
 	WrittenBy                  string          `yaml:"written_by"`
 	ExportedAt                 time.Time       `yaml:"exported_at"`

@@ -906,6 +906,7 @@ categories:
 roles:
   - role: product-manager
     categories: [product_goal, user_need, scope, business_rule, product_decision, acceptance_criteria, ux_design]
+    reads: [technical_constraint, known_issue, qa_scenario]
     start:
       - Write the product goal and the users it serves, so every other item can point back to them.
       - Turn each rule the product must enforce into its own business rule, with its values as facts.
@@ -914,6 +915,7 @@ roles:
 
   - role: associate-product-manager
     categories: [user_need, acceptance_criteria, scope, ux_design]
+    reads: [product_goal, business_rule, product_decision, known_issue]
     start:
       - Write the user needs behind each feature in the current scope, in the users' own words.
       - Turn each feature into acceptance criteria that a QA scenario can check.
@@ -921,6 +923,7 @@ roles:
 
   - role: engineering-manager
     categories: [architecture, code_structure, technical_decision, dev_workflow, build_release, testing_strategy, security, technical_constraint]
+    reads: [scope, business_rule, product_decision, known_issue]
     start:
       - Describe the architecture and the code structure, so contributors know where things live.
       - Record the main technical decisions and constraints, with their values as facts.
@@ -929,6 +932,7 @@ roles:
 
   - role: backend-developer
     categories: [api_contract, data_model, database, integration, architecture, background_jobs, messaging, auth, caching, performance]
+    reads: [business_rule, acceptance_criteria, product_decision, coding_conventions, testing_strategy, security, technical_constraint]
     start:
       - Write an API contract for each endpoint you own, with its errors.
       - Describe the data model and the database tables behind it.
@@ -937,6 +941,7 @@ roles:
 
   - role: frontend-developer
     categories: [client_behavior, client_networking, ui_components, state_management, navigation, client_architecture, accessibility, localization]
+    reads: [business_rule, acceptance_criteria, ux_design, api_contract, coding_conventions, testing_strategy]
     start:
       - Describe each screen or flow you own, with its states and errors.
       - Write how the web app calls the API and which contracts it depends on.
@@ -945,6 +950,7 @@ roles:
 
   - role: ios-developer
     categories: [client_behavior, client_networking, client_architecture, local_storage, push_background, navigation, app_release, accessibility]
+    reads: [business_rule, acceptance_criteria, ux_design, api_contract, coding_conventions, testing_strategy]
     start:
       - Describe each screen or flow you own on iOS, with its states and errors.
       - Write how the app calls the API, with timeouts, retries and tokens as facts.
@@ -953,6 +959,7 @@ roles:
 
   - role: android-developer
     categories: [client_behavior, client_networking, client_architecture, local_storage, push_background, navigation, app_release, accessibility]
+    reads: [business_rule, acceptance_criteria, ux_design, api_contract, coding_conventions, testing_strategy]
     start:
       - Describe each screen or flow you own on Android, with its states and errors.
       - Write how the app calls the API, with timeouts, retries and tokens as facts.
@@ -961,6 +968,7 @@ roles:
 
   - role: qa-engineer
     categories: [qa_scenario, test_plan, test_environment, known_issue, acceptance_criteria]
+    reads: [business_rule, api_contract, testing_strategy, client_behavior, integration]
     start:
       - Write a QA scenario for each business rule, acceptance criteria and API contract, and declare what it validates.
       - Describe the test environments and test accounts others need.
@@ -968,6 +976,7 @@ roles:
 
   - role: designer
     categories: [ux_design, ui_components, user_need, accessibility, localization]
+    reads: [scope, business_rule, acceptance_criteria, client_behavior]
     start:
       - Describe each user flow with its screens and states, and link the designs.
       - Document shared components and design tokens.
@@ -975,6 +984,7 @@ roles:
 
   - role: devops-engineer
     categories: [operations, build_release, performance, security, dependencies, technical_constraint]
+    reads: [architecture, integration, background_jobs, database, dev_workflow]
     start:
       - Write a runbook for each service, with its alerts and how to roll back.
       - Describe the CI pipeline and the environments a change goes through.
@@ -982,6 +992,7 @@ roles:
 
   - role: general
     categories: [product_decision, technical_decision, technical_constraint, known_issue]
+    reads: [scope, business_rule]
     start:
       - Pick the categories closest to your work; each category's guide lists the questions to answer.
       - Write one small item per decision, rule or constraint, with its values as facts.

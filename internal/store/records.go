@@ -25,6 +25,7 @@ type contributionRecord struct {
 	Feature             string               `json:"feature,omitempty"`
 	BaseVersion         int                  `json:"baseVersion"`
 	BaseContributionID  string               `json:"baseContributionId,omitempty"`
+	BaseCategory        string               `json:"baseCategory,omitempty"`
 	Summary             string               `json:"summary"`
 	ContributorID       string               `json:"contributorId"`
 	ContributorRole     string               `json:"contributorRole"`
@@ -176,6 +177,7 @@ func contributionFromDomain(c domain.Contribution) contributionRecord {
 		Feature:             c.Feature,
 		BaseVersion:         c.BaseVersion,
 		BaseContributionID:  c.BaseContributionID,
+		BaseCategory:        string(c.BaseCategory),
 		Summary:             c.Summary,
 		ContributorID:       c.ContributorID,
 		ContributorRole:     c.ContributorRole,
@@ -222,6 +224,7 @@ func (rec contributionRecord) toDomain() (domain.Contribution, error) {
 		Feature:             rec.Feature,
 		BaseVersion:         rec.BaseVersion,
 		BaseContributionID:  rec.BaseContributionID,
+		BaseCategory:        domain.Category(rec.BaseCategory),
 		Summary:             rec.Summary,
 		ContributorID:       rec.ContributorID,
 		ContributorRole:     rec.ContributorRole,

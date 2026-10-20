@@ -78,8 +78,13 @@ type RoleInstructionsRow struct {
 	Freshness    *FreshnessView `json:"freshness,omitempty"` // the latest instructions'
 	Failure      *FailureView   `json:"failure,omitempty"`
 	ContextItems int            `json:"contextItems"`
+	Reading      int            `json:"reading"` // items the role reads from other roles
 	Dependencies int            `json:"dependencies"`
 	File         string         `json:"file"` // the export's file name
+	// Request is the size of the request for this role from the active
+	// main context, for the data notice; set while AI is on and the role
+	// has context.
+	Request *RequestSizeView `json:"request,omitempty"`
 }
 
 // FailureView is why a role's generation failed, safe for clients.
@@ -130,7 +135,16 @@ func (s *Service) RoleInstructions(ctx context.Context, actorID, productID strin
 		st := dc.roleState(sc)
 		row := RoleInstructionsRow{
 			Role: sc.Role.ID, Name: sc.Role.Name, Custom: sc.Role.Custom, Status: st.Status, HasContext: len(sc.Context) > 0,
-			ContextItems: len(sc.Context), Dependencies: len(sc.Dependencies), File: export.RoleFileName(p.ID, sc.Role.ID),
+			ContextItems: len(sc.Context), Reading: len(sc.Reading), Dependencies: len(sc.Dependencies), File: export.RoleFileName(p.ID, sc.Role.ID),
+		}
+		if hasActive && dc.aiEnabled {
+			task, ok, err := ai.NewRoleTask(dc.snap.main, sc, active)
+			if err != nil {
+				return RoleInstructionsView{}, err
+			}
+			if ok {
+				row.Request = requestSizeView(dc.snap.main, task.Size())
+			}
 		}
 		if st.Current != nil {
 			row.Draft = st.Current.ID

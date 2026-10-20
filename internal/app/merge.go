@@ -45,6 +45,7 @@ func (s *Service) MergeContribution(ctx context.Context, actorID, productID, id 
 	if err != nil {
 		return ContributionDetail{}, err
 	}
+	ct = snap.withBaseCategory(ct)
 	merged, item, err := prepareMerge(snap, ct, actorID, s.now())
 	if err != nil {
 		return ContributionDetail{}, err
@@ -95,7 +96,7 @@ func (s *Service) MergeAll(ctx context.Context, actorID, productID string) (Merg
 		if ct.Status != domain.StatusAwaitingMerge || ct.Feature != "" {
 			continue // feature contributions reach main with their feature
 		}
-		if !p.SupervisesGroup(actorID, ct.Item.Category) {
+		if !p.SupervisesGroup(actorID, ct.RoutingCategory()) {
 			leftAlone = append(leftAlone, v.contributionSummary(ct))
 			continue
 		}

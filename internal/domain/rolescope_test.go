@@ -179,3 +179,81 @@ func TestRoleFingerprintsChangeOnlyWithWhatTheRoleUses(t *testing.T) {
 		t.Fatalf("a role-guide change changes the role fingerprint")
 	}
 }
+
+func readingIDs(sc domain.RoleScope) []string {
+	ids := make([]string, len(sc.Reading))
+	for i, d := range sc.Reading {
+		ids[i] = d.Item.ID
+	}
+	return ids
+}
+
+// readsGuide lets the backend developer read business rules and screen
+// behavior, and lists the API contract it already writes.
+func readsGuide() domain.Guide {
+	g := scopeGuide()
+	g.Roles[0].Reads = []domain.Category{domain.CategoryBusinessRule, domain.CategoryClientBehavior, domain.CategoryAPIContract}
+	return g
+}
+
+func TestWhatARoleReadsIsKeptApartFromItsDependencies(t *testing.T) {
+	api := ownedBy(item("API-001", domain.CategoryAPIContract, 1, rel(domain.RelationDependsOn, "BR-001", 1)), "em", domain.RoleEngineeringManager)
+	api.Platforms = []domain.Platform{domain.PlatformBackend}
+	br := item("BR-001", domain.CategoryBusinessRule, 1)
+	iosRule := item("BR-002", domain.CategoryBusinessRule, 1)
+	iosRule.Platforms = []domain.Platform{domain.PlatformIOS}
+	iosRule.OpenQuestions = []string{"Does iOS round amounts?"}
+	screen := ownedBy(item("CLI-001", domain.CategoryClientBehavior, 1), "android-dev", "android-developer")
+	screen.Platforms = []domain.Platform{domain.PlatformAndroid}
+	qa := item("QA-001", domain.CategoryQAScenario, 1, rel(domain.RelationValidates, "API-001", 1))
+	design := item("DES-001", domain.CategoryUXDesign, 1)
+	iosAPI := ownedBy(item("API-002", domain.CategoryAPIContract, 1), "em", domain.RoleEngineeringManager)
+	iosAPI.Platforms = []domain.Platform{domain.PlatformIOS}
+
+	sc := scopeWith(t, testProduct(), readsGuide(), "backend-developer", api, br, iosRule, screen, qa, design, iosAPI)
+
+	if !equalIDs(contextIDs(sc), []string{"API-001"}) {
+		t.Fatalf("R is unchanged: %v", contextIDs(sc))
+	}
+	// N: every platform, in the order the guide lists the categories; a
+	// category the role writes is never read, so iOS's API-002 stays out.
+	if want := []string{"BR-001", "BR-002", "CLI-001"}; !equalIDs(readingIDs(sc), want) {
+		t.Fatalf("N: got %v, want %v", readingIDs(sc), want)
+	}
+	if len(sc.Reads) != 3 || sc.Reading[0].Item.ID != "BR-001" || len(sc.Reading[0].Links) != 1 || sc.Reading[0].Links[0].From != "API-001" {
+		t.Fatalf("an item the role reads keeps its link to R: %+v", sc.Reading)
+	}
+	var deps []string
+	for _, d := range sc.Dependencies {
+		deps = append(deps, d.Item.ID)
+	}
+	if !equalIDs(deps, []string{"QA-001"}) {
+		t.Fatalf("D leaves out R and N: %v", deps)
+	}
+	var summarized []string
+	for _, d := range sc.Summarized() {
+		summarized = append(summarized, d.Item.ID)
+	}
+	if !equalIDs(summarized, []string{"BR-001", "BR-002", "CLI-001", "QA-001"}) {
+		t.Fatalf("N, then D: %v", summarized)
+	}
+	if q := sc.Findings.OpenQuestions; len(q) != 1 || q[0].ItemID != "BR-002" {
+		t.Fatalf("findings about N are included: %+v", q)
+	}
+
+	// Each group has its own fingerprint.
+	changed := iosRule
+	changed.Version, changed.Summary = 2, "Changed."
+	next := scopeWith(t, testProduct(), readsGuide(), "backend-developer", api, br, changed, screen, qa, design, iosAPI)
+	if next.ReadingFingerprint == sc.ReadingFingerprint || next.RoleFingerprint != sc.RoleFingerprint || next.DependencyFingerprint != sc.DependencyFingerprint {
+		t.Fatal("a change to an item the role reads changes the reading fingerprint only")
+	}
+	unrelated := design
+	unrelated.Version, unrelated.Summary = 2, "Changed."
+	if again := scopeWith(t, testProduct(), readsGuide(), "backend-developer", api, br, iosRule, screen, qa, unrelated, iosAPI); again.ReadingFingerprint != sc.ReadingFingerprint {
+		t.Fatal("an item outside the scope doesn't change it")
+	}
+	if none := scope(t, "backend-developer", api, br, qa); len(none.Reading) != 0 || len(none.Dependencies) != 2 {
+		t.Fatalf("without reads, a linked business rule is a dependency, as before: %+v", none.Dependencies)
+	}
+}

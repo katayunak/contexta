@@ -20,7 +20,7 @@ type RoleInstructionsDraftInput struct {
 	Scope       domain.RoleScope
 	MainContext domain.GeneratedDraft // the active main-context version they were built from
 	Sections    []domain.SectionHash  // the relevant sections (S) of that version
-	Sources     []domain.DraftSource  // R, D and the items cited in S, with their scope
+	Sources     []domain.DraftSource  // R, N, D and the items cited in S, with their scope
 	Answer      domain.DraftAnswer
 	Generation  domain.GenerationInfo
 	People      map[string]domain.Person
@@ -128,7 +128,7 @@ func GeneratedRoleInstructions(in RoleDocumentInput) ([]byte, error) {
 	}
 	mc := d.Inputs.MainContext
 	reviewed := false
-	role, deps := recordedGroups(d)
+	role, reads, deps := recordedGroups(d)
 	sections := []sectionHash{}
 	for _, h := range d.Inputs.MainContextSections {
 		sections = append(sections, sectionHash{ID: string(h.ID), Hash: h.Hash})
@@ -153,6 +153,7 @@ func GeneratedRoleInstructions(in RoleDocumentInput) ([]byte, error) {
 		MainContext:                &mainContextRef{Draft: mc.Draft, ContentHash: mc.ContentHash, SourceFingerprint: mc.SourceFingerprint},
 		MainContextSections:        sections,
 		RoleContext:                role,
+		Reads:                      reads,
 		Dependencies:               deps,
 		WrittenBy:                  WrittenBy(d.Generation),
 		ExportedAt:                 in.ExportedAt.UTC(),

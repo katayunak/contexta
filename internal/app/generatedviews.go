@@ -2,10 +2,13 @@ package app
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
 
+	"contexta/internal/ai"
 	"contexta/internal/domain"
 	"contexta/internal/export"
 )
@@ -47,6 +50,29 @@ type GenerateStatusView struct {
 	Reason   string `json:"reason,omitempty"`
 	Running  bool   `json:"running"`
 	Items    int    `json:"items,omitempty"` // approved items that would be sent, for the data notice
+	// Request is the size of the request Generate would send, for the data
+	// notice; set when the person may generate.
+	Request *RequestSizeView `json:"request,omitempty"`
+}
+
+// RequestSizeView is a request's size before it is sent, for the data
+// notice: what Contexta can compute locally, since counting tokens would
+// send the content to the provider.
+type RequestSizeView struct {
+	Full      int             `json:"full"`      // items sent in full
+	Summaries int             `json:"summaries"` // items sent as summaries, without their body
+	Bytes     int             `json:"bytes"`
+	Text      string          `json:"text"` // e.g. "6 items in full, 9 as summaries, 42 KB"
+	Largest   []ItemShareView `json:"largest"`
+}
+
+// ItemShareView is one of the items taking the largest share of a request.
+type ItemShareView struct {
+	ItemID  string `json:"itemId"`
+	Title   string `json:"title"`
+	Bytes   int    `json:"bytes"`
+	Percent int    `json:"percent"`
+	Text    string `json:"text"` // e.g. "BR-001 is 31% of this request"
 }
 
 type FreshnessView struct {
@@ -166,6 +192,7 @@ type RoleInputsView struct {
 	MainContext           MainContextRefView `json:"mainContext"`
 	MainContextSections   []DraftSectionView `json:"mainContextSections"`
 	RoleFingerprint       string             `json:"roleFingerprint"`
+	ReadingFingerprint    string             `json:"readingFingerprint,omitempty"`
 	DependencyFingerprint string             `json:"dependencyFingerprint"`
 }
 
@@ -534,7 +561,7 @@ func userText(err error) string {
 // context's freshness and the review note.
 func (dc draftContext) addRoleParts(out *DraftView, d domain.GeneratedDraft) {
 	in := d.Inputs
-	ri := &RoleInputsView{MainContextSections: []DraftSectionView{}, RoleFingerprint: in.RoleFingerprint, DependencyFingerprint: in.DependencyFingerprint}
+	ri := &RoleInputsView{MainContextSections: []DraftSectionView{}, RoleFingerprint: in.RoleFingerprint, ReadingFingerprint: in.ReadingFingerprint, DependencyFingerprint: in.DependencyFingerprint}
 	if m := in.MainContext; m != nil {
 		ri.MainContext = MainContextRefView{Draft: m.Draft, ContentHash: m.ContentHash, SourceFingerprint: m.SourceFingerprint, PromptVersion: m.PromptVersion}
 		out.ReviewNote = ReviewNote(m.Draft)
@@ -550,4 +577,41 @@ func (dc draftContext) addRoleParts(out *DraftView, d domain.GeneratedDraft) {
 		f := freshnessView(dc.freshness(a))
 		out.MainContextFreshness = &f
 	}
+}
+
+// requestSizeView words a request's size for the data notice.
+func requestSizeView(c *domain.Catalog, size ai.RequestSize) *RequestSizeView {
+	v := &RequestSizeView{Full: size.Full, Summaries: size.Summaries, Bytes: size.Bytes, Largest: []ItemShareView{}}
+	parts := []string{countText(size.Full, "item", "items") + " in full"}
+	if size.Summaries > 0 {
+		parts = append(parts, fmt.Sprintf("%d as summaries", size.Summaries))
+	}
+	v.Text = strings.Join(append(parts, byteText(size.Bytes)), ", ")
+	for _, s := range size.Largest {
+		title := ""
+		if it, ok := c.Item(s.ItemID); ok {
+			title = it.Title
+		}
+		v.Largest = append(v.Largest, ItemShareView{ItemID: s.ItemID, Title: title, Bytes: s.Bytes, Percent: s.Percent,
+			Text: fmt.Sprintf("%s is %d%% of this request", s.ItemID, s.Percent)})
+	}
+	return v
+}
+
+func countText(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
+// byteText gives a size in bytes, KB (1,024 bytes) or MB.
+func byteText(n int) string {
+	switch {
+	case n < 1024:
+		return countText(n, "byte", "bytes")
+	case n < 1024*1024:
+		return fmt.Sprintf("%d KB", int(math.Round(float64(n)/1024)))
+	}
+	return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
 }

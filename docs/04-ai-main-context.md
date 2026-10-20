@@ -428,7 +428,7 @@ Every change, whether a draft is created, approved or rejected, is a **single-fi
 - `role_instructions_started` (the activation, the main-context draft ID and the number of roles)
 - `role_instructions_generated` (one per role, with the `RID`)
 
-**Prompts** are embedded and versioned: `internal/ai/prompts/main-context-v1.md` and `role-instructions-v1.md`. The prompt version is recorded in every draft.
+**Prompts** are embedded and versioned: `internal/ai/prompts/main-context-v1.md` and `role-instructions-v2.md` (v1 until role scope gained `reads`, docs/05 section 3). The prompt version is recorded in every draft.
 
 ## 9. API
 

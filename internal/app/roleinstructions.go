@@ -402,6 +402,7 @@ func (s *Service) saveRoleResult(job *roleJob, res ai.Result, genErr error) bool
 			},
 			MainContextSections:   job.task.Hashes,
 			RoleFingerprint:       sc.RoleFingerprint,
+			ReadingFingerprint:    sc.ReadingFingerprint,
 			DependencyFingerprint: sc.DependencyFingerprint,
 		},
 		Sources:     job.task.Sources,

@@ -89,10 +89,11 @@ type Contribution struct {
 	ProductID           string
 	Kind                ContributionKind
 	ItemID              string
-	Feature             string // feature branch it targets; empty for main
-	BaseVersion         int    // main version it was written against; 0 when the item is not in main (new, or created in the same feature)
-	BaseContributionID  string // in a feature: the approved feature contribution a revision builds on
-	Summary             string // what changed and why
+	Feature             string   // feature branch it targets; empty for main
+	BaseVersion         int      // main version it was written against; 0 when the item is not in main (new, or created in the same feature)
+	BaseContributionID  string   // in a feature: the approved feature contribution a revision builds on
+	BaseCategory        Category // a revision's category before the change; empty for new items
+	Summary             string   // what changed and why
 	ContributorID       string
 	ContributorRole     string
 	RequestedReviewerID string // contributor's choice; used for categories without a fixed reviewer
@@ -111,6 +112,17 @@ type Contribution struct {
 	MergedBy            string
 	PullRequest         *PullRequestRef
 	RelationProposals   []RelationProposal // relationships found in its content, waiting for or decided by a product lead
+}
+
+// RoutingCategory is the category that decides who reviews and merges the
+// contribution: its own, except that a revision moving product-group
+// context into another group stays product context, so the Engineering
+// Manager can't take an item away from the Product Manager.
+func (c Contribution) RoutingCategory() Category {
+	if !c.Item.Category.IsProductGroup() && c.BaseCategory.IsProductGroup() {
+		return c.BaseCategory
+	}
+	return c.Item.Category
 }
 
 // Editable reports whether the contributor may still change the content.
@@ -220,7 +232,7 @@ func (c *Contribution) Submit(p Product, actorID string, now time.Time) error {
 	if !p.HasRole(c.Item.Owner.PersonID, c.Item.Owner.RoleID) {
 		return invalid("owner.role", "the owner must be a product member holding this role")
 	}
-	route, err := RouteReviewer(p, c.Item.Category, c.ContributorID, c.RequestedReviewerID)
+	route, err := RouteReviewer(p, c.RoutingCategory(), c.ContributorID, c.RequestedReviewerID)
 	if err != nil {
 		return err
 	}
@@ -242,7 +254,7 @@ func (c *Contribution) Decide(p Product, actorID string, decision ReviewDecision
 	if actorID != c.ReviewerID {
 		return forbidden("only the assigned reviewer can review %s", c.ID)
 	}
-	if c.Item.Category.IsProductGroup() && p.IsSupervisor(actorID) {
+	if c.RoutingCategory().IsProductGroup() && p.IsSupervisor(actorID) {
 		return forbidden("the %s never reviews product context; the Product Manager can reassign %s", p.SupervisorTitle, c.ID)
 	}
 	feedback = strings.TrimSpace(feedback)
@@ -286,7 +298,7 @@ func requireGroupSupervisor(p Product, category Category, actorID, action, id st
 // Merge records that the group's supervisor merged an approved contribution
 // into main. The caller writes MergedItem to official context.
 func (c *Contribution) Merge(p Product, actorID string, now time.Time) error {
-	if err := requireGroupSupervisor(p, c.Item.Category, actorID, "merge", c.ID); err != nil {
+	if err := requireGroupSupervisor(p, c.RoutingCategory(), actorID, "merge", c.ID); err != nil {
 		return err
 	}
 	return c.MergeWithFeature(actorID, now)
@@ -309,7 +321,7 @@ func (c *Contribution) MergeWithFeature(actorID string, now time.Time) error {
 // merging it, for example when it conflicts with main. Only the group's
 // supervisor sends back, and feedback is required.
 func (c *Contribution) SendBack(p Product, actorID, feedback string, now time.Time) error {
-	if err := requireGroupSupervisor(p, c.Item.Category, actorID, "send back", c.ID); err != nil {
+	if err := requireGroupSupervisor(p, c.RoutingCategory(), actorID, "send back", c.ID); err != nil {
 		return err
 	}
 	if c.Status != StatusAwaitingMerge {
@@ -337,10 +349,10 @@ func (c *Contribution) AssignReviewer(p Product, actorID, reviewerID string, now
 	if !p.IsLead(actorID) && actorID != c.ReviewerID {
 		return forbidden("only the Product Manager, the supervisor or the current reviewer can reassign %s", c.ID)
 	}
-	if c.Item.Category.IsProductGroup() && p.IsSupervisor(actorID) && actorID != c.ReviewerID {
+	if c.RoutingCategory().IsProductGroup() && p.IsSupervisor(actorID) && actorID != c.ReviewerID {
 		return forbidden("%s is product context; only the Product Manager or its current reviewer can reassign it", c.ID)
 	}
-	if err := CheckReviewer(p, c.Item.Category, c.ContributorID, reviewerID); err != nil {
+	if err := CheckReviewer(p, c.RoutingCategory(), c.ContributorID, reviewerID); err != nil {
 		return err
 	}
 	c.ReviewerID = reviewerID

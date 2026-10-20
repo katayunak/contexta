@@ -603,6 +603,9 @@ func (s *Service) generateStatus(dc draftContext, actorID string) *GenerateStatu
 	default:
 		g.Allowed = true
 		g.Items = len(dc.mc.Sources)
+		if t, ok, err := ai.NewMainContextTask(dc.snap.main, dc.mc); err == nil && ok {
+			g.Request = requestSizeView(dc.snap.main, t.Size())
+		}
 	}
 	return g
 }

@@ -75,6 +75,7 @@ func (s *Service) GetContribution(ctx context.Context, actorID, productID, id st
 	if err != nil {
 		return ContributionDetail{}, err
 	}
+	ct = snap.withBaseCategory(ct)
 	return contributionDetail(snap, ct, actorID), nil
 }
 
@@ -109,14 +110,14 @@ func contributionDetail(snap snapshot, ct domain.Contribution, actorID string) C
 			ByAuthor: r.ReviewerID == ct.ContributorID && r.Decision != domain.DecisionSendBack})
 	}
 	if ct.Editable() && ct.Item.Category.Valid() {
-		if route, err := domain.RouteReviewer(p, ct.Item.Category, ct.ContributorID, ct.RequestedReviewerID); err == nil {
+		if route, err := domain.RouteReviewer(p, ct.RoutingCategory(), ct.ContributorID, ct.RequestedReviewerID); err == nil {
 			r := v.person(route.ReviewerID)
 			d.ReviewerPreview, d.ReviewerPreviewReason = &r, route.Reason
 		}
 	}
 	editable := ct.CheckEdit(actorID) == nil
-	merging := ct.Status == domain.StatusAwaitingMerge && ct.Feature == "" && p.SupervisesGroup(actorID, ct.Item.Category)
-	productGroup := ct.Item.Category.IsProductGroup()
+	merging := ct.Status == domain.StatusAwaitingMerge && ct.Feature == "" && p.SupervisesGroup(actorID, ct.RoutingCategory())
+	productGroup := ct.RoutingCategory().IsProductGroup()
 	d.Permissions = ContributionPermissions{
 		CanEdit:   editable,
 		CanSubmit: editable,
@@ -142,6 +143,19 @@ func revisionBase(snap snapshot, ct domain.Contribution) (domain.Item, bool) {
 		}
 	}
 	return snap.main.Item(ct.ItemID)
+}
+
+// withBaseCategory fills in the base category of an open revision saved
+// before revisions recorded it, from the version it builds on, so the
+// routing rule for category changes applies to it too.
+func (snap snapshot) withBaseCategory(ct domain.Contribution) domain.Contribution {
+	if ct.Kind != domain.KindUpdate || ct.BaseCategory != "" || !ct.Status.Open() {
+		return ct
+	}
+	if base, ok := revisionBase(snap, ct); ok {
+		ct.BaseCategory = base.Category
+	}
+	return ct
 }
 
 // CreateContribution starts a draft: a new item or a revision of an
@@ -213,7 +227,7 @@ func (s *Service) CreateContribution(ctx context.Context, actorID, productID str
 				return ContributionDetail{}, fmt.Errorf("%w: %s already has an open revision%s (%s)", domain.ErrConflict, in.ItemID, where, other.ID)
 			}
 		}
-		ct.ItemID, ct.BaseVersion, base = current.ID, current.Version, &current
+		ct.ItemID, ct.BaseVersion, ct.BaseCategory, base = current.ID, current.Version, current.Category, &current
 		if ct.Feature != "" {
 			if head, ok := featureHeads(snap.contributions, ct.Feature, domain.StatusAwaitingMerge)[current.ID]; ok {
 				// Build on the feature's latest approved change, against the same main version.
@@ -226,7 +240,7 @@ func (s *Service) CreateContribution(ctx context.Context, actorID, productID str
 	ct.ID = domain.NextID(domain.ContributionPrefix, contributionIDs(snap.contributions))
 	ct.Item = buildItem(in.Item, productID, ct.ItemID, actorID, role)
 	if feature != nil {
-		if err := feature.Allows(ct.Item.Category); err != nil {
+		if err := feature.Allows(ct.RoutingCategory()); err != nil {
 			return ContributionDetail{}, err
 		}
 	}
@@ -267,6 +281,7 @@ func (s *Service) UpdateContribution(ctx context.Context, actorID, productID, id
 	if err != nil {
 		return ContributionDetail{}, err
 	}
+	ct = snap.withBaseCategory(ct)
 	if err := ct.CheckEdit(actorID); err != nil {
 		return ContributionDetail{}, err
 	}
@@ -284,7 +299,7 @@ func (s *Service) UpdateContribution(ctx context.Context, actorID, productID, id
 		if !ok {
 			return ContributionDetail{}, fmt.Errorf("%w: %s no longer exists", domain.ErrConflict, ct.ItemID)
 		}
-		base = &current
+		base, ct.BaseCategory = &current, current.Category
 		if main, ok := snap.main.Item(ct.ItemID); ok && in.Rebase {
 			ct.BaseVersion = main.Version
 		}
@@ -294,7 +309,7 @@ func (s *Service) UpdateContribution(ctx context.Context, actorID, productID, id
 	previous := ct.Item.Relations
 	ct.Item = buildItem(in.Item, productID, ct.ItemID, actorID, role)
 	if f, ok := snap.findFeature(ct.Feature); ok {
-		if err := f.Allows(ct.Item.Category); err != nil {
+		if err := f.Allows(ct.RoutingCategory()); err != nil {
 			return ContributionDetail{}, err
 		}
 	}
@@ -331,12 +346,13 @@ func (s *Service) SubmitContribution(ctx context.Context, actorID, productID, id
 	if err != nil {
 		return ContributionDetail{}, err
 	}
+	ct = snap.withBaseCategory(ct)
 	if ct.Feature != "" {
 		f, err := snap.openFeature(ct.Feature)
 		if err != nil {
 			return ContributionDetail{}, err
 		}
-		if err := f.Allows(ct.Item.Category); err != nil {
+		if err := f.Allows(ct.RoutingCategory()); err != nil {
 			return ContributionDetail{}, err
 		}
 	}
@@ -387,6 +403,7 @@ func (s *Service) ReviewContribution(ctx context.Context, actorID, productID, id
 	if err != nil {
 		return ContributionDetail{}, err
 	}
+	ct = snap.withBaseCategory(ct)
 	decided := ct
 	decided.Reviews = append([]domain.Review(nil), ct.Reviews...)
 	if err := decided.Decide(p, actorID, in.Decision, in.Feedback, s.now()); err != nil {
@@ -410,7 +427,7 @@ func (s *Service) ReviewContribution(ctx context.Context, actorID, productID, id
 	case domain.DecisionApprove:
 		kind = domain.ActivityReviewApproved
 		summary = fmt.Sprintf("Approved %s: %s. It is waiting for %s to merge it into main.",
-			ct.ItemID, ct.Item.Title, snap.people[p.GroupSupervisor(ct.Item.Category)].Name)
+			ct.ItemID, ct.Item.Title, snap.people[p.GroupSupervisor(ct.RoutingCategory())].Name)
 		if f, ok := snap.findFeature(ct.Feature); ok {
 			summary = fmt.Sprintf("Approved %s in feature %s: %s. It is now part of the feature's context.", ct.ItemID, f.Name, ct.Item.Title)
 			if f.ClearConfirmations() {
@@ -469,6 +486,7 @@ func (s *Service) mutateContribution(ctx context.Context, actorID, productID, id
 	if err != nil {
 		return ContributionDetail{}, err
 	}
+	ct = snap.withBaseCategory(ct)
 	kind, summary, err := change(snap, &ct)
 	if err != nil {
 		return ContributionDetail{}, err

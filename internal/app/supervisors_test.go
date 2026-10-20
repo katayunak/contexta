@@ -238,6 +238,92 @@ func TestTechnicalFeaturesNeverChangeProductContext(t *testing.T) {
 	}
 }
 
+// moveTo starts a revision of an item that gives it another category.
+func moveTo(t *testing.T, svc *app.Service, feature, itemID string, category domain.Category) (app.ContributionDetail, error) {
+	t.Helper()
+	return svc.CreateContribution(ctx, "daniel", "bill", app.ContributionInput{
+		Kind: domain.KindUpdate, ItemID: itemID, Feature: feature, Summary: "Recategorized.", Item: fields(category, "Retry limit"),
+	})
+}
+
+func TestMovingAnItemOutOfProductContextStaysWithThePM(t *testing.T) {
+	svc, st := newService(t)
+	createBill(t, svc)
+	br := approveNew(t, svc, "daniel", fields(domain.CategoryBusinessRule, "Retry limit"))
+
+	c, err := moveTo(t, svc, "", br, domain.CategoryTechnicalConstraint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c = submit(t, svc, "daniel", c.ID); c.Reviewer.ID != "maya" {
+		t.Fatalf("the PM reviews a business rule becoming a technical constraint, got %s", c.Reviewer.ID)
+	}
+	if em, _ := svc.GetContribution(ctx, "marcus", "bill", c.ID); em.Permissions.CanReview || em.Permissions.CanAssign {
+		t.Fatalf("the EM can neither review nor reassign it: %+v", em.Permissions)
+	}
+	if c = review(t, svc, "maya", c.ID, domain.DecisionApprove, ""); c.Merger == nil || c.Merger.ID != "maya" {
+		t.Fatalf("the PM merges it: %+v", c.Merger)
+	}
+	_, err = svc.MergeContribution(ctx, "marcus", "bill", c.ID)
+	requireErr(t, err, domain.ErrForbidden)
+	if stored, err := st.Contribution(ctx, "bill", c.ID); err != nil || stored.BaseCategory != domain.CategoryBusinessRule {
+		t.Fatalf("the revision records the category it started from: %v %q", err, stored.BaseCategory)
+	}
+	merge(t, svc, c.ID)
+
+	// Now technical context: an edit that keeps it technical is the EM's,
+	// moving it back into the product group is the PM's.
+	tech, err := moveTo(t, svc, "", br, domain.CategoryTechnicalConstraint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tech = submit(t, svc, "daniel", tech.ID); tech.Reviewer.ID != "marcus" {
+		t.Fatalf("the EM reviews technical context, got %s", tech.Reviewer.ID)
+	}
+	tech = review(t, svc, "marcus", tech.ID, domain.DecisionRequestChanges, "Make it a business rule again.")
+	back, err := svc.UpdateContribution(ctx, "daniel", "bill", tech.ID, app.ContributionInput{Summary: "Back.", Item: fields(domain.CategoryBusinessRule, "Retry limit"), Revision: tech.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back = submit(t, svc, "daniel", back.ID); back.Reviewer.ID != "maya" {
+		t.Fatalf("the PM reviews technical context becoming product context, got %s", back.Reviewer.ID)
+	}
+}
+
+func TestFeaturesCantMoveItemsOutOfProductContextUnseen(t *testing.T) {
+	svc, _ := newService(t)
+	createBill(t, svc)
+	br := approveNew(t, svc, "daniel", fields(domain.CategoryBusinessRule, "Retry limit"))
+
+	tech, err := svc.CreateFeature(ctx, "daniel", "bill", app.FeatureInput{Name: "Payment retries", Kind: domain.FeatureTechnical})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = moveTo(t, svc, tech.ID, br, domain.CategoryTechnicalConstraint)
+	requireField(t, err, "category")
+
+	// In a product feature, the PM confirms even when a later change in the
+	// chain keeps the item technical.
+	f := startFeature(t, svc)
+	c, err := moveTo(t, svc, f.ID, br, domain.CategoryTechnicalConstraint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c = submitAndApprove(t, svc, c); c.Reviews[0].Reviewer.ID != "maya" {
+		t.Fatalf("the PM approved the move: %+v", c.Reviews)
+	}
+	again, err := moveTo(t, svc, f.ID, br, domain.CategoryTechnicalConstraint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again = submitAndApprove(t, svc, again); again.Reviews[0].Reviewer.ID != "marcus" {
+		t.Fatalf("an edit that stays technical is the EM's: %+v", again.Reviews)
+	}
+	if got := confirmations(feature(t, svc, "maya", f.ID)); got != "product_manager=maya:waiting" {
+		t.Fatalf("the feature changed a business rule in main, so the PM confirms: %s", got)
+	}
+}
+
 func roleIDs(v app.RoleInstructionsView) string {
 	var out []string
 	for _, r := range v.Roles {

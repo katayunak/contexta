@@ -109,3 +109,45 @@ func TestGuideFallsBackToTheBaseAndTheGeneralRole(t *testing.T) {
 		t.Fatal("pairings have a direction")
 	}
 }
+
+func TestRoleGuidesInheritWhatTheBaseRoleReads(t *testing.T) {
+	start := []string{"Start."}
+	base := domain.Guide{Roles: []domain.RoleGuide{
+		{Role: "backend-developer", Categories: []domain.Category{domain.CategoryAPIContract}, Reads: []domain.Category{domain.CategoryBusinessRule, domain.CategoryDatabase}, Start: start},
+		{Role: "qa-engineer", Categories: []domain.Category{domain.CategoryQAScenario}, Reads: []domain.Category{domain.CategoryAPIContract}, Start: start},
+		{Role: "designer", Categories: []domain.Category{domain.CategoryUXDesign}, Reads: []domain.Category{domain.CategoryScope}, Start: start},
+	}}
+	product := domain.Guide{Roles: []domain.RoleGuide{
+		// An older copy of the base guide: no reads, and the database written here.
+		{Role: "backend-developer", Categories: []domain.Category{domain.CategoryAPIContract, domain.CategoryDatabase}, Start: start},
+		{Role: "qa-engineer", Categories: []domain.Category{domain.CategoryQAScenario}, Reads: []domain.Category{}, Start: start},
+	}}
+	g := product.Over(base)
+	if rg, _ := g.Role("backend-developer"); len(rg.Reads) != 1 || rg.Reads[0] != domain.CategoryBusinessRule {
+		t.Fatalf("a guide that leaves reads out gets the base's, minus what the role writes: %v", rg.Reads)
+	}
+	if rg, _ := g.Role("qa-engineer"); rg.Reads == nil || len(rg.Reads) != 0 {
+		t.Fatalf("an empty list means the role reads nothing: %v", rg.Reads)
+	}
+	if rg, _ := g.Role("designer"); len(rg.Reads) != 1 {
+		t.Fatalf("roles the product leaves out come from the base: %v", rg.Reads)
+	}
+}
+
+func TestGuideValidationOfReads(t *testing.T) {
+	g := domain.Guide{Roles: []domain.RoleGuide{{
+		Role:       "backend-developer",
+		Categories: []domain.Category{domain.CategoryAPIContract},
+		Reads:      []domain.Category{"nonsense", domain.CategoryBusinessRule, domain.CategoryBusinessRule, domain.CategoryAPIContract},
+		Start:      []string{"Start."},
+	}}}
+	fields := fieldErrors(t, g.Validate([]string{"backend-developer"}, false))
+	for _, f := range []string{"roles[0].reads[0]", "roles[0].reads[2]", "roles[0].reads[3]"} {
+		if _, ok := fields[f]; !ok {
+			t.Errorf("%s should be invalid: %v", f, fields)
+		}
+	}
+	if _, ok := fields["roles[0].reads[1]"]; ok {
+		t.Errorf("a valid read is accepted: %v", fields)
+	}
+}

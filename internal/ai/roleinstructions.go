@@ -12,9 +12,9 @@ import (
 
 // RoleInstructionsPrompt is the version of the role-instructions prompt,
 // recorded with every draft.
-const RoleInstructionsPrompt = "role-instructions-v1"
+const RoleInstructionsPrompt = "role-instructions-v2"
 
-//go:embed prompts/role-instructions-v1.md
+//go:embed prompts/role-instructions-v2.md
 var roleInstructionsSystem string
 
 // Limits of a role-instructions answer. Check enforces them; the schema
@@ -30,6 +30,7 @@ var roleEntries = entryLimits{noun: "entry", maxChars: maxRoleEntryChars, maxSou
 // Scopes of a role-instructions source: why the request used the item.
 const (
 	SourceScopeRole        = "role"
+	SourceScopeReads       = "reads"
 	SourceScopeDependency  = "dependency"
 	SourceScopeMainContext = "main_context_section"
 )
@@ -37,20 +38,27 @@ const (
 // RoleTask is one role-instructions generation: the request sent to the
 // provider and what its answer is checked against. It is built from the
 // active main-context version and the role's scope only: the relevant
-// main-context sections (S), the role's context (R) and its dependencies
-// (D) in full, the findings about them (F), the brief and the capabilities
-// of R and D. Unrelated sections and items are never sent.
+// main-context sections (S), the role's context (R) in full, what it reads
+// (N) and its dependencies (D) as summaries without their bodies, the
+// findings about them (F), the brief and the capabilities of R. Unrelated
+// sections and items are never sent.
 type RoleTask struct {
 	Request  Request
 	Sections []domain.AnswerSection // S, as sent
 	Hashes   []domain.SectionHash   // S's section hashes in the main context
-	Sources  []domain.DraftSource   // R, then D, then the other items cited in S
+	Sources  []domain.DraftSource   // R, then N, then D, then the other items cited in S
 
 	scope       map[string]string      // allowed item ID → its scope
-	items       map[string]domain.Item // R and D, sent in full
+	items       map[string]domain.Item // R, sent in full
+	summaries   map[string]domain.Item // N and D, sent as summaries
 	sectionText map[string]string      // item ID → the S paragraphs citing it
 	conflicts   []domain.FactConflict
+	size        RequestSize
 }
+
+// Size is the request's size for the data notice: R in full, N and D as
+// summaries.
+func (t *RoleTask) Size() RequestSize { return t.size }
 
 // NewRoleTask builds the request for one role from the active main-context
 // version mc and the role's scope, computed from the same catalog. It
@@ -64,6 +72,7 @@ func NewRoleTask(c *domain.Catalog, sc domain.RoleScope, mc domain.GeneratedDraf
 	t := &RoleTask{
 		scope:       map[string]string{},
 		items:       map[string]domain.Item{},
+		summaries:   map[string]domain.Item{},
 		sectionText: map[string]string{},
 		conflicts:   sc.Findings.Conflicts,
 	}
@@ -75,11 +84,18 @@ func NewRoleTask(c *domain.Catalog, sc domain.RoleScope, mc domain.GeneratedDraf
 	}
 	add := func(it domain.Item, scope string) {
 		t.scope[it.ID] = scope
-		t.items[it.ID] = it
+		if scope == SourceScopeRole {
+			t.items[it.ID] = it
+		} else {
+			t.summaries[it.ID] = it
+		}
 		t.Sources = append(t.Sources, domain.DraftSource{ItemID: it.ID, Version: it.Version, ContentHash: it.ContentHash(), Scope: scope})
 	}
 	for _, it := range sc.Context {
 		add(it, SourceScopeRole)
+	}
+	for _, d := range sc.Reading {
+		add(d.Item, SourceScopeReads)
 	}
 	for _, d := range sc.Dependencies {
 		add(d.Item, SourceScopeDependency)
@@ -125,16 +141,20 @@ func NewRoleTask(c *domain.Catalog, sc domain.RoleScope, mc domain.GeneratedDraf
 				Goals: orEmpty(p.Brief.Goals), Scope: orEmpty(p.Brief.Scope), NonGoals: orEmpty(p.Brief.NonGoals),
 			},
 		},
-		Role:         roleInfoInput{ID: sc.Role.ID, Name: sc.Role.Name, Description: sc.Role.Description, Platform: string(sc.Platform), Categories: []string{}},
+		Role:         roleInfoInput{ID: sc.Role.ID, Name: sc.Role.Name, Description: sc.Role.Description, Platform: string(sc.Platform), Categories: []string{}, Reads: []string{}},
 		Capabilities: []capabilityInput{},
 		MainContext:  mainContextInput{Draft: mc.ID, Sections: []mainContextSectionInput{}},
 		RoleContext:  []itemInput{},
-		Dependencies: []dependencyInput{},
+		Reads:        []summaryInput{},
+		Dependencies: []summaryInput{},
 		Findings:     roleFindingsInput(sc.Findings),
 		Write:        []sectionToWrite{},
 	}
 	for _, cat := range sc.Categories {
 		in.Role.Categories = append(in.Role.Categories, cat.Info().Label)
+	}
+	for _, cat := range sc.Reads {
+		in.Role.Reads = append(in.Role.Reads, cat.Info().Label)
 	}
 	usedCaps := map[string]bool{}
 	for _, it := range t.items {
@@ -152,21 +172,33 @@ func NewRoleTask(c *domain.Catalog, sc domain.RoleScope, mc domain.GeneratedDraf
 		}
 		in.MainContext.Sections = append(in.MainContext.Sections, si)
 	}
+	sizes := itemSizes{}
 	for _, it := range sc.Context {
-		in.RoleContext = append(in.RoleContext, itemInputFor(c, it, capName(it.Capability), allowed))
+		ii := itemInputFor(c, it, capName(it.Capability), allowed)
+		if err := sizes.add(it.ID, ii); err != nil {
+			return nil, false, err
+		}
+		in.RoleContext = append(in.RoleContext, ii)
+	}
+	for _, d := range sc.Reading {
+		si := summaryInputFor(d)
+		if err := sizes.add(d.Item.ID, si); err != nil {
+			return nil, false, err
+		}
+		in.Reads = append(in.Reads, si)
 	}
 	for _, d := range sc.Dependencies {
-		di := dependencyInput{itemInput: itemInputFor(c, d.Item, capName(d.Item.Capability), allowed), Relations: []roleRelationInput{}, ConflictingFacts: orEmpty(d.Conflicts)}
-		for _, l := range d.Links {
-			di.Relations = append(di.Relations, roleRelationInput{From: l.From, Type: string(l.Type), To: l.To, PinnedVersion: l.PinnedVersion, Stale: l.Stale})
+		si := summaryInputFor(d)
+		if err := sizes.add(d.Item.ID, si); err != nil {
+			return nil, false, err
 		}
-		in.Dependencies = append(in.Dependencies, di)
+		in.Dependencies = append(in.Dependencies, si)
 	}
 	for _, s := range domain.RoleInstructionSections {
 		in.Write = append(in.Write, sectionToWrite{ID: string(s.ID), Title: s.Title, Content: s.Content})
 	}
 
-	data, err := json.MarshalIndent(in, "", " ")
+	data, err := json.Marshal(in)
 	if err != nil {
 		return nil, false, err
 	}
@@ -184,6 +216,7 @@ func NewRoleTask(c *domain.Catalog, sc domain.RoleScope, mc domain.GeneratedDraf
 			inputMarker + "\n" + string(data) + "\n",
 		Schema: schema,
 	}
+	t.size = requestSize(t.Request, len(sc.Context), len(sc.Reading)+len(sc.Dependencies), sizes)
 	return t, true, nil
 }
 
@@ -209,7 +242,8 @@ type roleInput struct {
 	Capabilities []capabilityInput `json:"capabilities"`
 	MainContext  mainContextInput  `json:"mainContext"`
 	RoleContext  []itemInput       `json:"roleContext"`
-	Dependencies []dependencyInput `json:"dependencies"`
+	Reads        []summaryInput    `json:"reads"`
+	Dependencies []summaryInput    `json:"dependencies"`
 	Findings     findingsInput     `json:"findings"`
 	Write        []sectionToWrite  `json:"sectionsToWrite"`
 }
@@ -220,6 +254,7 @@ type roleInfoInput struct {
 	Description string   `json:"description"`
 	Platform    string   `json:"platform"`
 	Categories  []string `json:"categories"`
+	Reads       []string `json:"reads"`
 }
 
 type mainContextInput struct {
@@ -233,10 +268,39 @@ type mainContextSectionInput struct {
 	Paragraphs []paragraphJSON `json:"paragraphs"`
 }
 
-type dependencyInput struct {
-	itemInput
-	Relations        []roleRelationInput `json:"relations"`
-	ConflictingFacts []string            `json:"conflictingFacts"`
+// summaryInput is an item the role reads or depends on, without its body:
+// its approved meaning reaches the role through the main-context paragraphs
+// that cite it. Empty lists are left out to save tokens.
+type summaryInput struct {
+	ID               string              `json:"id"`
+	Version          int                 `json:"version"`
+	Title            string              `json:"title"`
+	Category         string              `json:"category"`
+	Platforms        []string            `json:"platforms,omitempty"` // left out: shared by every platform
+	Summary          string              `json:"summary"`
+	Facts            []factInput         `json:"facts,omitempty"`
+	Certainty        string              `json:"certainty"`
+	OpenQuestions    []string            `json:"openQuestions,omitempty"`
+	Relations        []roleRelationInput `json:"relations,omitempty"`
+	ConflictingFacts []string            `json:"conflictingFacts,omitempty"`
+}
+
+func summaryInputFor(d domain.Dependency) summaryInput {
+	it := d.Item
+	in := summaryInput{
+		ID: it.ID, Version: it.Version, Title: it.Title, Category: it.Category.Info().Label,
+		Summary: it.Summary, Certainty: string(it.Epistemic), OpenQuestions: it.OpenQuestions, ConflictingFacts: d.Conflicts,
+	}
+	for _, pl := range it.Platforms {
+		in.Platforms = append(in.Platforms, string(pl))
+	}
+	for _, f := range it.Facts {
+		in.Facts = append(in.Facts, factInput{Key: f.Key, Value: f.Value})
+	}
+	for _, l := range d.Links {
+		in.Relations = append(in.Relations, roleRelationInput{From: l.From, Type: string(l.Type), To: l.To, PinnedVersion: l.PinnedVersion, Stale: l.Stale})
+	}
+	return in
 }
 
 type roleRelationInput struct {
@@ -416,6 +480,9 @@ func (t *RoleTask) warnings(a domain.DraftAnswer) []domain.DraftWarning {
 				if it, ok := t.items[id]; ok {
 					writeItemText(&source, it)
 					inScope = true
+				} else if it, ok := t.summaries[id]; ok {
+					writeSummaryText(&source, it)
+					inScope = true
 				}
 				source.WriteString(t.sectionText[id])
 				source.WriteByte('\n')
@@ -423,7 +490,7 @@ func (t *RoleTask) warnings(a domain.DraftAnswer) []domain.DraftWarning {
 			out = append(out, contentWarnings(entry, where, p, source.String(), t.conflicts)...)
 			if !inScope && len(p.Sources) > 0 {
 				out = append(out, domain.DraftWarning{Entry: entry, Kind: domain.WarningOutOfScopeCitation,
-					Message: fmt.Sprintf("%s cites only main-context items outside the role's context and dependencies.", where)})
+					Message: fmt.Sprintf("%s cites only main-context items outside the role's context, what it reads and its dependencies.", where)})
 			}
 		}
 	}

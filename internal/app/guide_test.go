@@ -154,7 +154,12 @@ func TestRoleGuideBuildsAgentInstructions(t *testing.T) {
 	if d.FileName != "contexta-bill-backend-developer-agent-instructions.md" {
 		t.Fatalf("file name: %s", d.FileName)
 	}
-	for _, want := range []string{"Daniel Okafor, Backend Developer, on Bill", "`payments`", "| API-002 |", "| BR-001 |", "`relations`"} {
+	if len(d.Reads) == 0 || d.Reads[0] != domain.CategoryBusinessRule {
+		t.Fatalf("the categories the role reads come from the base guide: %v", d.Reads)
+	}
+	// API-002 is the role's own, BR-001 a business rule it reads: both with
+	// their summaries; other approved items get one line.
+	for _, want := range []string{"Daniel Okafor, Backend Developer, on Bill", "`payments`", "- **API-002** ", "- **BR-001** ", "### Every other approved item", "`relations`"} {
 		if !strings.Contains(d.Instructions, want) {
 			t.Errorf("the instructions should contain %q", want)
 		}

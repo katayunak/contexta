@@ -586,6 +586,30 @@ export interface GenerateStatus {
   running: boolean;
   /** Approved items that would be sent, for the data notice. */
   items?: number;
+  /** The size of the request Generate would send, for the data notice. */
+  request?: RequestSize;
+}
+
+/** A request's size before it is sent: what Contexta can compute without the provider. */
+export interface RequestSize {
+  /** Items sent in full. */
+  full: number;
+  /** Items sent as summaries, without their body. */
+  summaries: number;
+  bytes: number;
+  /** E.g. "6 items in full, 9 as summaries, 42 KB". */
+  text: string;
+  /** The items taking the largest share, largest first. */
+  largest: ItemShare[];
+}
+
+export interface ItemShare {
+  itemId: string;
+  title: string;
+  bytes: number;
+  percent: number;
+  /** E.g. "BR-001 is 31% of this request". */
+  text: string;
 }
 
 /** One row of a document's history. */
@@ -918,6 +942,8 @@ export interface RoleGuide {
   /** The role has no guide of its own and uses the general guide. */
   fallback: boolean;
   categories: Category[];
+  /** Categories of other roles' context this role reads, as summaries. */
+  reads: Category[];
   start: string[];
 }
 

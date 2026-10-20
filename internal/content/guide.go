@@ -32,9 +32,10 @@ type pairingDoc struct {
 }
 
 type roleGuideDoc struct {
-	Role       string   `yaml:"role"`
-	Categories []string `yaml:"categories"`
-	Start      []string `yaml:"start"`
+	Role       string    `yaml:"role"`
+	Categories []string  `yaml:"categories"`
+	Reads      *[]string `yaml:"reads"` // nil when the file leaves it out
+	Start      []string  `yaml:"start"`
 }
 
 // ParseGuide reads a guide file strictly: unknown keys are errors. The
@@ -70,6 +71,12 @@ func ParseGuide(data []byte) (domain.Guide, error) {
 		rg := domain.RoleGuide{Role: strings.TrimSpace(r.Role), Start: trimmed(r.Start)}
 		for _, c := range r.Categories {
 			rg.Categories = append(rg.Categories, domain.Category(strings.TrimSpace(c)))
+		}
+		if r.Reads != nil {
+			rg.Reads = []domain.Category{}
+			for _, c := range *r.Reads {
+				rg.Reads = append(rg.Reads, domain.Category(strings.TrimSpace(c)))
+			}
 		}
 		g.Roles = append(g.Roles, rg)
 	}

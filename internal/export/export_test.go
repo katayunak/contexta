@@ -247,6 +247,34 @@ func TestRoleViewListsContextDependenciesAndFindings(t *testing.T) {
 	)
 }
 
+func TestRoleViewListsWhatTheRoleReads(t *testing.T) {
+	c := backendOnly()
+	g := baseGuide()
+	g.Roles[0].Reads = []domain.Category{domain.CategoryArchitecture}
+	role, _ := c.Product().Role("backend-developer")
+	sc := domain.ScopeRole(c, mainContext(c), g, role)
+	data, err := export.Role(export.RoleInput{Catalog: c, MainContext: mainContext(c), Scope: sc, People: people, ExportedAt: exportedAt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fm, body := split(t, data)
+	reads, _ := fm["reads"].(map[string]any)
+	if reads["fingerprint"] != sc.ReadingFingerprint || len(reads["items"].([]any)) != 1 || reads["items"].([]any)[0] != "ARCH-001@1" {
+		t.Errorf("reads: %#v", fm["reads"])
+	}
+	if deps, _ := fm["dependencies"].(map[string]any); len(deps["items"].([]any)) != 0 {
+		t.Errorf("an item the role reads is not also a dependency: %#v", fm["dependencies"])
+	}
+	requireContains(t, body,
+		"It also reads, for every platform: Architecture.",
+		"## What the role reads\n\n### ARCH-001 · ARCH-001 title (v1)\n",
+		"- Why it is here: the role reads Architecture; states a different value for `provider.timeout_seconds`\n",
+		"## Dependencies\n\nNone: no other approved item outside the role's context relates to it.",
+		"| Lucas Meyer (Engineering Manager) | reads |\n",
+	)
+	requireNotContains(t, body, "ARCH-001 body")
+}
+
 func TestRoleViewWithoutContextSaysSo(t *testing.T) {
 	c := backendOnly()
 	sc := roleScope(t, c, "designer") // falls back to the general guide: no technical decisions here

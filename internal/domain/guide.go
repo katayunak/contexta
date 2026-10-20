@@ -30,12 +30,17 @@ type GuidePairing struct {
 	Why     string
 }
 
-// RoleGuide lists the categories a role usually owns, in priority order, and
-// where someone in that role should start.
+// RoleGuide lists the categories a role usually owns (writes), in priority
+// order, the categories it reads from other roles, and where someone in
+// that role should start.
 type RoleGuide struct {
 	Role       string
 	Categories []Category
-	Start      []string
+	// Reads are the categories of other roles' context this role needs. Nil
+	// means the guide doesn't say, so the base guide's apply (see Over); an
+	// empty list means none.
+	Reads []Category
+	Start []string
 }
 
 // Guide is a product's context guide: one guide per category and one per
@@ -92,8 +97,10 @@ func (g Guide) PairingType(from, to Category) (RelationType, bool) {
 }
 
 // Over returns g with every category or role it does not define taken from
-// base, so categories added to Contexta later still have a guide. Categories
-// follow the display order; roles keep g's order, then base's.
+// base, so categories added to Contexta later still have a guide, and with
+// the base guide's reads for each role whose guide doesn't list its own,
+// leaving out the categories the role writes. Categories follow the display
+// order; roles keep g's order, then base's.
 func (g Guide) Over(base Guide) Guide {
 	var out Guide
 	for _, c := range Categories {
@@ -105,10 +112,24 @@ func (g Guide) Over(base Guide) Guide {
 	}
 	seen := map[string]bool{}
 	for _, r := range append(append([]RoleGuide(nil), g.Roles...), base.Roles...) {
-		if !seen[r.Role] {
-			seen[r.Role] = true
-			out.Roles = append(out.Roles, r)
+		if seen[r.Role] {
+			continue
 		}
+		seen[r.Role] = true
+		if r.Reads == nil {
+			r.Reads = []Category{}
+			for _, br := range base.Roles {
+				if br.Role != r.Role {
+					continue
+				}
+				for _, c := range br.Reads {
+					if !contains(r.Categories, c) {
+						r.Reads = append(r.Reads, c)
+					}
+				}
+			}
+		}
+		out.Roles = append(out.Roles, r)
 	}
 	return out
 }
@@ -150,6 +171,19 @@ func (g Guide) Validate(roles []string, complete bool) error {
 				errs.Addf(fmt.Sprintf("%s.categories[%d]", field, j), "%s is listed twice", c)
 			}
 			seenCats[c] = true
+		}
+		seenReads := map[Category]bool{}
+		for j, c := range rg.Reads {
+			f := fmt.Sprintf("%s.reads[%d]", field, j)
+			switch {
+			case !c.Valid():
+				errs.Addf(f, "%q is not a category", c)
+			case seenReads[c]:
+				errs.Addf(f, "%s is listed twice", c)
+			case seenCats[c]:
+				errs.Addf(f, "%s is already one of the role's categories", c)
+			}
+			seenReads[c] = true
 		}
 		if len(nonBlank(rg.Start)) == 0 {
 			errs.Add(field+".start", "list at least one place to start")

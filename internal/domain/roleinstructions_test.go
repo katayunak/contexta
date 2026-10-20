@@ -202,3 +202,17 @@ func TestRoleInstructionSections(t *testing.T) {
 		t.Fatal("main-context sections are not role sections")
 	}
 }
+
+func TestRelevantSectionsIncludeThoseCitingWhatTheRoleReads(t *testing.T) {
+	api := item("API-001", domain.CategoryAPIContract, 1)
+	br := item("BR-001", domain.CategoryBusinessRule, 1)
+	sc := scopeWith(t, testProduct(), readsGuide(), "backend-developer", api, br)
+	sections, _ := domain.RelevantSections(sc, mainContextVersion("MCD-004"))
+	var ids []string
+	for _, s := range sections {
+		ids = append(ids, string(s.ID))
+	}
+	if strings.Join(ids, " ") != "business_rules backend qa_acceptance" {
+		t.Fatalf("Business rules cites BR-001, which the role reads, so its approved meaning comes along: %v", ids)
+	}
+}

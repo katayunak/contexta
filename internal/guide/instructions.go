@@ -15,6 +15,10 @@ type InstructionsInput struct {
 	PersonName string // the person the instructions are for; empty when unknown
 	Categories []domain.CategoryGuide
 	Items      []domain.Item // the product's approved, active items
+	// Linked are the approved items the role usually links to: its own
+	// context and what it reads from other roles (R and N of its scope),
+	// listed with their summaries. Every other item gets one line.
+	Linked []domain.Item
 }
 
 // Instructions builds the Markdown prompt a contributor copies into their
@@ -267,6 +271,9 @@ func writeCategories(b *strings.Builder, in InstructionsInput) {
 	}
 }
 
+// writeItems lists the approved items: those the role usually links to
+// with their summaries, every other one on one line, so the instructions
+// stay short as the product grows.
 func writeItems(b *strings.Builder, in InstructionsInput) {
 	w := func(format string, args ...any) { fmt.Fprintf(b, format, args...) }
 	w("## Approved items you can link to\n\n")
@@ -274,28 +281,59 @@ func writeItems(b *strings.Builder, in InstructionsInput) {
 		w("%s has no approved items yet, so there is nothing to link to.\n", in.Product.Name)
 		return
 	}
-	items := append([]domain.Item(nil), in.Items...)
-	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
-	w("These items are already approved in %s. Don't write them again: declare `relations` to them, and mention their IDs where they matter.\n\n", in.Product.Name)
-	w("| ID | Title | Category | Capability | Platforms |\n|---|---|---|---|---|\n")
-	for _, it := range items {
-		capability := it.Capability
-		if capability == "" {
-			capability = "whole product"
+	w("These items are already approved in %s. Don't write them again: declare `relations` to them, and mention their IDs where they matter. ", in.Product.Name)
+	w("Declared relationships are how your context reaches the roles that build on it.\n\n")
+
+	approved := map[string]bool{}
+	for _, it := range in.Items {
+		approved[it.ID] = true
+	}
+	linked := map[string]bool{}
+	w("### Link your items to these\n\n")
+	w("The %s role's own approved items and what it reads from other roles:\n\n", in.Role.Name)
+	for _, it := range in.Linked {
+		if !approved[it.ID] || linked[it.ID] {
+			continue
 		}
-		platforms := "shared"
-		if len(it.Platforms) > 0 {
-			names := make([]string, len(it.Platforms))
-			for i, pl := range it.Platforms {
-				names[i] = string(pl)
-			}
-			platforms = strings.Join(names, ", ")
+		linked[it.ID] = true
+		w("- **%s** %s (`%s`, %s, %s): %s\n", it.ID, oneLine(it.Title), it.Category, capabilityText(it.Capability), platformsText(it.Platforms), oneLine(it.Summary))
+	}
+	if len(linked) == 0 {
+		w("None yet: no approved item is in this role's categories or what it reads.\n")
+	}
+
+	var others []domain.Item
+	for _, it := range in.Items {
+		if !linked[it.ID] {
+			others = append(others, it)
 		}
-		w("| %s | %s | `%s` | %s | %s |\n", it.ID, cell(it.Title), it.Category, capability, platforms)
+	}
+	if len(others) == 0 {
+		return
+	}
+	sort.Slice(others, func(i, j int) bool { return others[i].ID < others[j].ID })
+	w("\n### Every other approved item\n\n")
+	for _, it := range others {
+		w("- %s %s\n", it.ID, oneLine(it.Title))
 	}
 }
 
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+func capabilityText(id string) string {
+	if id == "" {
+		return "whole product"
+	}
+	return id
+}
 
-// cell keeps a value inside one Markdown table cell.
-func cell(s string) string { return strings.ReplaceAll(oneLine(s), "|", `\|`) }
+func platformsText(ps []domain.Platform) string {
+	if len(ps) == 0 {
+		return "shared"
+	}
+	names := make([]string, len(ps))
+	for i, pl := range ps {
+		names[i] = string(pl)
+	}
+	return strings.Join(names, ", ")
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

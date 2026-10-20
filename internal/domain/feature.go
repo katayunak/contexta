@@ -140,8 +140,9 @@ func (f Feature) Validate() error {
 	return errs.OrNil()
 }
 
-// Allows reports whether a contribution in the category may target the
-// feature: a technical feature can't change product context.
+// Allows reports whether a contribution with the routing category (see
+// Contribution.RoutingCategory) may target the feature: a technical feature
+// can't change product context, nor move an item out of it.
 func (f Feature) Allows(category Category) error {
 	if f.Kind == FeatureTechnical && category.IsProductGroup() {
 		return invalid("category", "a technical feature can't change product context; use a product feature or main")

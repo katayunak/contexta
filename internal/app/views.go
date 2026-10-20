@@ -457,8 +457,8 @@ func (v views) contributionSummary(ct domain.Contribution) ContributionSummary {
 	}
 	if ct.Status == domain.StatusAwaitingMerge && ct.Feature == "" {
 		p := v.snap.product
-		m := v.person(p.GroupSupervisor(ct.Item.Category))
-		m.RoleName = p.GroupSupervisorTitle(ct.Item.Category)
+		m := v.person(p.GroupSupervisor(ct.RoutingCategory()))
+		m.RoleName = p.GroupSupervisorTitle(ct.RoutingCategory())
 		s.Merger = &m
 		s.MergeConflict = mergeConflict(v.snap, ct)
 	}

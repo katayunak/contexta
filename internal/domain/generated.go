@@ -166,6 +166,7 @@ type DraftInputs struct {
 	MainContext           *MainContextRef
 	MainContextSections   []SectionHash // the relevant sections (S) of that main context
 	RoleFingerprint       string
+	ReadingFingerprint    string // empty for role instructions generated before roles read other roles' context
 	DependencyFingerprint string
 }
 

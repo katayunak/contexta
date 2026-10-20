@@ -86,6 +86,7 @@ type Document struct {
 	SourceFingerprint          string          `json:"source_fingerprint,omitempty"`
 	Coverage                   *coverage       `json:"coverage,omitempty"`
 	RoleContext                *itemGroup      `json:"role_context,omitempty"`
+	Reads                      *itemGroup      `json:"reads,omitempty"`
 	Dependencies               *itemGroup      `json:"dependencies,omitempty"`
 }
 
@@ -188,7 +189,8 @@ func roleDocument(p domain.Product, sc domain.RoleScope, st *RoleDocState) Docum
 		OutdatedReasons: []string{},
 		HasContext:      &hasContext,
 		RoleContext:     &itemGroup{Fingerprint: sc.RoleFingerprint, Items: contextRefs(sc)},
-		Dependencies:    &itemGroup{Fingerprint: sc.DependencyFingerprint, Items: dependencyRefs(sc)},
+		Reads:           &itemGroup{Fingerprint: sc.ReadingFingerprint, Items: dependencyRefs(sc.Reading)},
+		Dependencies:    &itemGroup{Fingerprint: sc.DependencyFingerprint, Items: dependencyRefs(sc.Dependencies)},
 	}
 	if st == nil {
 		return doc
@@ -218,22 +220,25 @@ func roleDocument(p domain.Product, sc domain.RoleScope, st *RoleDocState) Docum
 		doc.MainContextSections = append(doc.MainContextSections, sectionHash{ID: string(h.ID), Hash: h.Hash})
 	}
 	// What the current instructions were built from, as in their export.
-	doc.RoleContext, doc.Dependencies = recordedGroups(*cur)
+	doc.RoleContext, doc.Reads, doc.Dependencies = recordedGroups(*cur)
 	return doc
 }
 
-// recordedGroups lists the role context and dependencies role instructions
-// recorded when they were generated.
-func recordedGroups(d domain.GeneratedDraft) (role, deps *itemGroup) {
+// recordedGroups lists the role context, what the role reads and the
+// dependencies role instructions recorded when they were generated.
+func recordedGroups(d domain.GeneratedDraft) (role, reads, deps *itemGroup) {
 	role = &itemGroup{Fingerprint: d.Inputs.RoleFingerprint, Items: []string{}}
+	reads = &itemGroup{Fingerprint: d.Inputs.ReadingFingerprint, Items: []string{}}
 	deps = &itemGroup{Fingerprint: d.Inputs.DependencyFingerprint, Items: []string{}}
 	for _, s := range d.Sources {
 		switch s.Scope {
 		case "role":
 			role.Items = append(role.Items, itemRef(s.ItemID, s.Version))
+		case "reads":
+			reads.Items = append(reads.Items, itemRef(s.ItemID, s.Version))
 		case "dependency":
 			deps.Items = append(deps.Items, itemRef(s.ItemID, s.Version))
 		}
 	}
-	return role, deps
+	return role, reads, deps
 }
