@@ -197,4 +197,20 @@ func TestSeededContextaProduct(t *testing.T) {
 	if got := sourceIDs(mc); len(got) != 1 || got["ARCH-001"] != 1 {
 		t.Fatalf("only the merged ARCH-001 v1 reaches the main context: %v", got)
 	}
+
+	// The PM approves and merges her own product context; the EM never does.
+	_, err = svc.ReviewContribution(ctx, "marcus-lee", "contexta", "CTR-001", app.ReviewInput{Decision: domain.DecisionApprove})
+	requireErr(t, err, domain.ErrForbidden)
+	goal, err := svc.ReviewContribution(ctx, "maya-chen", "contexta", "CTR-001", app.ReviewInput{Decision: domain.DecisionApprove})
+	if err != nil || len(goal.Reviews) != 1 || !goal.Reviews[0].ByAuthor {
+		t.Fatalf("approved by its author, the Product Manager: %v %+v", err, goal.Reviews)
+	}
+	_, err = svc.MergeContribution(ctx, "marcus-lee", "contexta", "CTR-001")
+	requireErr(t, err, domain.ErrForbidden)
+	if _, err := svc.MergeContribution(ctx, "maya-chen", "contexta", "CTR-001"); err != nil {
+		t.Fatal(err)
+	}
+	if mc, _ := svc.MainContext(ctx, "contexta"); len(mc.Sources) != 2 {
+		t.Fatalf("GOAL-001 reaches the main context: %v", sourceIDs(mc))
+	}
 }

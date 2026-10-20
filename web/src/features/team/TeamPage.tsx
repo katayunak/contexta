@@ -1,7 +1,7 @@
 import { Crown, Pencil, Plus, ShieldCheck, UserMinus, UserPlus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { apiSend } from '../../api/client';
-import type { Member, ProductDetail } from '../../api/types';
+import type { Member, ProductDetail, Team } from '../../api/types';
 import { fieldError, useSubmit } from '../../api/useSubmit';
 import { useActor } from '../../app/actor';
 import { useShell } from '../../components/layout/shellContext';
@@ -314,13 +314,15 @@ function RolesCard() {
   const { product, isLead } = useShell();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [team, setTeam] = useState<Team | ''>('');
   const m = useProductMutation();
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (await m.mutate('POST', '/roles', { name, description })) {
+    if (await m.mutate('POST', '/roles', { name, description, team })) {
       setName('');
       setDescription('');
+      setTeam('');
     }
   };
 
@@ -332,6 +334,7 @@ function RolesCard() {
             <p className={styles.roleName}>
               {r.name}
               {r.custom && <Badge tone="info">Custom</Badge>}
+              <Badge tone={r.team ? 'neutral' : 'warn'}>{r.teamTitle}</Badge>
               <span className={styles.roleCount}>{r.memberCount}</span>
             </p>
             {r.description && <p className={styles.roleDescription}>{r.description}</p>}
@@ -346,9 +349,18 @@ function RolesCard() {
           <Field label="Responsibilities">
             {(p) => <TextInput {...p} value={description} onChange={(e) => setDescription(e.target.value)} />}
           </Field>
+          <Field label="Team" hint="The Product Manager supervises the product team, the Engineering Manager the tech team." error={fieldError(m.error, 'team')}>
+            {(p) => (
+              <Select {...p} value={team} onChange={(e) => setTeam(e.target.value as Team | '')}>
+                <option value="">Choose…</option>
+                <option value="product">Product team</option>
+                <option value="tech">Tech team</option>
+              </Select>
+            )}
+          </Field>
           <FormError message={m.error && m.error.fields.length === 0 ? m.error.message : undefined} />
           <div>
-            <Button type="submit" size="sm" icon={Plus} busy={m.submitting} disabled={!name.trim()}>
+            <Button type="submit" size="sm" icon={Plus} busy={m.submitting} disabled={!name.trim() || !team}>
               Add role
             </Button>
           </div>

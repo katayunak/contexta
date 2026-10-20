@@ -97,6 +97,7 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /api/products/{product}/features", h.listFeatures)
 	mux.HandleFunc("POST /api/products/{product}/features", h.createFeature)
 	mux.HandleFunc("GET /api/products/{product}/features/{feature}", h.getFeature)
+	mux.HandleFunc("PUT /api/products/{product}/features/{feature}/kind", h.setFeatureKind)
 	mux.HandleFunc("POST /api/products/{product}/features/{feature}/merge", h.mergeFeature)
 	mux.HandleFunc("POST /api/products/{product}/features/{feature}/close", h.closeFeature)
 

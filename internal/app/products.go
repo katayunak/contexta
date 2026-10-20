@@ -19,11 +19,13 @@ type BriefView struct {
 }
 
 type RoleView struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Custom      bool   `json:"custom"`
-	MemberCount int    `json:"memberCount"`
+	ID          string      `json:"id"`
+	Name        string      `json:"name"`
+	Description string      `json:"description"`
+	Custom      bool        `json:"custom"`
+	Team        domain.Team `json:"team"` // "product", "tech", or "" for a custom role without a team yet
+	TeamTitle   string      `json:"teamTitle"`
+	MemberCount int         `json:"memberCount"`
 }
 
 type CapabilityView struct {
@@ -128,7 +130,8 @@ func (v views) productDetail() ProductDetail {
 				count++
 			}
 		}
-		d.Roles = append(d.Roles, RoleView{ID: r.ID, Name: r.Name, Description: r.Description, Custom: r.Custom, MemberCount: count})
+		team := p.RoleTeam(r.ID)
+		d.Roles = append(d.Roles, RoleView{ID: r.ID, Name: r.Name, Description: r.Description, Custom: r.Custom, Team: team, TeamTitle: team.Title(), MemberCount: count})
 	}
 	for _, c := range p.Capabilities {
 		d.Capabilities = append(d.Capabilities, CapabilityView{ID: c.ID, Name: c.Name, Description: c.Description, ItemCount: capItems[c.ID]})
@@ -376,7 +379,8 @@ type LeadershipInput struct {
 }
 
 // SetLeadership designates the Product Manager and the supervisor. New leads
-// join the team if needed; the Product Manager always holds the PM role.
+// join the team if needed; the Product Manager always holds the Product
+// Manager role and the supervisor the Engineering Manager role.
 func (s *Service) SetLeadership(ctx context.Context, actorID, productID string, in LeadershipInput) (ProductDetail, error) {
 	people, err := s.peopleIndex(ctx)
 	if err != nil {
@@ -397,7 +401,7 @@ func (s *Service) SetLeadership(ctx context.Context, actorID, productID string, 
 			return "", "", "", err
 		}
 		ensureRole(p, in.ProductManagerID, domain.RoleProductManager)
-		if !p.IsMember(in.SupervisorID) {
+		if in.SupervisorID != in.ProductManagerID {
 			ensureRole(p, in.SupervisorID, domain.RoleEngineeringManager)
 		}
 		p.ProductManagerID = in.ProductManagerID
@@ -488,6 +492,9 @@ func (s *Service) SetMember(ctx context.Context, actorID, productID, personID st
 		if p.IsProductManager(personID) && !domain.ContainsString(roles, domain.RoleProductManager) {
 			return "", "", "", &domain.ValidationError{Fields: []domain.FieldError{{Field: "roles", Message: "the Product Manager must keep the Product Manager role; designate another PM first"}}}
 		}
+		if p.IsSupervisor(personID) && !domain.ContainsString(roles, domain.RoleEngineeringManager) {
+			return "", "", "", &domain.ValidationError{Fields: []domain.FieldError{{Field: "roles", Message: fmt.Sprintf("the %s must keep the Engineering Manager role; designate another supervisor first", p.SupervisorTitle)}}}
+		}
 		names := roleNames(*p, roles)
 		for i := range p.Team {
 			if p.Team[i].PersonID == personID {
@@ -544,26 +551,54 @@ func (s *Service) RemoveMember(ctx context.Context, actorID, productID, personID
 	})
 }
 
+// RoleInput adds a role: a template role by its ID (Template), such as the
+// Associate Product Manager for a product created before it existed, or a
+// custom role with a name and the team it belongs to.
 type RoleInput struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	Template    string      `json:"template"`
+	Name        string      `json:"name"`
+	Description string      `json:"description"`
+	Team        domain.Team `json:"team"` // custom roles: product or tech
 }
 
-// CreateRole adds a custom role to the product.
+// CreateRole adds a template role the product doesn't have yet, or a custom
+// role in the team a lead picks. Contexta never guesses a custom role's team.
 func (s *Service) CreateRole(ctx context.Context, actorID, productID string, in RoleInput) (ProductDetail, error) {
 	return s.mutateProduct(ctx, actorID, productID, func(p *domain.Product) (domain.ActivityKind, string, string, error) {
 		if err := requireLead(*p, actorID, "define roles"); err != nil {
 			return "", "", "", err
 		}
+		if id := strings.TrimSpace(in.Template); id != "" {
+			t, ok := domain.RoleTemplate(id)
+			if !ok {
+				return "", "", "", &domain.ValidationError{Fields: []domain.FieldError{{Field: "template", Message: fmt.Sprintf("%q is not a template role", id)}}}
+			}
+			if _, exists := p.Role(t.ID); exists {
+				return "", "", "", fmt.Errorf("%w: %s already has the %s role", domain.ErrConflict, p.Name, t.Name)
+			}
+			p.Roles = append(p.Roles, t)
+			return domain.ActivityRoleCreated, fmt.Sprintf("Added the %s role (%s).", t.Name, strings.ToLower(t.Team.Title())), "", nil
+		}
+		var errs domain.ValidationError
 		id := domain.Slugify(in.Name)
 		if id == "" {
-			return "", "", "", &domain.ValidationError{Fields: []domain.FieldError{{Field: "name", Message: "is required"}}}
+			errs.Add("name", "is required")
+		}
+		if !in.Team.Valid() {
+			errs.Add("team", "choose the product team or the tech team")
+		}
+		if err := errs.OrNil(); err != nil {
+			return "", "", "", err
 		}
 		if _, exists := p.Role(id); exists {
 			return "", "", "", fmt.Errorf("%w: a role named %q already exists", domain.ErrConflict, in.Name)
 		}
-		p.Roles = append(p.Roles, domain.RoleDef{ID: id, Name: strings.TrimSpace(in.Name), Description: strings.TrimSpace(in.Description), Custom: true})
-		return domain.ActivityRoleCreated, fmt.Sprintf("Added custom role %s.", strings.TrimSpace(in.Name)), "", nil
+		if _, template := domain.RoleTemplate(id); template {
+			return "", "", "", fmt.Errorf("%w: %q is a template role; add it as a template instead", domain.ErrConflict, strings.TrimSpace(in.Name))
+		}
+		name := strings.TrimSpace(in.Name)
+		p.Roles = append(p.Roles, domain.RoleDef{ID: id, Name: name, Description: strings.TrimSpace(in.Description), Custom: true, Team: in.Team})
+		return domain.ActivityRoleCreated, fmt.Sprintf("Added custom role %s (%s).", name, strings.ToLower(in.Team.Title())), "", nil
 	})
 }
 

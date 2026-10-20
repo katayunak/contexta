@@ -12,7 +12,7 @@ type ManifestInput struct {
 	Catalog     *domain.Catalog
 	MainContext domain.MainContext
 	MainDoc     DocumentState      // the AI-written main context's versions
-	Roles       []domain.RoleScope // one per product role, in the product's order
+	Roles       []domain.RoleScope // the roles to list (those the exporting person is shown), in the product's order
 	// RoleDocs says what each role's instructions are, aligned with Roles.
 	// A role without an entry has none (the rules-engine view).
 	RoleDocs   []RoleDocState

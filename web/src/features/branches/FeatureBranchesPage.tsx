@@ -2,7 +2,7 @@ import { GitBranch, Plus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { apiSend } from '../../api/client';
-import type { FeatureDetail, FeatureSummary } from '../../api/types';
+import type { FeatureDetail, FeatureKind, FeatureSummary } from '../../api/types';
 import { useApi } from '../../api/useApi';
 import { useSubmit } from '../../api/useSubmit';
 import { PlatformBadges } from '../../components/items/Platforms';
@@ -10,7 +10,7 @@ import { useShell } from '../../components/layout/shellContext';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
-import { Field, FormError, TextArea, TextInput } from '../../components/ui/Field';
+import { Field, FormError, Select, TextArea, TextInput } from '../../components/ui/Field';
 import form from '../../components/ui/Form.module.css';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
@@ -99,17 +99,17 @@ function NewFeatureForm() {
   const navigate = useNavigate();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [kind, setKind] = useState<FeatureKind | ''>('');
   const [missingName, setMissingName] = useState(false);
+  const [missingKind, setMissingKind] = useState(false);
   const submit = useSubmit();
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) {
-      setMissingName(true);
-      return;
-    }
-    setMissingName(false);
-    const result = await submit.run(() => apiSend<FeatureDetail>('POST', `/api/products/${product.id}/features`, { name, description }));
+    setMissingName(!name.trim());
+    setMissingKind(!kind);
+    if (!name.trim() || !kind) return;
+    const result = await submit.run(() => apiSend<FeatureDetail>('POST', `/api/products/${product.id}/features`, { name, description, kind }));
     if (result) {
       refreshProduct();
       navigate(`/p/${product.id}/features/${result.id}`);
@@ -125,6 +125,20 @@ function NewFeatureForm() {
           </Field>
           <Field label="Description" hint="What the feature is and why it needs its own context.">
             {(p) => <TextArea {...p} rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />}
+          </Field>
+          <Field
+            label="Kind"
+            required
+            hint="A product feature can change any context; the Product Manager and the Engineering Manager confirm the parts they supervise. A technical feature can't change product context; the Engineering Manager merges it."
+            error={missingKind ? 'Choose a product feature or a technical feature.' : submit.error?.fieldMessage('kind')}
+          >
+            {(p) => (
+              <Select {...p} value={kind} onChange={(e) => setKind(e.target.value as FeatureKind | '')}>
+                <option value="">Choose…</option>
+                <option value="product">Product feature</option>
+                <option value="technical">Technical feature</option>
+              </Select>
+            )}
           </Field>
         </div>
         <FormError message={submit.error && submit.error.fields.length === 0 ? submit.error.message : undefined} />

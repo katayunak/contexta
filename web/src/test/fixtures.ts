@@ -22,7 +22,11 @@ import type {
   RoleView,
 } from '../api/types';
 
-const role = (id: string, name: string, custom = false): RoleView => ({ id, name, description: '', custom, memberCount: 1 });
+const productTeam = ['product-manager', 'associate-product-manager', 'designer'];
+const role = (id: string, name: string, custom = false): RoleView => {
+  const team = productTeam.includes(id) ? 'product' : 'tech';
+  return { id, name, description: '', custom, team, teamTitle: team === 'product' ? 'Product team' : 'Tech team', memberCount: 1 };
+};
 
 export const actors: Record<string, ActorRef> = {
   maya: { id: 'maya-chen', name: 'Maya Chen', kind: 'human' },
@@ -368,7 +372,9 @@ export function featureDetail(partial: Partial<FeatureDetail> = {}): FeatureDeta
     id: 'scheduled-payments',
     name: 'Scheduled payments',
     description: 'Pay a bill on a chosen date.',
+    kind: 'product',
     status: 'open',
+    confirmations: [{ as: 'engineering_manager', asLabel: 'Engineering Manager', person: actors.marcus!, confirmed: false }],
     createdBy: actors.daniel!,
     createdAt: '2026-10-14T09:00:00Z',
     updatedAt: '2026-10-14T10:00:00Z',
@@ -383,7 +389,7 @@ export function featureDetail(partial: Partial<FeatureDetail> = {}): FeatureDeta
     context: mainContext({ revision: 0, trigger: 'Main plus the approved changes of Scheduled payments' }),
     mergeBlockers: [],
     activity: [],
-    permissions: { canContribute: true, canMerge: false, canClose: false },
+    permissions: { canContribute: true, canMerge: false, mergesNow: false, canClose: false, canChangeKind: false },
     ...partial,
   };
 }

@@ -222,12 +222,13 @@ func (s *Service) Import(ctx context.Context, actorID, productID string, in Impo
 		return ImportResult{}, err
 	}
 	feature, where := "", ""
+	var featureDef *domain.Feature
 	if id := strings.TrimSpace(in.Feature); id != "" {
 		f, err := snap.openFeature(id)
 		if err != nil {
 			return ImportResult{}, err
 		}
-		feature, where = f.ID, " in feature "+f.Name
+		feature, where, featureDef = f.ID, " in feature "+f.Name, &f
 	}
 	target := snap.main
 	if feature != "" {
@@ -267,6 +268,12 @@ func (s *Service) Import(ctx context.Context, actorID, productID string, in Impo
 		usedItems = append(usedItems, ct.ItemID)
 		ct.Item = buildItem(d.Item, productID, ct.ItemID, actorID, role)
 		ct.Item.Relations = pinRelations(ct.Item.Relations, nil, nil, target)
+		if featureDef != nil {
+			if err := featureDef.Allows(ct.Item.Category); err != nil {
+				addPrefixed(&errs, prefix, err)
+				continue
+			}
+		}
 		if err := checkDraft(p, target, ct); err != nil {
 			addPrefixed(&errs, prefix, err)
 			continue

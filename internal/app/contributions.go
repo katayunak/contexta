@@ -105,7 +105,8 @@ func contributionDetail(snap snapshot, ct domain.Contribution, actorID string) C
 		d.FactChanges = append(d.FactChanges, FactChangeView{Key: fc.Key, Before: fc.Before, After: fc.After})
 	}
 	for _, r := range ct.Reviews {
-		d.Reviews = append(d.Reviews, ReviewView{Reviewer: v.person(r.ReviewerID), Decision: r.Decision, Feedback: r.Feedback, At: r.At})
+		d.Reviews = append(d.Reviews, ReviewView{Reviewer: v.person(r.ReviewerID), Decision: r.Decision, Feedback: r.Feedback, At: r.At,
+			ByAuthor: r.ReviewerID == ct.ContributorID && r.Decision != domain.DecisionSendBack})
 	}
 	if ct.Editable() && ct.Item.Category.Valid() {
 		if route, err := domain.RouteReviewer(p, ct.Item.Category, ct.ContributorID, ct.RequestedReviewerID); err == nil {
@@ -114,12 +115,13 @@ func contributionDetail(snap snapshot, ct domain.Contribution, actorID string) C
 		}
 	}
 	editable := ct.CheckEdit(actorID) == nil
-	merging := ct.Status == domain.StatusAwaitingMerge && ct.Feature == "" && p.IsSupervisor(actorID)
+	merging := ct.Status == domain.StatusAwaitingMerge && ct.Feature == "" && p.SupervisesGroup(actorID, ct.Item.Category)
+	productGroup := ct.Item.Category.IsProductGroup()
 	d.Permissions = ContributionPermissions{
 		CanEdit:   editable,
 		CanSubmit: editable,
-		CanReview: ct.Status == domain.StatusPendingReview && actorID == ct.ReviewerID,
-		CanAssign: ct.Status == domain.StatusPendingReview && (p.IsLead(actorID) || actorID == ct.ReviewerID),
+		CanReview: ct.Status == domain.StatusPendingReview && actorID == ct.ReviewerID && !(productGroup && p.IsSupervisor(actorID)),
+		CanAssign: ct.Status == domain.StatusPendingReview && (actorID == ct.ReviewerID || (p.IsLead(actorID) && !(productGroup && p.IsSupervisor(actorID)))),
 		CanArchive: (actorID == ct.ContributorID || p.IsLead(actorID)) &&
 			(ct.Status == domain.StatusDraft || ct.Status == domain.StatusChangesRequested || ct.Status == domain.StatusRejected),
 		CanMerge:           merging && d.MergeConflict == "" && ct.UndecidedRelations() == 0,
@@ -182,12 +184,13 @@ func (s *Service) CreateContribution(ctx context.Context, actorID, productID str
 		UpdatedAt:       now,
 	}
 	where := ""
+	var feature *domain.Feature
 	if id := strings.TrimSpace(in.Feature); id != "" {
 		f, err := snap.openFeature(id)
 		if err != nil {
 			return ContributionDetail{}, err
 		}
-		ct.Feature, where = f.ID, " in feature "+f.Name
+		ct.Feature, where, feature = f.ID, " in feature "+f.Name, &f
 	}
 	target := snap.targetCatalog(ct)
 	var base *domain.Item
@@ -222,6 +225,11 @@ func (s *Service) CreateContribution(ctx context.Context, actorID, productID str
 	}
 	ct.ID = domain.NextID(domain.ContributionPrefix, contributionIDs(snap.contributions))
 	ct.Item = buildItem(in.Item, productID, ct.ItemID, actorID, role)
+	if feature != nil {
+		if err := feature.Allows(ct.Item.Category); err != nil {
+			return ContributionDetail{}, err
+		}
+	}
 	ct.Item.Relations = pinRelations(ct.Item.Relations, nil, base, target)
 	if err := setRequestedReviewer(&ct, p, in.RequestedReviewerID); err != nil {
 		return ContributionDetail{}, err
@@ -285,6 +293,11 @@ func (s *Service) UpdateContribution(ctx context.Context, actorID, productID, id
 	// even if the category (and so its usual prefix) changes.
 	previous := ct.Item.Relations
 	ct.Item = buildItem(in.Item, productID, ct.ItemID, actorID, role)
+	if f, ok := snap.findFeature(ct.Feature); ok {
+		if err := f.Allows(ct.Item.Category); err != nil {
+			return ContributionDetail{}, err
+		}
+	}
 	ct.Item.Relations = pinRelations(ct.Item.Relations, previous, base, target)
 	ct.Summary = strings.TrimSpace(in.Summary)
 	ct.ContributorRole = role
@@ -319,7 +332,11 @@ func (s *Service) SubmitContribution(ctx context.Context, actorID, productID, id
 		return ContributionDetail{}, err
 	}
 	if ct.Feature != "" {
-		if _, err := snap.openFeature(ct.Feature); err != nil {
+		f, err := snap.openFeature(ct.Feature)
+		if err != nil {
+			return ContributionDetail{}, err
+		}
+		if err := f.Allows(ct.Item.Category); err != nil {
 			return ContributionDetail{}, err
 		}
 	}
@@ -351,8 +368,10 @@ func (s *Service) SubmitContribution(ctx context.Context, actorID, productID, id
 }
 
 // ReviewContribution records the reviewer's decision. An approved
-// contribution waits for the supervisor to merge it: nothing changes in main
-// and the main context is not regenerated.
+// contribution waits for its group's supervisor to merge it: nothing changes
+// in main and the main context is not regenerated. Approving a change in a
+// feature clears the feature's merge confirmations, because the feature
+// changed after they were given.
 func (s *Service) ReviewContribution(ctx context.Context, actorID, productID, id string, in ReviewInput) (ContributionDetail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -363,13 +382,14 @@ func (s *Service) ReviewContribution(ctx context.Context, actorID, productID, id
 	if err != nil {
 		return ContributionDetail{}, err
 	}
+	p := snap.product
 	ct, err := s.store.Contribution(ctx, productID, id)
 	if err != nil {
 		return ContributionDetail{}, err
 	}
 	decided := ct
 	decided.Reviews = append([]domain.Review(nil), ct.Reviews...)
-	if err := decided.Decide(actorID, in.Decision, in.Feedback, s.now()); err != nil {
+	if err := decided.Decide(p, actorID, in.Decision, in.Feedback, s.now()); err != nil {
 		return ContributionDetail{}, err
 	}
 	// Approving something that could not be merged only delays the problem.
@@ -390,14 +410,23 @@ func (s *Service) ReviewContribution(ctx context.Context, actorID, productID, id
 	case domain.DecisionApprove:
 		kind = domain.ActivityReviewApproved
 		summary = fmt.Sprintf("Approved %s: %s. It is waiting for %s to merge it into main.",
-			ct.ItemID, ct.Item.Title, snap.people[snap.product.SupervisorID].Name)
+			ct.ItemID, ct.Item.Title, snap.people[p.GroupSupervisor(ct.Item.Category)].Name)
 		if f, ok := snap.findFeature(ct.Feature); ok {
 			summary = fmt.Sprintf("Approved %s in feature %s: %s. It is now part of the feature's context.", ct.ItemID, f.Name, ct.Item.Title)
+			if f.ClearConfirmations() {
+				if err := s.store.SaveFeature(ctx, f); err != nil {
+					return ContributionDetail{}, err
+				}
+				summary += " The feature's merge confirmations were cleared."
+			}
 		}
 	case domain.DecisionReject:
 		kind, summary = domain.ActivityReviewRejected, "Rejected: "+strings.TrimSpace(in.Feedback)
 	default:
 		kind, summary = domain.ActivityChangesRequested, "Requested changes: "+strings.TrimSpace(in.Feedback)
+	}
+	if actorID == ct.ContributorID && in.Decision == domain.DecisionApprove {
+		summary += " Approved by its author, the Product Manager."
 	}
 	if err := s.recordContribution(ctx, actorID, kind, ct, summary); err != nil {
 		return ContributionDetail{}, err

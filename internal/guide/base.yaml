@@ -912,6 +912,13 @@ roles:
       - Write acceptance criteria for each feature in the current scope.
       - Record product decisions with the options you rejected and why.
 
+  - role: associate-product-manager
+    categories: [user_need, acceptance_criteria, scope, ux_design]
+    start:
+      - Write the user needs behind each feature in the current scope, in the users' own words.
+      - Turn each feature into acceptance criteria that a QA scenario can check.
+      - Keep the feature-level scope and priorities current, including what is out of scope.
+
   - role: engineering-manager
     categories: [architecture, code_structure, technical_decision, dev_workflow, build_release, testing_strategy, security, technical_constraint]
     start:

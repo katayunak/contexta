@@ -27,9 +27,15 @@ describe('reviewer preview', () => {
     expect(who('known_issue', 'amara-nwosu', 'daniel-okafor')).toBe('daniel-okafor');
   });
 
-  it('never lets someone review their own contribution', () => {
-    expect(who('business_rule', 'maya-chen', '')).toBe('marcus-lee');
+  it("routes the Product Manager's own product context to the Product Manager", () => {
+    expect(who('business_rule', 'maya-chen', '')).toBe('maya-chen');
+    expect(previewReviewer(billDetail, 'scope', 'maya-chen', '')?.reason).toBe('Product Manager reviews product context, their own included');
+  });
+
+  it('otherwise never lets someone review their own contribution', () => {
     expect(who('architecture', 'marcus-lee', '')).toBe('maya-chen');
+    expect(who('qa_scenario', 'marcus-lee', '')).toBe('maya-chen');
+    expect(who('technical_constraint', 'maya-chen', '')).toBe('marcus-lee');
   });
 
   it('has nothing to preview without a category', () => {

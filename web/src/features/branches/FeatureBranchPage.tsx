@@ -158,19 +158,28 @@ function MergePanel({ feature: f, onChanged }: { feature: FeatureDetail; onChang
   const path = `/api/products/${product.id}/features/${encodeURIComponent(f.id)}`;
   const inProgress = f.counts.drafts + f.counts.pendingReview + f.counts.changesRequested + f.counts.approved;
 
+  const canConfirm = isSupervisor || f.permissions.canMerge;
+  const waitingFor = (d: FeatureDetail) =>
+    d.confirmations
+      .filter((c) => !c.confirmed)
+      .map((c) => c.person?.name ?? `the ${c.asLabel}`)
+      .join(' and ');
+
   const run = async (kind: 'merge' | 'close') => {
     const result = await action.run(() => apiSend<FeatureDetail>('POST', `${path}/${kind}`));
     if (!result) return;
     setConfirming(undefined);
     onChanged(
       result,
-      kind === 'merge'
-        ? `Merged ${f.name} into main: ${plural(result.changedItems, 'item', 'items')} changed and the rules engine recalculated the main context.`
-        : `Closed ${f.name}. Its work was archived and nothing reached main.`,
+      kind === 'close'
+        ? `Closed ${f.name}. Its work was archived and nothing reached main.`
+        : result.status === 'merged'
+          ? `Merged ${f.name} into main: ${plural(result.changedItems, 'item', 'items')} changed and the rules engine recalculated the main context.`
+          : `Confirmed the merge of ${f.name}. It merges once ${waitingFor(result)} confirms.`,
     );
   };
 
-  if (!isSupervisor && f.mergeBlockers.length === 0 && !f.permissions.canClose) {
+  if (!canConfirm && f.mergeBlockers.length === 0 && !f.permissions.canClose) {
     return (
       <div className={styles.banner} data-tone="info" role="note">
         <GitMerge size={16} aria-hidden="true" />
@@ -202,13 +211,15 @@ function MergePanel({ feature: f, onChanged }: { feature: FeatureDetail; onChang
         <p className={styles.muted}>
           Merging writes each of the {plural(f.changedItems, 'changed item', 'changed items')} to main as its next version, marks the
           feature's contributions merged; the rules engine recalculates the main context once.
-          {!isSupervisor && ` Only ${product.supervisor.name}, the ${product.supervisorTitle}, can merge.`}
+          {!canConfirm && ` Only ${product.supervisor.name}, the ${product.supervisorTitle}, can merge.`}
         </p>
       )}
       {confirming === 'merge' ? (
         <div className={styles.confirm}>
           <p>
-            Merge {plural(f.changedItems, 'item', 'items')} from {f.name} into main?
+            {f.permissions.mergesNow
+              ? `Merge ${plural(f.changedItems, 'item', 'items')} from ${f.name} into main?`
+              : `Confirm that ${f.name} may be merged? It merges into main once every supervisor whose context it changed has confirmed.`}
           </p>
           <div className={form.actions}>
             <Button variant="primary" icon={GitMerge} onClick={() => run('merge')} busy={action.submitting}>
@@ -239,9 +250,9 @@ function MergePanel({ feature: f, onChanged }: { feature: FeatureDetail; onChang
         </div>
       ) : (
         <div className={form.actions}>
-          {isSupervisor && (
+          {canConfirm && (
             <Button variant="primary" icon={GitMerge} onClick={() => setConfirming('merge')} disabled={!f.permissions.canMerge}>
-              Merge feature
+              {f.permissions.canMerge && !f.permissions.mergesNow ? 'Confirm merge' : 'Merge feature'}
             </Button>
           )}
           {f.permissions.canClose && (

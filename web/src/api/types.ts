@@ -105,6 +105,8 @@ export type ActivityKind =
   | 'contribution_merged'
   | 'contribution_sent_back'
   | 'feature_created'
+  | 'feature_kind_changed'
+  | 'feature_merge_confirmed'
   | 'feature_merged'
   | 'feature_closed'
   | 'item_archived'
@@ -192,11 +194,17 @@ export interface Brief {
   nonGoals: string[];
 }
 
+/** The part of the team a role belongs to: the PM supervises the product team, the EM the tech team. */
+export type Team = 'product' | 'tech';
+
 export interface RoleView {
   id: string;
   name: string;
   description: string;
   custom: boolean;
+  /** Empty for a custom role saved before teams existed. */
+  team: Team | '';
+  teamTitle: string;
   memberCount: number;
 }
 
@@ -402,6 +410,8 @@ export interface ContributionSummary {
   decidedBy?: ActorRef;
   mergedAt?: string;
   mergedBy?: ActorRef;
+  /** Who merges an approved contribution on main: the PM for product context, the EM otherwise. */
+  merger?: ActorRef;
   /** Why an approved contribution cannot be merged into main right now. */
   mergeConflict?: string;
   /** Relationships found in the contribution that wait for the PM or the supervisor. It cannot be merged until they are decided. */
@@ -415,7 +425,8 @@ export interface ContributionDetail extends ContributionSummary {
   baseItem?: ItemFields;
   currentVersion: number;
   outdated: boolean;
-  reviews: { reviewer: ActorRef; decision: ReviewDecision; feedback?: string; at: string }[];
+  /** byAuthor: the PM's decision on their own product context ("approved by its author, the Product Manager"). */
+  reviews: { reviewer: ActorRef; decision: ReviewDecision; feedback?: string; at: string; byAuthor?: boolean }[];
   factChanges: { key: string; before?: string; after?: string }[];
   reviewerPreview?: ActorRef;
   reviewerPreviewReason?: string;
@@ -700,6 +711,8 @@ export interface Overview {
 
 export interface MergeResult {
   merged: ContributionSummary[];
+  /** Contributions awaiting merge that belong to the other supervisor's group. */
+  leftAlone: ContributionSummary[];
   mainContextRevision: number;
 }
 
@@ -762,6 +775,18 @@ export interface ImportResult {
 
 export type FeatureStatus = 'open' | 'merged' | 'closed';
 
+/** A product feature may change any context; a technical feature never changes product context. */
+export type FeatureKind = 'product' | 'technical';
+
+/** One confirmation a feature's merge needs ("PM ✓ · EM: waiting"). */
+export interface FeatureConfirmation {
+  as: 'product_manager' | 'engineering_manager';
+  asLabel: string;
+  person?: ActorRef;
+  confirmed: boolean;
+  at?: string;
+}
+
 export interface FeatureRef {
   id: string;
   name: string;
@@ -772,7 +797,10 @@ export interface FeatureSummary {
   id: string;
   name: string;
   description: string;
+  kind: FeatureKind;
   status: FeatureStatus;
+  /** Open: the confirmations its merge needs. Merged: those that merged it. */
+  confirmations: FeatureConfirmation[];
   createdBy: ActorRef;
   createdAt: string;
   updatedAt: string;
@@ -826,7 +854,8 @@ export interface FeatureDetail extends FeatureSummary {
   context?: MainContext;
   mergeBlockers: string[];
   activity: ActivityEvent[];
-  permissions: { canContribute: boolean; canMerge: boolean; canClose: boolean };
+  /** canMerge: may confirm the merge now; mergesNow: that confirmation is the last one needed. */
+  permissions: { canContribute: boolean; canMerge: boolean; mergesNow: boolean; canClose: boolean; canChangeKind: boolean };
 }
 
 export interface RelationRef {

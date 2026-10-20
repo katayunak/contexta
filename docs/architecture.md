@@ -21,11 +21,11 @@ React + TypeScript (web/)  ──/api (JSON, X-Contexta-Actor)──▶  Go API 
 
 ```
 .contexta/people.yaml
-.contexta/products/<id>/product.yaml              brief, leadership, roles, team, capabilities, local_only
+.contexta/products/<id>/product.yaml              brief, leadership, roles (custom roles with their team), team, capabilities, local_only
 .contexta/products/<id>/guide.yaml                the product's context guide (a copy of the base guide, edited in Git)
 .contexta/products/<id>/items/<ITEM-ID>.md        official items: YAML frontmatter + Markdown
 .contexta/products/<id>/contributions/<CTR>.json  drafts, reviews, decisions; `feature` when it targets a feature branch; `relationProposals` found in it
-.contexta/products/<id>/features/<feature-id>.yaml feature branches: name, description, status, who merged or closed it
+.contexta/products/<id>/features/<feature-id>.yaml feature branches: name, description, kind (product or technical), status, merge confirmations, who merged or closed it
 .contexta/products/<id>/events.jsonl              append-only activity log
 .contexta/products/<id>/main-context.json         latest generation: revision, trigger, sources
 .contexta/products/<id>/generated/MCD-001.json    AI-written main-context drafts: inputs, sources, section hashes, answer, Markdown, approvals; never deleted
@@ -42,14 +42,14 @@ React + TypeScript (web/)  ──/api (JSON, X-Contexta-Actor)──▶  Go API 
 1. `POST /api/products/bill/contributions/CTR-001/review` arrives with `X-Contexta-Actor: marcus-lee`.
 2. `app.Service` takes the write lock, loads the product, official items and contributions, and checks the decision (`domain.Contribution.Decide`). An approval is refused if the contribution already conflicts with main.
 3. The contribution is saved as `awaiting_merge` and an event is appended. Official items and the main context do not change.
-4. `POST /api/products/bill/contributions/CTR-001/merge` arrives from the supervisor. `domain.Contribution.Merge` checks the actor and status; `MergedItem` checks for version conflicts and builds the official item, and archived relationship targets are checked against the catalog.
+4. `POST /api/products/bill/contributions/CTR-001/merge` arrives from the group's supervisor (`Product.GroupSupervisor`: the PM for product-group context, the Engineering Manager otherwise). `domain.Contribution.Merge` checks the actor and status; `MergedItem` checks for version conflicts and builds the official item, and archived relationship targets are checked against the catalog.
 5. The store writes the item and the contribution, then appends a `contribution_merged` event. The catalog is reloaded and the main context regenerated. If the fingerprint changed, a new revision and a `main_context_generated` event are stored.
 
-`POST /api/products/bill/contributions/merge-all` checks every contribution awaiting merge on main first, writes them only if none conflicts, and regenerates the main context once. `POST …/send-back` returns one to its contributor with feedback.
+`POST /api/products/bill/contributions/merge-all` takes the contributions awaiting merge on main that the acting supervisor may merge, checks them all first, writes them only if none conflicts, and regenerates the main context once; the other supervisor's are returned as `leftAlone`. `POST …/send-back` returns one to its contributor with feedback. Routing, self-review (only the PM's own product context) and who may review product context are `domain.RouteReviewer`, `SelfReviewAllowed` and `CheckReviewer`.
 
 ## Feature branches
 
-A feature's content stays in its contributions until it is merged; items are never copied. `snapshot.forFeature` builds the feature's catalog on demand: main's items with, for each item the feature changed, its latest approved change (as the version it will have in main). The same catalog drives the feature's context, links and revisions (`GET …/items?feature=`, `GET …/items/{id}?feature=`). `POST /api/products/bill/features/{id}/merge` checks open work and conflicts against main, builds every item before writing any, then writes items, contributions and the feature file and regenerates the main context once.
+A feature's content stays in its contributions until it is merged; items are never copied. `snapshot.forFeature` builds the feature's catalog on demand: main's items with, for each item the feature changed, its latest approved change (as the version it will have in main). The same catalog drives the feature's context, links and revisions (`GET …/items?feature=`, `GET …/items/{id}?feature=`). `POST /api/products/bill/features/{id}/merge` records the acting supervisor's confirmation (`Feature.Confirm`, with the confirmations `RequiredConfirmers` derives from the groups the approved changes touch); it checks open work and conflicts against main first. Until the last confirmation it saves the feature and answers 202. The last one builds every item before writing any, then writes items, contributions and the feature file and regenerates the main context once. Approving a change in the feature clears its confirmations; `Feature.Allows` keeps product-group contributions out of a technical feature.
 
 ## Context guide and found relationships
 
@@ -89,13 +89,13 @@ The worker (`roleWorker`, one goroutine per product at most, tracked by `Service
 
 A newer activation rewrites the batch and cancels the generation in flight; the worker carries on with the new batch. While the worker runs, a main-context generation gets 409. `POST …/role-instructions/retry` (`RetryRoleInstructions`, PM or supervisor) and `ResumeRoleInstructions` (called by `main` after the server starts) queue the roles with context that have no instructions for the active main context. `Service.Close` cancels the background context and waits for the worker: nothing partial is saved, and the interrupted roles stay pending for the next start.
 
-Role instructions are current exactly while `inputs.mainContext.draft` is the active main context (`domain.RoleInstructionsFreshness`); `domain.RoleInstructionsState` combines that with the batch into each role's status. `GET …/role-instructions` (`app.RoleInstructions`) lists them for product members.
+Role instructions are current exactly while `inputs.mainContext.draft` is the active main context (`domain.RoleInstructionsFreshness`); `domain.RoleInstructionsState` combines that with the batch into each role's status. `GET …/role-instructions` (`app.RoleInstructions`) lists them for product members, limited to the roles `Product.CanSeeRoleInstructions` shows the acting person (the role's members and its team's supervisor); drafts, history, role exports and the manifest apply the same rule, and any other role answers 403.
 
 The handler extends the connection's read and write deadlines for the generate route only (`http.ResponseController`), and the server's base context is canceled when shutdown starts, which cancels running generations. The Gemini client sends the key only in `x-goog-api-key`; logs record the kind, the provider's HTTP status and status text, token counts and the duration, never keys, headers, prompts or model output.
 
 ## Identity and security
 
-- There is no authentication. The acting person comes from a header and must exist; the domain enforces membership, lead, reviewer, supervisor (merge) and approval rules, and distinct person IDs for the two approvals of a draft. Approvals are therefore recorded for simulated identities (`identity: simulated`). Replace the header with a session identity before any shared deployment; the server logs a warning when it listens on a non-loopback address.
+- There is no authentication. The acting person comes from a header and must exist; the domain enforces membership, lead, reviewer, group supervisor (merge), feature confirmation and approval rules, and distinct person IDs for the two approvals of a draft. Approvals are therefore recorded for simulated identities (`identity: simulated`). Replace the header with a session identity before any shared deployment; the server logs a warning when it listens on a non-loopback address.
 - The server binds to loopback by default. Mutations require a JSON content type and a custom header, which blocks simple cross-site form posts.
 - Request bodies are capped at 1 MiB (4 MiB for `/imports`) and reject unknown fields. Reference links must be http(s), and Markdown is rendered without raw HTML.
 

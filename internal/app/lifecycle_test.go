@@ -88,12 +88,15 @@ func TestContributionLifecycleFromDraftToApproved(t *testing.T) {
 		t.Fatalf("the overview counts the contribution as awaiting merge: %+v %v", ov.Counts, ov.Health.Reasons)
 	}
 
-	// Only the supervisor merges: Maya approved it but cannot merge it.
-	_, err = svc.MergeContribution(ctx, "maya", "bill", c.ID)
+	// Product context is merged by the Product Manager, never by the EM.
+	if c.Merger == nil || c.Merger.ID != "maya" {
+		t.Fatalf("Maya merges product context: %+v", c.Merger)
+	}
+	_, err = svc.MergeContribution(ctx, "marcus", "bill", c.ID)
 	requireErr(t, err, domain.ErrForbidden)
 	c = merge(t, svc, c.ID)
-	if c.Status != domain.StatusApproved || c.MergedBy == nil || c.MergedBy.ID != "marcus" || c.MergedAt == nil {
-		t.Fatalf("expected the merge by Marcus: %+v", c.ContributionSummary)
+	if c.Status != domain.StatusApproved || c.MergedBy == nil || c.MergedBy.ID != "maya" || c.MergedAt == nil {
+		t.Fatalf("expected the merge by Maya: %+v", c.ContributionSummary)
 	}
 
 	// The item is now official, with who approved it and when.
@@ -182,15 +185,24 @@ func TestReviewerRoutingAndReassignment(t *testing.T) {
 		t.Fatalf("the supervisor's own technical context goes to the PM, got %s", arch.Reviewer.ID)
 	}
 	goal := submit(t, svc, "maya", draft(t, svc, "maya", fields(domain.CategoryProductGoal, "Pay on time")).ID)
-	if goal.Reviewer.ID != "marcus" {
-		t.Fatalf("the PM's own business context goes to the supervisor, got %s", goal.Reviewer.ID)
+	if goal.Reviewer.ID != "maya" || goal.ReviewerReason != "Product Manager reviews product context, their own included" {
+		t.Fatalf("the PM's own product context goes to the PM, got %s (%s)", goal.Reviewer.ID, goal.ReviewerReason)
+	}
+	if !goal.Permissions.CanReview {
+		t.Fatalf("the PM reviews it")
 	}
 
 	_, err = svc.AssignReviewer(ctx, "amara", "bill", goal.ID, app.AssignInput{ReviewerID: "lena"})
 	requireErr(t, err, domain.ErrForbidden)
-	reassigned, err := svc.AssignReviewer(ctx, "marcus", "bill", goal.ID, app.AssignInput{ReviewerID: "lena"})
+	_, err = svc.AssignReviewer(ctx, "marcus", "bill", goal.ID, app.AssignInput{ReviewerID: "lena"})
+	requireErr(t, err, domain.ErrForbidden) // the EM doesn't reassign product context
+	_, err = svc.AssignReviewer(ctx, "maya", "bill", goal.ID, app.AssignInput{ReviewerID: "marcus"})
+	requireField(t, err, "reviewerId") // the EM never reviews product context
+	_, err = svc.AssignReviewer(ctx, "maya", "bill", goal.ID, app.AssignInput{ReviewerID: "amara"})
+	requireField(t, err, "reviewerId") // only the PM or a product-team member
+	reassigned, err := svc.AssignReviewer(ctx, "maya", "bill", goal.ID, app.AssignInput{ReviewerID: "lena"})
 	if err != nil || reassigned.Reviewer.ID != "lena" {
-		t.Fatalf("the current reviewer can hand off: %v %+v", err, reassigned.Reviewer)
+		t.Fatalf("the current reviewer can hand off to a product-team member: %v %+v", err, reassigned.Reviewer)
 	}
 	if !containsKind(activityKinds(t, svc), domain.ActivityReviewerAssigned) {
 		t.Fatalf("reassignment must be recorded")

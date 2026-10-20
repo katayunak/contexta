@@ -139,12 +139,21 @@ func review(t *testing.T, svc *app.Service, actor, id string, decision domain.Re
 	return c
 }
 
-// merge merges an approved contribution into main as Bill's supervisor.
+// merge merges an approved contribution into main as its group's
+// supervisor: Maya (PM) for product context, Marcus (EM) otherwise.
 func merge(t *testing.T, svc *app.Service, id string) app.ContributionDetail {
 	t.Helper()
-	c, err := svc.MergeContribution(ctx, "marcus", "bill", id)
+	ct, err := svc.GetContribution(ctx, "marcus", "bill", id)
 	if err != nil {
-		t.Fatalf("merge %s: %v", id, err)
+		t.Fatal(err)
+	}
+	merger := "marcus"
+	if ct.Merger != nil {
+		merger = ct.Merger.ID
+	}
+	c, err := svc.MergeContribution(ctx, merger, "bill", id)
+	if err != nil {
+		t.Fatalf("merge %s as %s: %v", id, merger, err)
 	}
 	return c
 }

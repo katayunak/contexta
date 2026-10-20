@@ -25,6 +25,8 @@ const (
 	ActivityContributionMerged    ActivityKind = "contribution_merged"
 	ActivityContributionSentBack  ActivityKind = "contribution_sent_back"
 	ActivityFeatureCreated        ActivityKind = "feature_created"
+	ActivityFeatureKindChanged    ActivityKind = "feature_kind_changed"
+	ActivityFeatureMergeConfirmed ActivityKind = "feature_merge_confirmed" // a confirmation that did not merge yet
 	ActivityFeatureMerged         ActivityKind = "feature_merged"
 	ActivityFeatureClosed         ActivityKind = "feature_closed"
 	ActivityItemArchived          ActivityKind = "item_archived"

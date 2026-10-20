@@ -169,6 +169,9 @@ type ReviewView struct {
 	Decision domain.ReviewDecision `json:"decision"`
 	Feedback string                `json:"feedback,omitempty"`
 	At       time.Time             `json:"at"`
+	// ByAuthor marks the Product Manager's decision on their own product
+	// context: "approved by its author, the Product Manager".
+	ByAuthor bool `json:"byAuthor,omitempty"`
 }
 
 type PullRequestView struct {
@@ -203,7 +206,11 @@ type ContributionSummary struct {
 	DecidedBy        *ActorRef                 `json:"decidedBy,omitempty"`
 	MergedAt         *time.Time                `json:"mergedAt,omitempty"`
 	MergedBy         *ActorRef                 `json:"mergedBy,omitempty"`
-	MergeConflict    string                    `json:"mergeConflict,omitempty"` // why an approved contribution cannot be merged into main now
+	// Merger is who merges the contribution into main or sends it back: the
+	// Product Manager for product-group context, the Engineering Manager
+	// otherwise. Set while an approved contribution on main awaits merge.
+	Merger        *ActorRef `json:"merger,omitempty"`
+	MergeConflict string    `json:"mergeConflict,omitempty"` // why an approved contribution cannot be merged into main now
 	// UndecidedRelations counts relationships found in the contribution that
 	// wait for the Product Manager or the supervisor; it cannot be merged until they are decided.
 	UndecidedRelations int              `json:"undecidedRelations"`
@@ -449,6 +456,10 @@ func (v views) contributionSummary(ct domain.Contribution) ContributionSummary {
 		s.MergedAt, s.MergedBy = ct.MergedAt, &m
 	}
 	if ct.Status == domain.StatusAwaitingMerge && ct.Feature == "" {
+		p := v.snap.product
+		m := v.person(p.GroupSupervisor(ct.Item.Category))
+		m.RoleName = p.GroupSupervisorTitle(ct.Item.Category)
+		s.Merger = &m
 		s.MergeConflict = mergeConflict(v.snap, ct)
 	}
 	s.UndecidedRelations = undecidedRelations(v.snap, ct)

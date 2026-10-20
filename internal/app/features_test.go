@@ -8,10 +8,10 @@ import (
 	"contexta/internal/domain"
 )
 
-// startFeature creates the "Scheduled payments" feature branch as Daniel.
+// startFeature creates the "Scheduled payments" product feature as Daniel.
 func startFeature(t *testing.T, svc *app.Service) app.FeatureDetail {
 	t.Helper()
-	f, err := svc.CreateFeature(ctx, "daniel", "bill", app.FeatureInput{Name: "Scheduled payments", Description: "Pay a bill on a chosen date."})
+	f, err := svc.CreateFeature(ctx, "daniel", "bill", app.FeatureInput{Name: "Scheduled payments", Description: "Pay a bill on a chosen date.", Kind: domain.FeatureProduct})
 	if err != nil {
 		t.Fatalf("create feature: %v", err)
 	}
@@ -54,19 +54,23 @@ func TestCreatingFeatureBranches(t *testing.T) {
 	createBill(t, svc)
 
 	f := startFeature(t, svc)
-	if f.ID != "scheduled-payments" || f.Status != domain.FeatureOpen || f.CreatedBy.ID != "daniel" || !f.Permissions.CanContribute {
+	if f.ID != "scheduled-payments" || f.Status != domain.FeatureOpen || f.Kind != domain.FeatureProduct || f.CreatedBy.ID != "daniel" || !f.Permissions.CanContribute {
 		t.Fatalf("unexpected feature %+v", f.FeatureSummary)
 	}
 	if f.Context == nil || len(f.MergeBlockers) != 1 || !strings.Contains(f.MergeBlockers[0], "no approved changes") {
 		t.Fatalf("a new feature has a context and nothing to merge: %+v", f.MergeBlockers)
 	}
 
-	_, err := svc.CreateFeature(ctx, "noah", "bill", app.FeatureInput{Name: "Wallet"})
+	_, err := svc.CreateFeature(ctx, "noah", "bill", app.FeatureInput{Name: "Wallet", Kind: domain.FeatureProduct})
 	requireErr(t, err, domain.ErrForbidden)
-	_, err = svc.CreateFeature(ctx, "amara", "bill", app.FeatureInput{Name: "scheduled PAYMENTS"})
+	_, err = svc.CreateFeature(ctx, "amara", "bill", app.FeatureInput{Name: "scheduled PAYMENTS", Kind: domain.FeatureProduct})
 	requireErr(t, err, domain.ErrConflict)
-	_, err = svc.CreateFeature(ctx, "amara", "bill", app.FeatureInput{Name: " "})
+	_, err = svc.CreateFeature(ctx, "amara", "bill", app.FeatureInput{Name: " ", Kind: domain.FeatureProduct})
 	requireField(t, err, "name")
+	_, err = svc.CreateFeature(ctx, "amara", "bill", app.FeatureInput{Name: "Receipts"})
+	requireField(t, err, "kind") // Contexta never guesses the kind
+	_, err = svc.CreateFeature(ctx, "amara", "bill", app.FeatureInput{Name: "Receipts", Kind: "epic"})
+	requireField(t, err, "kind")
 
 	list, err := svc.ListFeatures(ctx, "bill")
 	if err != nil || len(list) != 1 || list[0].ID != f.ID {
@@ -200,9 +204,15 @@ func TestFeatureBranchFromContributionToMain(t *testing.T) {
 		t.Fatalf("feature activity is listed on the feature: %+v", d.Activity)
 	}
 
-	// Only the supervisor merges.
+	// It changed no product context, so the EM alone merges it.
+	if len(d.Confirmations) != 1 || d.Confirmations[0].As != domain.ConfirmerEngineeringManager || d.Confirmations[0].Confirmed {
+		t.Fatalf("only the EM's confirmation is needed: %+v", d.Confirmations)
+	}
 	_, err = svc.MergeFeature(ctx, "maya", "bill", f.ID)
 	requireErr(t, err, domain.ErrForbidden)
+	if m := feature(t, svc, "marcus", f.ID); !m.Permissions.CanMerge || !m.Permissions.MergesNow {
+		t.Fatalf("the EM's confirmation merges it: %+v", m.Permissions)
+	}
 	merged, err := svc.MergeFeature(ctx, "marcus", "bill", f.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -284,7 +294,7 @@ func TestClosingAFeatureArchivesItsWork(t *testing.T) {
 	svc, st := newService(t)
 	createBill(t, svc)
 
-	empty, err := svc.CreateFeature(ctx, "amara", "bill", app.FeatureInput{Name: "Dark mode"})
+	empty, err := svc.CreateFeature(ctx, "amara", "bill", app.FeatureInput{Name: "Dark mode", Kind: domain.FeatureProduct})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,9 +313,11 @@ func TestClosingAFeatureArchivesItsWork(t *testing.T) {
 	requireErr(t, err, domain.ErrForbidden) // the creator, but it has contributions
 	_, err = svc.CloseFeature(ctx, "amara", "bill", f.ID)
 	requireErr(t, err, domain.ErrForbidden)
-	closed, err := svc.CloseFeature(ctx, "marcus", "bill", f.ID)
-	if err != nil || closed.Status != domain.FeatureClosed || closed.Counts.Archived != 2 || closed.ClosedBy.ID != "marcus" {
-		t.Fatalf("close by the supervisor: %v %+v", err, closed.FeatureSummary)
+	_, err = svc.CloseFeature(ctx, "marcus", "bill", f.ID)
+	requireErr(t, err, domain.ErrForbidden) // the PM closes a product feature
+	closed, err := svc.CloseFeature(ctx, "maya", "bill", f.ID)
+	if err != nil || closed.Status != domain.FeatureClosed || closed.Counts.Archived != 2 || closed.ClosedBy.ID != "maya" {
+		t.Fatalf("close by the Product Manager: %v %+v", err, closed.FeatureSummary)
 	}
 	for _, id := range []string{draftCtr.ID, approvedCtr.ID} {
 		if c, _ := svc.GetContribution(ctx, "marcus", "bill", id); c.Status != domain.StatusArchived {

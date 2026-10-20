@@ -8,8 +8,9 @@ export interface ReviewerPreview {
 
 /**
  * Previews who will review a contribution. Mirrors domain.RouteReviewer:
- * product context → Product Manager, technical context → supervisor, other
- * context → the requested reviewer or the supervisor; nobody reviews their own work.
+ * product context → Product Manager, the PM's own included; technical context
+ * → supervisor; other context → the requested reviewer or the supervisor.
+ * Apart from the PM's own product context, nobody reviews their own work.
  */
 export function previewReviewer(
   product: ProductDetail,
@@ -21,10 +22,14 @@ export function previewReviewer(
   const person = (id: string) => product.team.find((m) => m.person.id === id)?.person;
   let id: string;
   let reason: string;
+  const productContext = categoryDomain[category] === 'product';
   switch (categoryDomain[category]) {
     case 'product':
       id = product.productManager.id;
-      reason = 'Product Manager reviews product and business context';
+      reason =
+        contributorId === product.productManager.id
+          ? 'Product Manager reviews product context, their own included'
+          : 'Product Manager reviews product and business context';
       break;
     case 'technical':
       id = product.supervisor.id;
@@ -39,7 +44,7 @@ export function previewReviewer(
         reason = `${product.supervisorTitle} is the default reviewer`;
       }
   }
-  if (id === contributorId) {
+  if (id === contributorId && !productContext) {
     id = id === product.supervisor.id ? product.productManager.id : product.supervisor.id;
     reason = 'Routed to the other product lead to avoid self-review';
   }

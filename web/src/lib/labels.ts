@@ -234,6 +234,8 @@ export const activityLabel: Record<ActivityKind, string> = {
   contribution_merged: 'Merged into main',
   contribution_sent_back: 'Sent back',
   feature_created: 'Feature branch started',
+  feature_kind_changed: 'Feature kind changed',
+  feature_merge_confirmed: 'Merge confirmed',
   feature_merged: 'Feature merged',
   feature_closed: 'Feature closed',
   item_archived: 'Item archived',

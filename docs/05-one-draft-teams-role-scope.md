@@ -1,6 +1,6 @@
 # Proposal: one draft per document, fixing selected parts, role scope and teams
 
-Status: **approved 2026-10-20; M9.0 implemented and tested, waiting for review.** It revises [docs/04-ai-main-context.md](04-ai-main-context.md) where they differ (sections 3, 6, 7, 9, 10, 11, 12 and 14), and each of those sections points here. The constitution was amended to v3.0.0 (section 9).
+Status: **approved 2026-10-20; M9.0 committed (`5e3d0f6`); M9.1 implemented and tested, waiting for review.** It revises [docs/04-ai-main-context.md](04-ai-main-context.md) where they differ (sections 3, 6, 7, 9, 10, 11, 12 and 14), and each of those sections points here. The constitution was amended to v3.0.0 (section 9).
 
 Goals, in the maintainer's words: no clutter in the context flow; each role gets the context it needs, including what reaches it through relationships, with as few tokens as possible; the AI proposes **one** draft, and when it isn't right, the supervisor selects the wrong parts and the AI fixes only those.
 

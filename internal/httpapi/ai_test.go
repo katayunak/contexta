@@ -382,9 +382,18 @@ func TestRoleInstructionsOverHTTP(t *testing.T) {
 	expectError(t, api.do("GET", path, "", ""), http.StatusUnauthorized, "unauthenticated")
 	expectError(t, api.do("GET", path, "noah-kim", ""), http.StatusForbidden, "forbidden")
 	rec = api.do("GET", path, "lena-park", "")
+	if v := decode[app.RoleInstructionsView](t, rec); rec.Code != http.StatusOK || len(v.Roles) != 1 || v.Roles[0].Role != "designer" || v.Visibility == "" {
+		t.Fatalf("a designer is shown only their own role's instructions: %d %+v", rec.Code, v.Roles)
+	}
+	rec = api.do("GET", path, "marcus-lee", "")
 	v := decode[app.RoleInstructionsView](t, rec)
-	if rec.Code != http.StatusOK || v.MainContext == nil || v.MainContext.Draft != "MCD-001" || v.Identity != "simulated" || len(v.Roles) != 9 {
-		t.Fatalf("role instructions: %d %+v", rec.Code, v)
+	if rec.Code != http.StatusOK || v.MainContext == nil || v.MainContext.Draft != "MCD-001" || v.Identity != "simulated" || len(v.Roles) != 7 {
+		t.Fatalf("the EM is shown every tech-team role: %d %+v", rec.Code, v)
+	}
+	for _, r := range v.Roles {
+		if r.Role == "designer" || r.Role == "product-manager" {
+			t.Fatalf("the EM isn't shown product-team roles: %+v", v.Roles)
+		}
 	}
 	var backend app.RoleInstructionsRow
 	for _, r := range v.Roles {
@@ -400,19 +409,21 @@ func TestRoleInstructionsOverHTTP(t *testing.T) {
 	expectError(t, api.do("POST", path+"/retry", "maya-chen", ""), http.StatusConflict, "conflict")
 	expectError(t, api.do("POST", "/api/products/bill/generated/"+backend.Draft+"/approve", "marcus-lee", ""), http.StatusConflict, "conflict")
 	expectError(t, api.do("POST", "/api/products/bill/generated/"+backend.Draft+"/reject", "marcus-lee", `{"feedback":"No."}`), http.StatusConflict, "conflict")
-	if rec := api.do("GET", "/api/products/bill/generated/"+backend.Draft, "lena-park", ""); rec.Code != http.StatusOK ||
+	expectError(t, api.do("GET", "/api/products/bill/generated/"+backend.Draft, "lena-park", ""), http.StatusForbidden, "forbidden")
+	if rec := api.do("GET", "/api/products/bill/generated/"+backend.Draft, "daniel-okafor", ""); rec.Code != http.StatusOK ||
 		!strings.Contains(rec.Body.String(), `"status":"generated"`) || !strings.Contains(rec.Body.String(), "not reviewed by a person") {
 		t.Fatalf("one role's instructions: %d %s", rec.Code, rec.Body.String())
 	}
 
-	rec = api.do("GET", "/api/products/bill/exports/roles/backend-developer.md", "lena-park", "")
+	expectError(t, api.do("GET", "/api/products/bill/exports/roles/backend-developer.md", "lena-park", ""), http.StatusForbidden, "forbidden")
+	rec = api.do("GET", "/api/products/bill/exports/roles/backend-developer.md", "daniel-okafor", "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "source: ai-generated\ndraft: "+backend.Draft+"\nreviewed: false\ngenerated_from: MCD-001\n") {
 		t.Fatalf("the role export: %d\n%s", rec.Code, rec.Body.String())
 	}
-	if rec := api.do("GET", "/api/products/bill/exports/roles/backend-developer.md?draft="+backend.Draft, "lena-park", ""); rec.Code != http.StatusOK {
+	if rec := api.do("GET", "/api/products/bill/exports/roles/backend-developer.md?draft="+backend.Draft, "daniel-okafor", ""); rec.Code != http.StatusOK {
 		t.Fatalf("a specific version: %d", rec.Code)
 	}
-	expectError(t, api.do("GET", "/api/products/bill/exports/roles/backend-developer.md?draft=MCD-001", "lena-park", ""), http.StatusNotFound, "not_found")
+	expectError(t, api.do("GET", "/api/products/bill/exports/roles/backend-developer.md?draft=MCD-001", "daniel-okafor", ""), http.StatusNotFound, "not_found")
 }
 
 func TestRetryWithAIOffOverHTTP(t *testing.T) {

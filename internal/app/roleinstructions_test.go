@@ -59,6 +59,43 @@ func instructionsView(t *testing.T, svc *app.Service, actor string) app.RoleInst
 	return v
 }
 
+// allInstructions is every role's instructions as the PM and the EM see them
+// together: each is shown their own team's roles. Rows follow the product's
+// role order, and the batch counts add up.
+func allInstructions(t *testing.T, svc *app.Service) app.RoleInstructionsView {
+	t.Helper()
+	pm, em := instructionsView(t, svc, "maya"), instructionsView(t, svc, "marcus")
+	rows := map[string]app.RoleInstructionsRow{}
+	for _, r := range append(append([]app.RoleInstructionsRow{}, pm.Roles...), em.Roles...) {
+		rows[r.Role] = r
+	}
+	p, err := svc.GetProduct(ctx, "bill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := em
+	out.Roles = nil
+	for _, r := range p.Roles {
+		if row, ok := rows[r.ID]; ok {
+			out.Roles = append(out.Roles, row)
+		}
+	}
+	if pm.Batch != nil && em.Batch != nil {
+		b := *em.Batch
+		b.Total, b.Generated, b.Failed, b.Pending = b.Total+pm.Batch.Total, b.Generated+pm.Batch.Generated, b.Failed+pm.Batch.Failed, b.Pending+pm.Batch.Pending
+		out.Batch = &b
+	}
+	return out
+}
+
+// supervisorOf is who supervises a template role's team in the test Bill.
+func supervisorOf(role string) string {
+	if domain.TemplateTeam(role) == domain.TeamProduct {
+		return "maya"
+	}
+	return "marcus"
+}
+
 func roleRow(t *testing.T, v app.RoleInstructionsView, role string) app.RoleInstructionsRow {
 	t.Helper()
 	for _, r := range v.Roles {
@@ -80,7 +117,7 @@ func statuses(v app.RoleInstructionsView) string {
 
 func exportRole(t *testing.T, svc *app.Service, role, draftID string) (map[string]any, string) {
 	t.Helper()
-	file, err := svc.ExportRole(ctx, "lena", "bill", role, draftID)
+	file, err := svc.ExportRole(ctx, supervisorOf(role), "bill", role, draftID)
 	if err != nil {
 		t.Fatalf("export %s: %v", role, err)
 	}
@@ -125,7 +162,7 @@ func TestActivationGeneratesRoleInstructionsInTheBackground(t *testing.T) {
 	}
 
 	approve(t, f.svc, "maya", "MCD-001")
-	v := instructionsView(t, f.svc, "maya")
+	v := allInstructions(t, f.svc)
 	if v.MainContext != nil || len(roleRequests(f.fake)) != 0 || v.Batch != nil ||
 		roleRow(t, v, "backend-developer").Status != domain.RoleNone || roleRow(t, v, "qa-engineer").Status != domain.RoleNoContext {
 		t.Fatalf("the first approval alone starts nothing: %s", statuses(v))
@@ -135,15 +172,15 @@ func TestActivationGeneratesRoleInstructionsInTheBackground(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ri := d.RoleInstructions; ri == nil || !ri.Started || strings.Join(ri.Roles, " ") != "product-manager engineering-manager backend-developer designer" {
+	if ri := d.RoleInstructions; ri == nil || !ri.Started || strings.Join(ri.Roles, " ") != "product-manager associate-product-manager engineering-manager backend-developer designer" {
 		t.Fatalf("the approval answers at once with the roles queued: %+v", d.RoleInstructions)
 	}
 	waitForCompletions(t, f.fake, 2)
 
-	v = instructionsView(t, f.svc, "maya")
-	want := "product-manager:generating engineering-manager:generating backend-developer:generating frontend-developer:no_context " +
+	v = allInstructions(t, f.svc)
+	want := "product-manager:generating associate-product-manager:generating engineering-manager:generating backend-developer:generating frontend-developer:no_context " +
 		"ios-developer:no_context android-developer:no_context qa-engineer:no_context designer:generating devops-engineer:no_context"
-	if !v.Running || statuses(v) != want || v.Batch == nil || v.Batch.Total != 4 || v.Batch.Pending != 4 || v.Batch.StartedBy.ID != "marcus" || v.Retry.Allowed {
+	if !v.Running || statuses(v) != want || v.Batch == nil || v.Batch.Total != 5 || v.Batch.Pending != 5 || v.Batch.StartedBy.ID != "marcus" || v.Retry.Allowed {
 		t.Fatalf("roles are generated in the background:\n%s\n%+v %+v", statuses(v), v.Batch, v.Retry)
 	}
 	if v.MainContext == nil || v.MainContext.Draft != "MCD-001" || !strings.Contains(v.Note, "not reviewed by a person") {
@@ -162,9 +199,9 @@ func TestActivationGeneratesRoleInstructionsInTheBackground(t *testing.T) {
 
 	close(release)
 	f.svc.WaitForBackground()
-	v = instructionsView(t, f.svc, "maya")
+	v = allInstructions(t, f.svc)
 	want = strings.ReplaceAll(want, "generating", "current")
-	if v.Running || statuses(v) != want || v.Batch.Generated != 4 || v.Batch.Pending != 0 {
+	if v.Running || statuses(v) != want || v.Batch.Generated != 5 || v.Batch.Pending != 0 {
 		t.Fatalf("every role with context has current instructions:\n%s", statuses(v))
 	}
 	backend := roleRow(t, v, "backend-developer")
@@ -175,21 +212,21 @@ func TestActivationGeneratesRoleInstructionsInTheBackground(t *testing.T) {
 	if v.Retry.Allowed || !strings.Contains(v.Retry.Reason, "already has instructions for MCD-001") {
 		t.Fatalf("nothing to retry: %+v", v.Retry)
 	}
-	if ids := draftIDs(t, f.st, domain.DraftRoleInstructions); strings.Join(ids, " ") != "RID-001 RID-002 RID-003 RID-004" {
+	if ids := draftIDs(t, f.st, domain.DraftRoleInstructions); strings.Join(ids, " ") != "RID-001 RID-002 RID-003 RID-004 RID-005" {
 		t.Fatalf("one RID per role with context: %v", ids)
 	}
 	if started := countEvents(t, f.svc, domain.ActivityRoleInstructionsStarted); len(started) != 1 || started[0].DraftID != "MCD-001" {
 		t.Fatalf("one batch started: %+v", started)
 	}
 	generated := countEvents(t, f.svc, domain.ActivityRoleInstructionsGenerated)
-	if len(generated) != 4 || generated[0].Role == "" || !strings.HasPrefix(generated[0].DraftID, "RID-") {
+	if len(generated) != 5 || generated[0].Role == "" || !strings.HasPrefix(generated[0].DraftID, "RID-") {
 		t.Fatalf("one event per role, with the role and the RID: %+v", generated)
 	}
 
 	// Only each role's inputs reach the provider: no people, no drafts,
 	// and for the backend developer no unrelated section.
 	reqs := roleRequests(f.fake)
-	if len(reqs) != 4 {
+	if len(reqs) != 5 {
 		t.Fatalf("one request per role: %d", len(reqs))
 	}
 	for _, r := range reqs {
@@ -203,7 +240,9 @@ func TestActivationGeneratesRoleInstructionsInTheBackground(t *testing.T) {
 		}
 	}
 
-	rd, err := f.svc.Draft(ctx, "lena", "bill", backend.Draft)
+	_, err = f.svc.Draft(ctx, "lena", "bill", backend.Draft)
+	requireErr(t, err, domain.ErrForbidden) // the designer isn't shown the backend developer's instructions
+	rd, err := f.svc.Draft(ctx, "daniel", "bill", backend.Draft)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +280,7 @@ func TestActivationGeneratesRoleInstructionsInTheBackground(t *testing.T) {
 	if fm, body := exportRole(t, f.svc, "qa-engineer", ""); fm["source"] != "rules-engine" || !strings.Contains(body, "Why you get this view: The QA Engineer role has no approved context yet") {
 		t.Fatalf("a role without context: %v\n%s", fm, body)
 	}
-	file, err := f.svc.ExportManifest(ctx, "lena", "bill")
+	file, err := f.svc.ExportManifest(ctx, "marcus", "bill")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +295,7 @@ func TestNewerActiveMainContextOutdatesEveryRoleAndRegeneratesIt(t *testing.T) {
 	f := aiBill(t)
 	generate(t, f.svc, "maya")
 	approveBoth(t, f.svc, "MCD-001")
-	first := roleRow(t, instructionsView(t, f.svc, "maya"), "backend-developer")
+	first := roleRow(t, allInstructions(t, f.svc), "backend-developer")
 	path := filepath.Join(f.st.Root(), "products", "bill", "generated", first.Draft+".json")
 	before, err := os.ReadFile(path)
 	if err != nil {
@@ -265,7 +304,7 @@ func TestNewerActiveMainContextOutdatesEveryRoleAndRegeneratesIt(t *testing.T) {
 
 	// A merge outdates the main context, never the role instructions.
 	added := approveNew(t, f.svc, "daniel", fields(domain.CategoryDatabase, "Payments table"))
-	v := instructionsView(t, f.svc, "maya")
+	v := allInstructions(t, f.svc)
 	if b := roleRow(t, v, "backend-developer"); b.Status != domain.RoleCurrent || b.Draft != first.Draft {
 		t.Fatalf("a merge alone never changes their label: %+v", b)
 	}
@@ -287,13 +326,13 @@ func TestNewerActiveMainContextOutdatesEveryRoleAndRegeneratesIt(t *testing.T) {
 	}
 	waitForCompletions(t, f.fake, sent+1)
 
-	v = instructionsView(t, f.svc, "maya")
+	v = allInstructions(t, f.svc)
 	b := roleRow(t, v, "backend-developer")
 	if b.Status != domain.RoleGenerating || b.Draft != "" || b.Latest != first.Draft || b.BuiltFrom != "MCD-001" || b.Freshness.Current ||
 		b.Freshness.Reasons[0] != "Built from MCD-001; MCD-002 is now the active main context" {
 		t.Fatalf("a newer active main context outdates every role and regenerates it: %+v", b)
 	}
-	if old, _ := f.svc.Draft(ctx, "maya", "bill", first.Draft); old.Label != domain.LabelOutdated || old.Freshness.Current {
+	if old, _ := f.svc.Draft(ctx, "marcus", "bill", first.Draft); old.Label != domain.LabelOutdated || old.Freshness.Current {
 		t.Fatalf("the older instructions are outdated: %+v", old.DraftSummary)
 	}
 	if fm, body := exportRole(t, f.svc, "backend-developer", ""); fm["source"] != "rules-engine" || !strings.Contains(body, "being generated from MCD-002") {
@@ -306,7 +345,7 @@ func TestNewerActiveMainContextOutdatesEveryRoleAndRegeneratesIt(t *testing.T) {
 
 	close(release)
 	f.svc.WaitForBackground()
-	b = roleRow(t, instructionsView(t, f.svc, "maya"), "backend-developer")
+	b = roleRow(t, allInstructions(t, f.svc), "backend-developer")
 	if b.Status != domain.RoleCurrent || b.Draft == first.Draft || b.BuiltFrom != "MCD-002" {
 		t.Fatalf("regenerated from the new main context: %+v", b)
 	}
@@ -314,11 +353,16 @@ func TestNewerActiveMainContextOutdatesEveryRoleAndRegeneratesIt(t *testing.T) {
 	if string(before) != string(after) {
 		t.Fatal("generated role instructions never change")
 	}
-	history, err := f.svc.Drafts(ctx, "maya", "bill", app.DraftFilter{Kind: domain.DraftRoleInstructions, Role: "backend-developer"})
+	history, err := f.svc.Drafts(ctx, "marcus", "bill", app.DraftFilter{Kind: domain.DraftRoleInstructions, Role: "backend-developer"})
 	if err != nil || len(history) != 2 || history[0].Label != domain.LabelCurrent || history[1].Label != domain.LabelOutdated {
 		t.Fatalf("the role's history, newest first: %+v %v", history, err)
 	}
-	_, err = f.svc.ExportRole(ctx, "lena", "bill", "backend-developer", "MCD-001")
+	_, err = f.svc.Drafts(ctx, "maya", "bill", app.DraftFilter{Kind: domain.DraftRoleInstructions, Role: "backend-developer"})
+	requireErr(t, err, domain.ErrForbidden) // the PM isn't shown tech-team roles
+	if all, _ := f.svc.Drafts(ctx, "maya", "bill", app.DraftFilter{Kind: domain.DraftRoleInstructions}); len(all) != 0 {
+		t.Fatalf("the PM's history lists no tech-team role instructions: %+v", all)
+	}
+	_, err = f.svc.ExportRole(ctx, "marcus", "bill", "backend-developer", "MCD-001")
 	requireErr(t, err, domain.ErrNotFound)
 }
 
@@ -386,7 +430,7 @@ func TestResultsBuiltFromAnOlderMainContextAreDiscarded(t *testing.T) {
 			t.Fatalf("results built from an older main context are discarded: %s was built from %s", d.ID, d.BuiltFrom())
 		}
 	}
-	if v := instructionsView(t, f.svc, "maya"); n != 2 || statuses(v) != strings.Join([]string{"product-manager:no_context", "engineering-manager:current",
+	if v := allInstructions(t, f.svc); n != 2 || statuses(v) != strings.Join([]string{"product-manager:no_context", "associate-product-manager:no_context", "engineering-manager:current",
 		"backend-developer:current", "frontend-developer:no_context", "ios-developer:no_context", "android-developer:no_context",
 		"qa-engineer:no_context", "designer:no_context", "devops-engineer:no_context"}, " ") {
 		t.Fatalf("both roles are current for MCD-002: %d %s", n, statuses(v))
@@ -405,7 +449,7 @@ func TestRoleFailuresRetryAndRateLimits(t *testing.T) {
 	// developer is rate limited once, waits and succeeds.
 	f.fake.Answer = roleScript(ai.Step{JSON: "not json"}, ai.Step{Err: ai.RateLimitedAfter(time.Millisecond)})
 	approve(t, f.svc, "marcus", "MCD-001")
-	v := instructionsView(t, f.svc, "maya")
+	v := allInstructions(t, f.svc)
 	em, be := roleRow(t, v, "engineering-manager"), roleRow(t, v, "backend-developer")
 	if em.Status != domain.RoleFailed || em.Failure == nil || em.Failure.Kind != "invalid_output" || !strings.Contains(em.Failure.Message, "failed Contexta's checks") || em.Draft != "" {
 		t.Fatalf("a failed role: %+v", em)
@@ -435,7 +479,7 @@ func TestRoleFailuresRetryAndRateLimits(t *testing.T) {
 		t.Fatalf("retry generates only failed and missing roles: %+v %v", res, err)
 	}
 	f.svc.WaitForBackground()
-	if s := statuses(instructionsView(t, f.svc, "maya")); !strings.Contains(s, "engineering-manager:current backend-developer:current") {
+	if s := statuses(allInstructions(t, f.svc)); !strings.Contains(s, "engineering-manager:current backend-developer:current") {
 		t.Fatalf("retried: %s", s)
 	}
 	_, err = f.svc.RetryRoleInstructions(ctx, "marcus", "bill")
@@ -447,7 +491,7 @@ func TestRoleFailuresRetryAndRateLimits(t *testing.T) {
 	before := len(roleRequests(f.fake))
 	f.fake.Answer = roleScript(ai.Step{Err: ai.Fail(ai.KindQuotaExhausted)})
 	approve(t, f.svc, "marcus", "MCD-002")
-	v = instructionsView(t, f.svc, "maya")
+	v = allInstructions(t, f.svc)
 	if em, be := roleRow(t, v, "engineering-manager"), roleRow(t, v, "backend-developer"); em.Status != domain.RoleFailed || be.Status != domain.RoleFailed ||
 		em.Failure.Kind != "quota_exhausted" || be.Failure.Kind != "quota_exhausted" || len(roleRequests(f.fake)) != before+1 {
 		t.Fatalf("quota_exhausted fails every remaining role without more requests: %+v %+v", em, be)
@@ -459,7 +503,7 @@ func TestRoleFailuresRetryAndRateLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.svc.WaitForBackground()
-	v = instructionsView(t, f.svc, "maya")
+	v = allInstructions(t, f.svc)
 	if em, be := roleRow(t, v, "engineering-manager"), roleRow(t, v, "backend-developer"); em.Status != domain.RoleFailed || em.Failure.Kind != "rate_limited" || be.Status != domain.RoleCurrent {
 		t.Fatalf("a role rate limited twice fails: %+v %+v", em, be)
 	}
@@ -485,7 +529,7 @@ func TestAIOffActivatesWithoutRoleInstructions(t *testing.T) {
 	f := aiBill(t)
 	generate(t, f.svc, "maya")
 	approveBoth(t, f.svc, "MCD-001")
-	first := roleRow(t, instructionsView(t, f.svc, "maya"), "backend-developer").Draft
+	first := roleRow(t, allInstructions(t, f.svc), "backend-developer").Draft
 	generate(t, f.svc, "maya")
 
 	// The same data, after a restart with AI off.
@@ -499,13 +543,13 @@ func TestAIOffActivatesWithoutRoleInstructions(t *testing.T) {
 		t.Fatalf("approving works and nothing is generated: %+v %v", d.RoleInstructions, err)
 	}
 	off.WaitForBackground()
-	v := instructionsView(t, off, "maya")
+	v := allInstructions(t, off)
 	if b := roleRow(t, v, "backend-developer"); b.Status != domain.RoleOutdated || b.Latest != first || v.Retry.Allowed || v.AI.Enabled {
 		t.Fatalf("instructions from MCD-001 are outdated: %+v %+v", b, v.Retry)
 	}
 	_, err = off.RetryRoleInstructions(ctx, "maya", "bill")
 	requireKind(t, err, ai.KindDisabled)
-	file, err := off.ExportRole(ctx, "lena", "bill", "backend-developer", "")
+	file, err := off.ExportRole(ctx, "marcus", "bill", "backend-developer", "")
 	if err != nil || !strings.Contains(string(file.Data), "were built from MCD-001, but MCD-002 is now the active main context. AI generation is off") {
 		t.Fatalf("the rules-engine view says why: %v\n%s", err, file.Data)
 	}
@@ -548,12 +592,12 @@ func TestRestartGeneratesMissingRoles(t *testing.T) {
 	if err := restarted.ResumeRoleInstructions(ctx); err != nil {
 		t.Fatalf("resuming never waits for the provider: %v", err)
 	}
-	if s := statuses(instructionsView(t, restarted, "maya")); !strings.Contains(s, "engineering-manager:generating backend-developer:generating") {
+	if s := statuses(allInstructions(t, restarted)); !strings.Contains(s, "engineering-manager:generating backend-developer:generating") {
 		t.Fatalf("the missing roles are generated again: %s", s)
 	}
 	close(release)
 	restarted.WaitForBackground()
-	if s := statuses(instructionsView(t, restarted, "maya")); !strings.Contains(s, "engineering-manager:current backend-developer:current") {
+	if s := statuses(allInstructions(t, restarted)); !strings.Contains(s, "engineering-manager:current backend-developer:current") {
 		t.Fatalf("after a restart: %s", s)
 	}
 	started := countEvents(t, restarted, domain.ActivityRoleInstructionsStarted)

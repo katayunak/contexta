@@ -293,6 +293,42 @@ func (dc draftContext) find(id string) (domain.GeneratedDraft, error) {
 	return domain.GeneratedDraft{}, fmt.Errorf("draft %q of %s: %w", id, dc.snap.product.Name, domain.ErrNotFound)
 }
 
+// findFor finds a draft the acting person may see: any main-context draft,
+// and role instructions only of the roles CanSeeRoleInstructions allows.
+func (dc draftContext) findFor(id, actorID string) (domain.GeneratedDraft, error) {
+	d, err := dc.find(id)
+	if err != nil {
+		return domain.GeneratedDraft{}, err
+	}
+	if d.Kind == domain.DraftRoleInstructions {
+		if err := dc.checkRoleVisible(d.Role, actorID); err != nil {
+			return domain.GeneratedDraft{}, err
+		}
+	}
+	return d, nil
+}
+
+// checkRoleVisible refuses (403) a role whose instructions the person isn't
+// shown: they are shown to the role's members and its team's supervisor.
+func (dc draftContext) checkRoleVisible(roleID, actorID string) error {
+	p := dc.snap.product
+	if p.CanSeeRoleInstructions(actorID, roleID) {
+		return nil
+	}
+	name := roleID
+	if r, ok := p.Role(roleID); ok {
+		name = r.Name
+	}
+	who := "its members"
+	switch p.RoleTeam(roleID) {
+	case domain.TeamProduct:
+		who += " and the Product Manager"
+	case domain.TeamTech:
+		who += " and the " + p.SupervisorTitle
+	}
+	return fmt.Errorf("%w: the %s role's instructions are shown only to %s", domain.ErrForbidden, name, who)
+}
+
 func (dc draftContext) history(d domain.GeneratedDraft) domain.DocumentHistory {
 	return domain.History(dc.drafts, d.Kind, d.Role)
 }
@@ -377,7 +413,7 @@ func (s *Service) ApproveDraft(ctx context.Context, actorID, productID, draftID 
 	if err != nil {
 		return DraftView{}, err
 	}
-	d, err := dc.find(draftID)
+	d, err := dc.findFor(draftID, actorID)
 	if err != nil {
 		return DraftView{}, err
 	}
@@ -426,7 +462,7 @@ func (s *Service) RejectDraft(ctx context.Context, actorID, productID, draftID s
 	if err != nil {
 		return DraftView{}, err
 	}
-	d, err := dc.find(draftID)
+	d, err := dc.findFor(draftID, actorID)
 	if err != nil {
 		return DraftView{}, err
 	}
@@ -444,7 +480,8 @@ func (s *Service) RejectDraft(ctx context.Context, actorID, productID, draftID s
 	return s.draftViewLocked(ctx, actorID, productID, d.ID)
 }
 
-// Draft returns one draft in full, for a product member.
+// Draft returns one draft in full, for a product member. Role instructions
+// are returned only to the people shown that role's instructions.
 func (s *Service) Draft(ctx context.Context, actorID, productID, draftID string) (DraftView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -452,7 +489,7 @@ func (s *Service) Draft(ctx context.Context, actorID, productID, draftID string)
 	if err != nil {
 		return DraftView{}, err
 	}
-	d, err := dc.find(draftID)
+	d, err := dc.findFor(draftID, actorID)
 	if err != nil {
 		return DraftView{}, err
 	}
@@ -482,7 +519,8 @@ type DraftFilter struct {
 }
 
 // Drafts lists a product's drafts, newest first, with their stored status,
-// label and freshness.
+// label and freshness. Role instructions are listed only for the roles the
+// acting person is shown; asking for another role's is refused.
 func (s *Service) Drafts(ctx context.Context, actorID, productID string, f DraftFilter) ([]DraftSummary, error) {
 	if f.Kind != "" && !f.Kind.Valid() {
 		return nil, &domain.ValidationError{Fields: []domain.FieldError{{Field: "kind", Message: "must be main_context or role_instructions"}}}
@@ -493,10 +531,20 @@ func (s *Service) Drafts(ctx context.Context, actorID, productID string, f Draft
 	if err != nil {
 		return nil, err
 	}
+	if f.Role != "" {
+		if _, ok := dc.snap.product.Role(f.Role); ok {
+			if err := dc.checkRoleVisible(f.Role, actorID); err != nil {
+				return nil, err
+			}
+		}
+	}
 	out := []DraftSummary{}
 	for i := len(dc.drafts) - 1; i >= 0; i-- {
 		d := dc.drafts[i]
 		if (f.Kind != "" && d.Kind != f.Kind) || (f.Role != "" && d.Role != f.Role) {
+			continue
+		}
+		if d.Kind == domain.DraftRoleInstructions && !dc.snap.product.CanSeeRoleInstructions(actorID, d.Role) {
 			continue
 		}
 		out = append(out, dc.draftSummary(d, actorID))

@@ -38,8 +38,11 @@ func TestRouteReviewerByCategory(t *testing.T) {
 		{"technical context goes to the supervisor", domain.CategoryAPIContract, "dev", "", "em"},
 		{"other context defaults to the supervisor", domain.CategoryQAScenario, "qa", "", "em"},
 		{"other context goes to the requested reviewer", domain.CategoryQAScenario, "qa", "pm", "pm"},
-		{"the PM's own business context goes to the supervisor", domain.CategoryBusinessRule, "pm", "", "em"},
+		{"the PM's own product context goes to the PM", domain.CategoryBusinessRule, "pm", "", "pm"},
+		{"product context from the EM goes to the PM", domain.CategoryScope, "em", "", "pm"},
 		{"the supervisor's own technical context goes to the PM", domain.CategoryArchitecture, "em", "", "pm"},
+		{"the PM's own technical context goes to the supervisor", domain.CategoryTechnicalConstraint, "pm", "", "em"},
+		{"the supervisor's own QA context goes to the PM", domain.CategoryKnownIssue, "em", "", "pm"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -54,6 +57,80 @@ func TestRouteReviewerByCategory(t *testing.T) {
 				t.Fatalf("a routing reason must be recorded")
 			}
 		})
+	}
+}
+
+func TestTheProductManagerReviewsTheirOwnProductContext(t *testing.T) {
+	p := testProduct()
+	route, err := domain.RouteReviewer(p, domain.CategoryAcceptanceCriteria, "pm", "")
+	if err != nil || route.ReviewerID != "pm" || route.Reason != "Product Manager reviews product context, their own included" {
+		t.Fatalf("the PM reviews their own product context: %+v %v", route, err)
+	}
+	c := draftContribution("pm", domain.RoleProductManager, item("BR-009", domain.CategoryBusinessRule, 0))
+	if err := c.Submit(p, "pm", t0); err != nil || c.ReviewerID != "pm" {
+		t.Fatalf("submit routes it to the PM: %v %+v", err, c)
+	}
+	if err := c.Decide(p, "pm", domain.DecisionApprove, "", t0); err != nil || c.Status != domain.StatusAwaitingMerge || c.DecidedBy != "pm" {
+		t.Fatalf("the PM approves it: %v %+v", err, c)
+	}
+	if err := c.Merge(p, "em", t0); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("the EM never merges product context, got %v", err)
+	}
+	if err := c.Merge(p, "pm", t0); err != nil || c.MergedBy != "pm" {
+		t.Fatalf("the PM merges product context: %v %+v", err, c)
+	}
+}
+
+func TestOnlyTheProductManagerSelfReviews(t *testing.T) {
+	p := testProduct()
+	for _, tc := range []struct {
+		category    domain.Category
+		contributor string
+	}{
+		{domain.CategoryArchitecture, "em"},
+		{domain.CategoryUXDesign, "designer"},
+		{domain.CategoryBusinessRule, "dev"},
+	} {
+		requireField(t, domain.CheckReviewer(p, tc.category, tc.contributor, tc.contributor), "reviewerId")
+	}
+	if err := domain.CheckReviewer(p, domain.CategoryBusinessRule, "pm", "pm"); err != nil {
+		t.Fatalf("the PM may review their own product context: %v", err)
+	}
+}
+
+func TestTheEngineeringManagerNeverReviewsProductContext(t *testing.T) {
+	p := testProduct()
+	requireField(t, domain.CheckReviewer(p, domain.CategoryBusinessRule, "dev", "em"), "reviewerId")
+	requireField(t, domain.CheckReviewer(p, domain.CategoryBusinessRule, "dev", "qa"), "reviewerId") // not on the product team
+	if err := domain.CheckReviewer(p, domain.CategoryBusinessRule, "dev", "designer"); err != nil {
+		t.Fatalf("a product-team member may review product context: %v", err)
+	}
+
+	// A product contribution routed to the EM before this rule existed.
+	legacy := draftContribution("dev", "backend-developer", item("BR-009", domain.CategoryBusinessRule, 0))
+	legacy.Status, legacy.ReviewerID = domain.StatusPendingReview, "em"
+	if err := legacy.Decide(p, "em", domain.DecisionApprove, "", t0); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("the EM can't approve it, got %v", err)
+	}
+	if err := legacy.AssignReviewer(p, "em", "pm", t0); err != nil || legacy.ReviewerID != "pm" {
+		t.Fatalf("as its current reviewer, the EM can hand it to the PM: %v", err)
+	}
+	if err := legacy.AssignReviewer(p, "em", "designer", t0); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("otherwise the EM doesn't reassign product context, got %v", err)
+	}
+	requireField(t, legacy.AssignReviewer(p, "pm", "em", t0), "reviewerId")
+	requireField(t, legacy.AssignReviewer(p, "pm", "qa", t0), "reviewerId")
+	if err := legacy.AssignReviewer(p, "pm", "designer", t0); err != nil || legacy.ReviewerID != "designer" {
+		t.Fatalf("the PM can hand it to a product-team member: %v", err)
+	}
+
+	approved := legacy
+	approved.Status = domain.StatusAwaitingMerge
+	if err := approved.SendBack(p, "em", "No.", t0); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("the EM never sends back product context, got %v", err)
+	}
+	if err := approved.SendBack(p, "pm", "Add the limit as a fact.", t0); err != nil {
+		t.Fatalf("the PM sends back product context: %v", err)
 	}
 }
 
@@ -112,19 +189,19 @@ func pending(t *testing.T) domain.Contribution {
 
 func TestOnlyTheAssignedReviewerDecides(t *testing.T) {
 	c := pending(t)
-	if err := c.Decide("pm", domain.DecisionApprove, "", t0); !errors.Is(err, domain.ErrForbidden) {
+	if err := c.Decide(testProduct(), "pm", domain.DecisionApprove, "", t0); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("the PM is not the reviewer of technical context, got %v", err)
 	}
-	if err := c.Decide("dev", domain.DecisionApprove, "", t0); !errors.Is(err, domain.ErrForbidden) {
+	if err := c.Decide(testProduct(), "dev", domain.DecisionApprove, "", t0); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("contributors cannot approve their own work, got %v", err)
 	}
 }
 
 func TestRejectAndRequestChangesNeedFeedback(t *testing.T) {
 	c := pending(t)
-	requireField(t, c.Decide("em", domain.DecisionReject, "  ", t0), "feedback")
-	requireField(t, c.Decide("em", domain.DecisionRequestChanges, "", t0), "feedback")
-	requireField(t, c.Decide("em", "maybe", "", t0), "decision")
+	requireField(t, c.Decide(testProduct(), "em", domain.DecisionReject, "  ", t0), "feedback")
+	requireField(t, c.Decide(testProduct(), "em", domain.DecisionRequestChanges, "", t0), "feedback")
+	requireField(t, c.Decide(testProduct(), "em", "maybe", "", t0), "decision")
 	if c.Status != domain.StatusPendingReview {
 		t.Fatalf("invalid decisions must not change the status")
 	}
@@ -132,7 +209,7 @@ func TestRejectAndRequestChangesNeedFeedback(t *testing.T) {
 
 func TestRequestChangesReturnsTheContributionToTheContributor(t *testing.T) {
 	c := pending(t)
-	if err := c.Decide("em", domain.DecisionRequestChanges, "Add the error responses.", t0); err != nil {
+	if err := c.Decide(testProduct(), "em", domain.DecisionRequestChanges, "Add the error responses.", t0); err != nil {
 		t.Fatal(err)
 	}
 	if c.Status != domain.StatusChangesRequested || !c.Editable() || c.DecidedAt != nil {
@@ -151,7 +228,7 @@ func TestRequestChangesReturnsTheContributionToTheContributor(t *testing.T) {
 
 func TestApprovalWaitsForMergeAndRejectionIsFinal(t *testing.T) {
 	approved := pending(t)
-	if err := approved.Decide("em", domain.DecisionApprove, "", t0); err != nil {
+	if err := approved.Decide(testProduct(), "em", domain.DecisionApprove, "", t0); err != nil {
 		t.Fatal(err)
 	}
 	if approved.Status != domain.StatusAwaitingMerge || approved.DecidedBy != "em" || approved.MergedAt != nil {
@@ -160,7 +237,7 @@ func TestApprovalWaitsForMergeAndRejectionIsFinal(t *testing.T) {
 	if !approved.Status.Open() {
 		t.Fatalf("a contribution awaiting merge is still in progress")
 	}
-	if err := approved.Decide("em", domain.DecisionReject, "late", t0); !errors.Is(err, domain.ErrConflict) {
+	if err := approved.Decide(testProduct(), "em", domain.DecisionReject, "late", t0); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("approved contributions cannot be reviewed again, got %v", err)
 	}
 	if err := approved.CheckEdit("dev"); !errors.Is(err, domain.ErrConflict) {
@@ -171,7 +248,7 @@ func TestApprovalWaitsForMergeAndRejectionIsFinal(t *testing.T) {
 	}
 
 	rejected := pending(t)
-	if err := rejected.Decide("em", domain.DecisionReject, "Duplicates API-002.", t0); err != nil {
+	if err := rejected.Decide(testProduct(), "em", domain.DecisionReject, "Duplicates API-002.", t0); err != nil {
 		t.Fatal(err)
 	}
 	if rejected.Status != domain.StatusRejected || rejected.Status.Open() {
@@ -182,19 +259,19 @@ func TestApprovalWaitsForMergeAndRejectionIsFinal(t *testing.T) {
 func approvedContribution(t *testing.T) domain.Contribution {
 	t.Helper()
 	c := pending(t)
-	if err := c.Decide("em", domain.DecisionApprove, "", t0); err != nil {
+	if err := c.Decide(testProduct(), "em", domain.DecisionApprove, "", t0); err != nil {
 		t.Fatal(err)
 	}
 	return c
 }
 
-func TestOnlyTheSupervisorMerges(t *testing.T) {
+func TestOnlyTheSupervisorMergesTechnicalContext(t *testing.T) {
 	p := testProduct()
 	t1 := t0.Add(time.Hour)
 	c := approvedContribution(t)
 	for _, actor := range []string{"pm", "dev", "qa"} {
 		if err := c.Merge(p, actor, t1); !errors.Is(err, domain.ErrForbidden) {
-			t.Fatalf("%s is not the supervisor and cannot merge, got %v", actor, err)
+			t.Fatalf("%s is not the supervisor and cannot merge technical context, got %v", actor, err)
 		}
 	}
 	if err := c.Merge(p, "em", t1); err != nil {
@@ -242,7 +319,7 @@ func TestSendBackReturnsTheContributionToTheContributor(t *testing.T) {
 
 func TestDecideOnlyAcceptsReviewDecisions(t *testing.T) {
 	c := pending(t)
-	requireField(t, c.Decide("em", domain.DecisionSendBack, "x", t0), "decision")
+	requireField(t, c.Decide(testProduct(), "em", domain.DecisionSendBack, "x", t0), "decision")
 }
 
 func TestAssignReviewer(t *testing.T) {

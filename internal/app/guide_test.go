@@ -72,7 +72,7 @@ func TestStartupGivesExistingProductsTheBaseGuide(t *testing.T) {
 // to Daniel, besides his Backend Developer role.
 func addTechLead(t *testing.T, svc *app.Service) {
 	t.Helper()
-	if _, err := svc.CreateRole(ctx, "maya-chen", "bill", app.RoleInput{Name: "Tech Lead", Description: "Leads Bill engineering."}); err != nil {
+	if _, err := svc.CreateRole(ctx, "maya-chen", "bill", app.RoleInput{Name: "Tech Lead", Description: "Leads Bill engineering.", Team: domain.TeamTech}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.SetMember(ctx, "maya-chen", "bill", "daniel-okafor", app.MemberInput{Roles: []string{"backend-developer", "tech-lead"}}); err != nil {

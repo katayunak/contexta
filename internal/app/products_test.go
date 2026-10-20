@@ -21,9 +21,14 @@ func TestCreateProductSetsUpLeadershipRolesAndMainContext(t *testing.T) {
 	for _, r := range p.Roles {
 		roles[r.ID] = true
 	}
-	for _, r := range []string{domain.RoleProductManager, domain.RoleEngineeringManager, "backend-developer", "qa-engineer", "designer"} {
+	for _, r := range []string{domain.RoleProductManager, domain.RoleAssociateProductManager, domain.RoleEngineeringManager, "backend-developer", "qa-engineer", "designer"} {
 		if !roles[r] {
 			t.Errorf("role template %s missing", r)
+		}
+	}
+	for _, r := range p.Roles {
+		if r.Team == "" || r.TeamTitle == "" {
+			t.Errorf("template role %s has a fixed team: %+v", r.ID, r)
 		}
 	}
 	if len(p.Team) != 5 || !p.Team[0].IsProductManager || !p.Team[1].IsSupervisor {
@@ -81,10 +86,12 @@ func TestPeopleHoldDifferentRolesInDifferentProducts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.CreateRole(ctx, "noah", wallet.ID, app.RoleInput{Name: "Tech Lead", Description: "Leads Wallet engineering."}); err != nil {
+	if _, err := svc.CreateRole(ctx, "noah", wallet.ID, app.RoleInput{Name: "Tech Lead", Description: "Leads Wallet engineering.", Team: domain.TeamTech}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SetMember(ctx, "noah", wallet.ID, "daniel", app.MemberInput{Roles: []string{"tech-lead", "backend-developer"}}); err != nil {
+	_, err = svc.SetMember(ctx, "noah", wallet.ID, "daniel", app.MemberInput{Roles: []string{"tech-lead", "backend-developer"}})
+	requireField(t, err, "roles") // the supervisor keeps the Engineering Manager role
+	if _, err := svc.SetMember(ctx, "noah", wallet.ID, "daniel", app.MemberInput{Roles: []string{domain.RoleEngineeringManager, "tech-lead", "backend-developer"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -109,8 +116,8 @@ func TestPeopleHoldDifferentRolesInDifferentProducts(t *testing.T) {
 	if len(roles["bill"]) != 1 || roles["bill"][0] != "backend-developer" || supervises["bill"] {
 		t.Fatalf("Daniel is a Backend Developer in Bill: %+v", daniel.Products)
 	}
-	if len(roles["wallet"]) != 2 || !supervises["wallet"] {
-		t.Fatalf("Daniel is Tech Lead and supervisor in Wallet: %+v", daniel.Products)
+	if len(roles["wallet"]) != 3 || !supervises["wallet"] {
+		t.Fatalf("Daniel is Engineering Manager, Tech Lead and supervisor in Wallet: %+v", daniel.Products)
 	}
 }
 
@@ -133,11 +140,50 @@ func TestOnlyLeadsGovernTheTeamAndOnlyThePMOwnsTheBrief(t *testing.T) {
 		t.Fatalf("the PM edits the brief: %v %+v", err, p.Brief)
 	}
 
-	if _, err := svc.CreateRole(ctx, "marcus", "bill", app.RoleInput{Name: "Payments Analyst"}); err != nil {
+	_, err = svc.CreateRole(ctx, "marcus", "bill", app.RoleInput{Name: "Payments Analyst"})
+	requireField(t, err, "team") // Contexta never guesses a custom role's team
+	p, err = svc.CreateRole(ctx, "marcus", "bill", app.RoleInput{Name: "Payments Analyst", Team: domain.TeamProduct})
+	if err != nil {
 		t.Fatalf("the supervisor can add roles: %v", err)
 	}
-	_, err = svc.CreateRole(ctx, "maya", "bill", app.RoleInput{Name: "payments analyst"})
+	if r := roleOf(t, p, "payments-analyst"); !r.Custom || r.Team != domain.TeamProduct || r.TeamTitle != "Product team" {
+		t.Fatalf("the custom role is in the product team: %+v", r)
+	}
+	_, err = svc.CreateRole(ctx, "maya", "bill", app.RoleInput{Name: "payments analyst", Team: domain.TeamTech})
 	requireErr(t, err, domain.ErrConflict)
+	_, err = svc.CreateRole(ctx, "maya", "bill", app.RoleInput{Name: "Designer", Team: domain.TeamTech})
+	requireErr(t, err, domain.ErrConflict) // a template's ID
+}
+
+func TestAddingATemplateRoleToAnOlderProduct(t *testing.T) {
+	svc, _ := seededService(t) // Bill predates the Associate Product Manager
+	if _, err := svc.CreateRole(ctx, "maya-chen", "bill", app.RoleInput{Template: domain.RoleProductManager}); err == nil {
+		t.Fatalf("a template Bill already has can't be added twice")
+	}
+	_, err := svc.CreateRole(ctx, "maya-chen", "bill", app.RoleInput{Template: "astronaut"})
+	requireField(t, err, "template")
+	p, err := svc.CreateRole(ctx, "maya-chen", "bill", app.RoleInput{Template: domain.RoleAssociateProductManager})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := roleOf(t, p, domain.RoleAssociateProductManager); r.Custom || r.Team != domain.TeamProduct || r.Name != "Associate Product Manager" {
+		t.Fatalf("the template is added with its team: %+v", r)
+	}
+	again, _ := svc.GetProduct(ctx, "bill")
+	if r := roleOf(t, again, domain.RoleAssociateProductManager); r.Team != domain.TeamProduct {
+		t.Fatalf("the template's team survives a reload: %+v", r)
+	}
+}
+
+func roleOf(t *testing.T, p app.ProductDetail, id string) app.RoleView {
+	t.Helper()
+	for _, r := range p.Roles {
+		if r.ID == id {
+			return r
+		}
+	}
+	t.Fatalf("%s has no role %s", p.Name, id)
+	return app.RoleView{}
 }
 
 func TestTeamInvariants(t *testing.T) {
@@ -179,10 +225,34 @@ func TestLeadershipChangesKeepThePMRole(t *testing.T) {
 			if len(m.Roles) != 1 || m.Roles[0].ID != domain.RoleProductManager || !m.IsProductManager {
 				t.Fatalf("the new PM joins with the Product Manager role: %+v", m)
 			}
-			return
 		}
 	}
-	t.Fatalf("the new PM should be a member")
+	if !holds(p, "noah", domain.RoleProductManager) {
+		t.Fatalf("the new PM should be a member")
+	}
+
+	// A member who becomes the supervisor gets the Engineering Manager role.
+	p, err = svc.SetLeadership(ctx, "noah", "bill", app.LeadershipInput{ProductManagerID: "noah", SupervisorID: "daniel"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Supervisor.ID != "daniel" || !holds(p, "daniel", domain.RoleEngineeringManager) || !holds(p, "daniel", "backend-developer") {
+		t.Fatalf("the new supervisor holds the Engineering Manager role besides their own: %+v", p.Team)
+	}
+}
+
+func holds(p app.ProductDetail, person, role string) bool {
+	for _, m := range p.Team {
+		if m.Person.ID != person {
+			continue
+		}
+		for _, r := range m.Roles {
+			if r.ID == role {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func TestAddingACapabilityRegeneratesTheMainContext(t *testing.T) {

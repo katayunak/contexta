@@ -239,18 +239,38 @@ func TestFeaturesPersistAsYAMLFiles(t *testing.T) {
 	created := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	merged := created.Add(48 * time.Hour)
 	f := domain.Feature{
-		ID: "scheduled-payments", ProductID: p.ID, Name: "Scheduled payments", Description: "Pay on a chosen date.",
+		ID: "scheduled-payments", ProductID: p.ID, Name: "Scheduled payments", Description: "Pay on a chosen date.", Kind: domain.FeatureProduct,
 		Status: domain.FeatureMerged, CreatedBy: "dev", CreatedAt: created, MergedBy: "em", MergedAt: &merged,
+		Confirmations: []domain.MergeConfirmation{
+			{PersonID: "pm", As: domain.ConfirmerProductManager, At: created.Add(time.Hour)},
+			{PersonID: "em", As: domain.ConfirmerEngineeringManager, At: merged},
+		},
 	}
 	if err := st.SaveFeature(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(st.Root(), "products", p.ID, "features", "scheduled-payments.yaml")); err != nil {
+	path := filepath.Join(st.Root(), "products", p.ID, "features", "scheduled-payments.yaml")
+	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("features are stored as YAML files: %v", err)
 	}
 	got, err := st.Feature(ctx, p.ID, f.ID)
 	if err != nil || got.Name != f.Name || got.Status != domain.FeatureMerged || got.MergedAt == nil || !got.MergedAt.Equal(merged) || got.ClosedAt != nil {
 		t.Fatalf("feature not persisted faithfully: %v %+v", err, got)
+	}
+	if got.Kind != domain.FeatureProduct || len(got.Confirmations) != 2 || got.Confirmations[1].As != domain.ConfirmerEngineeringManager || !got.Confirmations[1].At.Equal(merged) {
+		t.Fatalf("the kind and the merge confirmations are kept: %+v", got)
+	}
+
+	// A feature file written before kinds existed is a product feature.
+	legacy := "id: dark-mode\nproduct: " + p.ID + "\nname: Dark mode\nstatus: open\ncreated_by: dev\ncreated_at: 2026-10-01T09:00:00Z\n"
+	if err := os.WriteFile(filepath.Join(st.Root(), "products", p.ID, "features", "dark-mode.yaml"), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if old, err := st.Feature(ctx, p.ID, "dark-mode"); err != nil || old.Kind != domain.FeatureProduct || len(old.Confirmations) != 0 {
+		t.Fatalf("a feature without a kind reads as a product feature: %v %+v", err, old)
+	}
+	if err := os.Remove(filepath.Join(st.Root(), "products", p.ID, "features", "dark-mode.yaml")); err != nil {
+		t.Fatal(err)
 	}
 	if list, _ := st.Features(ctx, p.ID); len(list) != 1 {
 		t.Fatalf("expected one feature, got %d", len(list))

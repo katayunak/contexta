@@ -446,9 +446,25 @@ func (h *handler) getFeature(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, f, err)
 }
 
+func (h *handler) setFeatureKind(w http.ResponseWriter, r *http.Request) {
+	var in app.FeatureKindInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	f, err := h.svc.SetFeatureKind(r.Context(), actor(r), r.PathValue("product"), r.PathValue("feature"), in)
+	h.respond(w, r, http.StatusOK, f, err)
+}
+
+// mergeFeature records the acting supervisor's merge confirmation. The last
+// confirmation needed merges the feature (200); otherwise the feature is
+// returned with the confirmations still missing (202).
 func (h *handler) mergeFeature(w http.ResponseWriter, r *http.Request) {
 	f, err := h.svc.MergeFeature(r.Context(), actor(r), r.PathValue("product"), r.PathValue("feature"))
-	h.respond(w, r, http.StatusOK, f, err)
+	status := http.StatusOK
+	if err == nil && f.Status != domain.FeatureMerged {
+		status = http.StatusAccepted
+	}
+	h.respond(w, r, status, f, err)
 }
 
 func (h *handler) closeFeature(w http.ResponseWriter, r *http.Request) {

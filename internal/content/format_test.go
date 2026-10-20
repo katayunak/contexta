@@ -2,6 +2,7 @@ package content_test
 
 import (
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -101,7 +102,7 @@ func sampleProduct() domain.Product {
 		ProductManagerID: "maya-chen",
 		SupervisorID:     "marcus-lee",
 		SupervisorTitle:  "Engineering Manager",
-		Roles:            append(domain.RoleTemplates(), domain.RoleDef{ID: "tech-lead", Name: "Tech Lead", Custom: true}),
+		Roles:            append(domain.RoleTemplates(), domain.RoleDef{ID: "tech-lead", Name: "Tech Lead", Custom: true, Team: domain.TeamTech}),
 		Capabilities:     []domain.Capability{{ID: "payments", Name: "Payments", Description: "Paying bills"}},
 		Team: []domain.Membership{
 			{PersonID: "maya-chen", Roles: []string{domain.RoleProductManager}},
@@ -124,6 +125,38 @@ func TestProductRoundTrip(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("round trip changed the product:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestRoleTeams(t *testing.T) {
+	p := sampleProduct()
+	p.Roles = append(p.Roles, domain.RoleDef{ID: "analyst", Name: "Analyst", Custom: true}) // saved before teams existed
+	data, err := content.RenderProduct(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(data), "team: ") != 1 || !strings.Contains(string(data), "team: tech") {
+		t.Fatalf("only custom roles store their team, and only once picked:\n%s", data)
+	}
+	got, err := content.ParseProduct(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RoleTeam("tech-lead") != domain.TeamTech || got.RoleTeam("analyst") != domain.TeamNone || got.RoleTeam("designer") != domain.TeamProduct {
+		t.Fatalf("teams read back: %+v", got.Roles)
+	}
+
+	// A template role's team is fixed, whatever the file says.
+	line := regexp.MustCompile(`(?m)^( *)- id: designer\n`)
+	edited := line.ReplaceAllString(string(data), "$0$1  team: tech\n")
+	if edited == string(data) {
+		t.Fatalf("the designer role wasn't found:\n%s", data)
+	}
+	if got, err = content.ParseProduct([]byte(edited)); err != nil || got.RoleTeam("designer") != domain.TeamProduct {
+		t.Fatalf("the designer stays on the product team: %v", err)
+	}
+	if _, err := content.ParseProduct([]byte(strings.Replace(string(data), "team: tech", "team: design", 1))); err == nil {
+		t.Fatal("an unknown team is refused")
 	}
 }
 

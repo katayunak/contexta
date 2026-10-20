@@ -24,7 +24,15 @@ type RoleInstructionsView struct {
 	Roles       []RoleInstructionsRow `json:"roles"`
 	Note        string                `json:"note,omitempty"` // the review note for the active main context
 	Identity    string                `json:"identity"`
+	// Visibility says that the roles listed are only those the acting
+	// person is shown, which isn't access control without sign-in.
+	Visibility string `json:"visibility"`
 }
+
+// VisibilityNote is shown with role instructions: each role's are shown to
+// its members and its team's supervisor.
+const VisibilityNote = "Each role's instructions are shown to its members and its team's supervisor: the Product Manager for the product team, the Engineering Manager for the tech team. " +
+	"Without sign-in, anyone can act as anyone, so this only decides what each person is shown."
 
 // ActiveMainContextRef is the active main context with its own freshness,
 // shown next to every role.
@@ -80,7 +88,8 @@ type FailureView struct {
 	Message string `json:"message"`
 }
 
-// RoleInstructions lists every role's instructions, for a product member.
+// RoleInstructions lists the instructions of the roles the acting product
+// member is shown (Product.CanSeeRoleInstructions).
 func (s *Service) RoleInstructions(ctx context.Context, actorID, productID string) (RoleInstructionsView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -89,20 +98,35 @@ func (s *Service) RoleInstructions(ctx context.Context, actorID, productID strin
 		return RoleInstructionsView{}, err
 	}
 	p := dc.snap.product
-	out := RoleInstructionsView{ProductID: p.ID, AI: dc.ai, Running: dc.running, Roles: []RoleInstructionsRow{}, Identity: export.IdentitySimulated}
+	out := RoleInstructionsView{ProductID: p.ID, AI: dc.ai, Running: dc.running, Roles: []RoleInstructionsRow{}, Identity: export.IdentitySimulated, Visibility: VisibilityNote}
 	active, hasActive := dc.activeMainContext()
 	if hasActive {
 		out.MainContext = &ActiveMainContextRef{Draft: active.ID, ApprovedAt: *active.ApprovedAt, Freshness: freshnessView(dc.freshness(active))}
 		out.Note = ReviewNote(active.ID)
 		if b := dc.batch; b != nil && b.MainContextDraft == active.ID {
-			out.Batch = &RoleBatchView{
-				MainContextDraft: b.MainContextDraft, StartedAt: b.StartedAt, StartedBy: views{dc.snap}.person(b.StartedBy),
-				Total: len(b.Roles), Generated: b.Count(domain.RoleBatchGenerated), Failed: b.Count(domain.RoleBatchFailed), Pending: b.Count(domain.RoleBatchPending),
+			bv := &RoleBatchView{MainContextDraft: b.MainContextDraft, StartedAt: b.StartedAt, StartedBy: views{dc.snap}.person(b.StartedBy)}
+			for _, e := range b.Roles {
+				if !p.CanSeeRoleInstructions(actorID, e.Role) {
+					continue
+				}
+				bv.Total++
+				switch e.Status {
+				case domain.RoleBatchGenerated:
+					bv.Generated++
+				case domain.RoleBatchFailed:
+					bv.Failed++
+				case domain.RoleBatchPending:
+					bv.Pending++
+				}
 			}
+			out.Batch = bv
 		}
 	}
 	out.Retry = dc.retryStatus(actorID)
 	for _, sc := range dc.scopes {
+		if !p.CanSeeRoleInstructions(actorID, sc.Role.ID) {
+			continue
+		}
 		st := dc.roleState(sc)
 		row := RoleInstructionsRow{
 			Role: sc.Role.ID, Name: sc.Role.Name, Custom: sc.Role.Custom, Status: st.Status, HasContext: len(sc.Context) > 0,

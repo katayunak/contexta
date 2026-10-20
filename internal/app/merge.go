@@ -14,9 +14,12 @@ type SendBackInput struct {
 	Feedback string `json:"feedback"`
 }
 
-// MergeResult is the outcome of merging every approved contribution at once.
+// MergeResult is the outcome of merging every approved contribution the
+// acting supervisor may merge at once. LeftAlone lists the contributions
+// awaiting merge that belong to the other supervisor's group.
 type MergeResult struct {
 	Merged              []ContributionSummary `json:"merged"`
+	LeftAlone           []ContributionSummary `json:"leftAlone"`
 	MainContextRevision int                   `json:"mainContextRevision"`
 }
 
@@ -25,7 +28,9 @@ type MergeResult struct {
 const mergeMainContextList = 5
 
 // MergeContribution writes an approved contribution to main as the item's
-// next version and regenerates the main context. Only the supervisor merges.
+// next version and regenerates the main context. Only the group's
+// supervisor merges: the Product Manager product-group context, the
+// Engineering Manager every other group.
 func (s *Service) MergeContribution(ctx context.Context, actorID, productID, id string) (ContributionDetail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -58,8 +63,10 @@ func (s *Service) MergeContribution(ctx context.Context, actorID, productID, id 
 }
 
 // MergeAll merges every approved contribution on main that is waiting for
-// merge, as one batch with one main-context regeneration. If any of them conflicts
-// with main, nothing is merged and the conflicts are reported.
+// merge and that the acting supervisor may merge, as one batch with one
+// main-context regeneration. The other supervisor's contributions are left
+// alone and listed. If any of the batch conflicts with main, nothing is
+// merged and the conflicts are reported.
 func (s *Service) MergeAll(ctx context.Context, actorID, productID string) (MergeResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -71,8 +78,8 @@ func (s *Service) MergeAll(ctx context.Context, actorID, productID string) (Merg
 		return MergeResult{}, err
 	}
 	p := snap.product
-	if !p.IsSupervisor(actorID) {
-		return MergeResult{}, fmt.Errorf("%w: only the %s can merge contributions into main", domain.ErrForbidden, p.SupervisorTitle)
+	if !p.IsLead(actorID) {
+		return MergeResult{}, fmt.Errorf("%w: only the Product Manager or the %s can merge contributions into main", domain.ErrForbidden, p.SupervisorTitle)
 	}
 
 	type ready struct {
@@ -81,10 +88,16 @@ func (s *Service) MergeAll(ctx context.Context, actorID, productID string) (Merg
 	}
 	var batch []ready
 	var conflicts, undecided []string
+	v := views{snap}
+	leftAlone := []ContributionSummary{}
 	now := s.now()
 	for _, ct := range snap.contributions {
 		if ct.Status != domain.StatusAwaitingMerge || ct.Feature != "" {
 			continue // feature contributions reach main with their feature
+		}
+		if !p.SupervisesGroup(actorID, ct.Item.Category) {
+			leftAlone = append(leftAlone, v.contributionSummary(ct))
+			continue
 		}
 		if msg := mergeConflict(snap, ct); msg != "" {
 			conflicts = append(conflicts, ct.ID+": "+msg)
@@ -112,6 +125,13 @@ func (s *Service) MergeAll(ctx context.Context, actorID, productID string) (Merg
 				plural(len(undecided), "contribution has", "contributions have"), strings.Join(undecided, ". ")))
 		}
 		return MergeResult{}, fmt.Errorf("%w: nothing was merged because %s", domain.ErrConflict, strings.Join(reasons, ". Also, "))
+	case len(batch) == 0 && len(leftAlone) > 0:
+		other := "the Product Manager"
+		if p.IsProductManager(actorID) {
+			other = "the " + p.SupervisorTitle
+		}
+		return MergeResult{}, fmt.Errorf("%w: no approved contributions are waiting for you to merge; %s for %s",
+			domain.ErrConflict, plural(len(leftAlone), "contribution waits", "contributions wait"), other)
 	case len(batch) == 0:
 		return MergeResult{}, fmt.Errorf("%w: no approved contributions are waiting to be merged", domain.ErrConflict)
 	}
@@ -135,8 +155,8 @@ func (s *Service) MergeAll(ctx context.Context, actorID, productID string) (Merg
 	if err != nil {
 		return MergeResult{}, err
 	}
-	v := views{snap}
-	out := MergeResult{Merged: make([]ContributionSummary, len(batch)), MainContextRevision: mc.Revision}
+	v = views{snap}
+	out := MergeResult{Merged: make([]ContributionSummary, len(batch)), LeftAlone: leftAlone, MainContextRevision: mc.Revision}
 	for i, r := range batch {
 		out.Merged[i] = v.contributionSummary(r.ct)
 	}
@@ -144,7 +164,7 @@ func (s *Service) MergeAll(ctx context.Context, actorID, productID string) (Merg
 }
 
 // SendBackContribution returns an approved contribution to its contributor
-// instead of merging it. The supervisor explains why.
+// instead of merging it. The group's supervisor explains why.
 func (s *Service) SendBackContribution(ctx context.Context, actorID, productID, id string, in SendBackInput) (ContributionDetail, error) {
 	return s.mutateContribution(ctx, actorID, productID, id, func(snap snapshot, ct *domain.Contribution) (domain.ActivityKind, string, error) {
 		if ct.Feature != "" {

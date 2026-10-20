@@ -15,11 +15,29 @@ import (
 // (not Git branches). A feature's approved contributions are part of its
 // context at once: the feature's context is main plus, for every item the
 // feature changed, its latest approved change. Nothing reaches main until
-// the supervisor merges the feature.
+// the feature is merged: a technical feature by the Engineering Manager, a
+// product feature once each supervisor whose group it changed has
+// confirmed.
 
 type FeatureInput struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	Name        string             `json:"name"`
+	Description string             `json:"description"`
+	Kind        domain.FeatureKind `json:"kind"` // required: product or technical
+}
+
+type FeatureKindInput struct {
+	Kind domain.FeatureKind `json:"kind"`
+}
+
+// FeatureConfirmationView is one confirmation a feature's merge needs: the
+// position, who holds it now, and whether they confirmed. "PM ✓ · EM:
+// waiting".
+type FeatureConfirmationView struct {
+	As        domain.Confirmer `json:"as"`
+	AsLabel   string           `json:"asLabel"`
+	Person    *ActorRef        `json:"person,omitempty"`
+	Confirmed bool             `json:"confirmed"`
+	At        *time.Time       `json:"at,omitempty"`
 }
 
 // FeatureRef names the feature branch a contribution or item belongs to.
@@ -42,23 +60,28 @@ type FeatureCounts struct {
 }
 
 type FeatureSummary struct {
-	ID           string               `json:"id"`
-	Name         string               `json:"name"`
-	Description  string               `json:"description"`
-	Status       domain.FeatureStatus `json:"status"`
-	CreatedBy    ActorRef             `json:"createdBy"`
-	CreatedAt    time.Time            `json:"createdAt"`
-	UpdatedAt    time.Time            `json:"updatedAt"` // latest change to the feature or its contributions
-	MergedBy     *ActorRef            `json:"mergedBy,omitempty"`
-	MergedAt     *time.Time           `json:"mergedAt,omitempty"`
-	ClosedBy     *ActorRef            `json:"closedBy,omitempty"`
-	ClosedAt     *time.Time           `json:"closedAt,omitempty"`
-	Counts       FeatureCounts        `json:"counts"`
-	ChangedItems int                  `json:"changedItems"` // items with approved (or, once merged, merged) changes
-	OpenWork     int                  `json:"openWork"`     // drafts, pending reviews and requested changes; they block the merge
-	Conflicts    int                  `json:"conflicts"`    // changed items that conflict with main
-	Platforms    []domain.Platform    `json:"platforms"`    // platforms its contributions are about
-	Contributors []ActorRef           `json:"contributors"`
+	ID          string               `json:"id"`
+	Name        string               `json:"name"`
+	Description string               `json:"description"`
+	Kind        domain.FeatureKind   `json:"kind"`
+	Status      domain.FeatureStatus `json:"status"`
+	// Confirmations are, for an open feature, the confirmations its merge
+	// needs given the groups its approved changes touch; for a merged
+	// feature, the ones that merged it.
+	Confirmations []FeatureConfirmationView `json:"confirmations"`
+	CreatedBy     ActorRef                  `json:"createdBy"`
+	CreatedAt     time.Time                 `json:"createdAt"`
+	UpdatedAt     time.Time                 `json:"updatedAt"` // latest change to the feature or its contributions
+	MergedBy      *ActorRef                 `json:"mergedBy,omitempty"`
+	MergedAt      *time.Time                `json:"mergedAt,omitempty"`
+	ClosedBy      *ActorRef                 `json:"closedBy,omitempty"`
+	ClosedAt      *time.Time                `json:"closedAt,omitempty"`
+	Counts        FeatureCounts             `json:"counts"`
+	ChangedItems  int                       `json:"changedItems"` // items with approved (or, once merged, merged) changes
+	OpenWork      int                       `json:"openWork"`     // drafts, pending reviews and requested changes; they block the merge
+	Conflicts     int                       `json:"conflicts"`    // changed items that conflict with main
+	Platforms     []domain.Platform         `json:"platforms"`    // platforms its contributions are about
+	Contributors  []ActorRef                `json:"contributors"`
 }
 
 // FeatureChangeView is one item the feature changes, compared with main.
@@ -80,8 +103,13 @@ type FeatureChangeView struct {
 
 type FeaturePermissions struct {
 	CanContribute bool `json:"canContribute"`
+	// CanMerge: the acting person may confirm the merge now. MergesNow says
+	// that their confirmation is the last one needed, so it merges the
+	// feature.
 	CanMerge      bool `json:"canMerge"`
+	MergesNow     bool `json:"mergesNow"`
 	CanClose      bool `json:"canClose"`
+	CanChangeKind bool `json:"canChangeKind"`
 }
 
 type FeatureDetail struct {
@@ -213,6 +241,26 @@ type featureState struct {
 	chains    map[string][]string   // per changed item, its approved changes, oldest first
 	openWork  []domain.Contribution
 	conflicts map[string]string // item ID → why it conflicts with main
+	// Which groups the approved changes touch: product-group context, and
+	// any other group. They decide whose confirmations the merge needs.
+	changesProduct, changesOther bool
+}
+
+// required lists the confirmations the feature's merge needs.
+func (st featureState) required() []domain.Confirmer {
+	return st.feature.RequiredConfirmers(st.changesProduct, st.changesOther)
+}
+
+// productContributions counts the feature's open contributions with
+// product-group context, which keep it from becoming a technical feature.
+func (st featureState) productContributions() int {
+	n := 0
+	for _, ct := range st.all {
+		if ct.Status.Open() && ct.Item.Category.IsProductGroup() {
+			n++
+		}
+	}
+	return n
 }
 
 func (snap snapshot) featureState(f domain.Feature) featureState {
@@ -239,6 +287,13 @@ func (snap snapshot) featureState(f domain.Feature) featureState {
 		st.chains[ct.ItemID] = append(st.chains[ct.ItemID], ct.ID)
 	}
 	st.heads = sortedHeads(featureHeads(snap.contributions, f.ID, status))
+	for _, h := range st.heads {
+		if h.Item.Category.IsProductGroup() {
+			st.changesProduct = true
+		} else {
+			st.changesOther = true
+		}
+	}
 	if f.Status != domain.FeatureOpen {
 		return st
 	}
@@ -405,15 +460,21 @@ func (s *Service) featureDetail(snap snapshot, f domain.Feature, actorID string,
 			d.Activity = append(d.Activity, v.activity(events[i]))
 		}
 	}
+	closer := f.Closer(p).Holder(p)
+	_, confirmErr := f.CheckConfirm(p, actorID, st.changesProduct, st.changesOther)
+	canMerge := open && confirmErr == nil && len(d.MergeBlockers) == 0
 	d.Permissions = FeaturePermissions{
 		CanContribute: open && p.IsMember(actorID),
-		CanMerge:      open && p.IsSupervisor(actorID) && len(d.MergeBlockers) == 0,
-		CanClose:      open && (p.IsSupervisor(actorID) || (actorID == f.CreatedBy && len(st.all) == 0)),
+		CanMerge:      canMerge,
+		MergesNow:     canMerge && len(f.Missing(p, st.required())) == 1,
+		CanClose:      open && ((actorID != "" && actorID == closer) || (actorID == f.CreatedBy && len(st.all) == 0)),
+		CanChangeKind: open && p.IsLead(actorID) && (f.Kind == domain.FeatureTechnical || st.productContributions() == 0),
 	}
 	return d
 }
 
-// CreateFeature starts a feature branch from main. Any member can.
+// CreateFeature starts a feature branch from main, as a product feature or
+// a technical feature. Any member can.
 func (s *Service) CreateFeature(ctx context.Context, actorID, productID string, in FeatureInput) (FeatureDetail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -436,6 +497,9 @@ func (s *Service) CreateFeature(ctx context.Context, actorID, productID string, 
 		}
 		return FeatureDetail{}, &domain.ValidationError{Fields: []domain.FieldError{{Field: "name", Message: msg}}}
 	}
+	if !in.Kind.Valid() {
+		return FeatureDetail{}, &domain.ValidationError{Fields: []domain.FieldError{{Field: "kind", Message: "choose a product feature or a technical feature"}}}
+	}
 	taken := map[string]bool{}
 	for _, f := range snap.features {
 		taken[f.ID] = true
@@ -448,6 +512,7 @@ func (s *Service) CreateFeature(ctx context.Context, actorID, productID string, 
 		ProductID:   productID,
 		Name:        name,
 		Description: strings.TrimSpace(in.Description),
+		Kind:        in.Kind,
 		Status:      domain.FeatureOpen,
 		CreatedBy:   actorID,
 		CreatedAt:   s.now(),
@@ -462,16 +527,21 @@ func (s *Service) CreateFeature(ctx context.Context, actorID, productID string, 
 		return FeatureDetail{}, err
 	}
 	if err := s.recordEvent(ctx, domain.ActivityEvent{ProductID: productID, ActorID: actorID, Kind: domain.ActivityFeatureCreated, FeatureID: f.ID,
-		Summary: fmt.Sprintf("Started feature branch %s from main.", f.Name)}); err != nil {
+		Summary: fmt.Sprintf("Started feature branch %s from main, as a %s.", f.Name, f.Kind.Title())}); err != nil {
 		return FeatureDetail{}, err
 	}
 	return s.reloadFeature(ctx, actorID, productID, f.ID)
 }
 
-// MergeFeature writes the feature's approved changes to main: each changed
-// item once, as its next version. All of its approved contributions are
-// marked merged and the main context is regenerated once. Only the
-// supervisor merges, and only a feature without open work or conflicts.
+// MergeFeature records the acting supervisor's confirmation that the
+// feature may be merged. A technical feature needs the Engineering
+// Manager's; a product feature the Product Manager's when it changed
+// product-group context and the Engineering Manager's when it changed
+// anything else. The last confirmation writes the feature's approved
+// changes to main: each changed item once, as its next version. All of its
+// approved contributions are marked merged and the main context is
+// regenerated once. A confirmation is refused while the feature has open
+// work, conflicts or undecided relationships.
 func (s *Service) MergeFeature(ctx context.Context, actorID, productID, featureID string) (FeatureDetail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -486,14 +556,32 @@ func (s *Service) MergeFeature(ctx context.Context, actorID, productID, featureI
 	if !ok {
 		return FeatureDetail{}, fmt.Errorf("feature %q: %w", featureID, domain.ErrNotFound)
 	}
+	p := snap.product
 	now := s.now()
+	st := snap.featureState(f)
 	merged := f
-	if err := merged.Merge(snap.product, actorID, now); err != nil {
+	merged.Confirmations = append([]domain.MergeConfirmation(nil), f.Confirmations...)
+	last, err := merged.Confirm(p, actorID, st.changesProduct, st.changesOther, now)
+	if err != nil {
 		return FeatureDetail{}, err
 	}
-	st := snap.featureState(f)
 	if blockers := st.mergeBlockers(); len(blockers) > 0 {
 		return FeatureDetail{}, fmt.Errorf("%w: %s cannot be merged. %s", domain.ErrConflict, f.Name, strings.Join(blockers, " "))
+	}
+	if !last {
+		if err := s.store.SaveFeature(ctx, merged); err != nil {
+			return FeatureDetail{}, err
+		}
+		var waiting []string
+		for _, as := range merged.Missing(p, st.required()) {
+			waiting = append(waiting, "the "+as.Title(p))
+		}
+		as, _ := domain.ConfirmerFor(p, actorID)
+		if err := s.recordEvent(ctx, domain.ActivityEvent{ProductID: productID, ActorID: actorID, Kind: domain.ActivityFeatureMergeConfirmed, FeatureID: f.ID,
+			Summary: fmt.Sprintf("Confirmed the merge of feature %s as the %s. It merges once %s confirms.", f.Name, as.Title(p), strings.Join(waiting, " and "))}); err != nil {
+			return FeatureDetail{}, err
+		}
+		return s.reloadFeature(ctx, actorID, productID, f.ID)
 	}
 
 	// Build everything before writing anything.
@@ -514,7 +602,7 @@ func (s *Service) MergeFeature(ctx context.Context, actorID, productID, featureI
 		if ct.Status != domain.StatusAwaitingMerge {
 			continue
 		}
-		if err := ct.Merge(snap.product, actorID, now); err != nil {
+		if err := ct.MergeWithFeature(actorID, now); err != nil {
 			return FeatureDetail{}, err
 		}
 		ct.Revision++
@@ -558,7 +646,9 @@ func (s *Service) MergeFeature(ctx context.Context, actorID, productID, featureI
 }
 
 // CloseFeature abandons a feature branch: its contributions in progress,
-// including approved ones, are archived and nothing reaches main.
+// including approved ones, are archived and nothing reaches main. The
+// Product Manager closes a product feature, the Engineering Manager a
+// technical one, and its creator any feature nobody has contributed to.
 func (s *Service) CloseFeature(ctx context.Context, actorID, productID, featureID string) (FeatureDetail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -601,6 +691,37 @@ func (s *Service) CloseFeature(ctx context.Context, actorID, productID, featureI
 	return s.reloadFeature(ctx, actorID, productID, f.ID)
 }
 
+// SetFeatureKind turns a technical feature into a product feature, or a
+// product feature without product-group contributions into a technical
+// one. Only product leads change it.
+func (s *Service) SetFeatureKind(ctx context.Context, actorID, productID, featureID string, in FeatureKindInput) (FeatureDetail, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.requirePerson(ctx, actorID); err != nil {
+		return FeatureDetail{}, err
+	}
+	snap, err := s.load(ctx, productID)
+	if err != nil {
+		return FeatureDetail{}, err
+	}
+	f, ok := snap.findFeature(featureID)
+	if !ok {
+		return FeatureDetail{}, fmt.Errorf("feature %q: %w", featureID, domain.ErrNotFound)
+	}
+	changed := f
+	if err := changed.SetKind(snap.product, actorID, in.Kind, snap.featureState(f).productContributions()); err != nil {
+		return FeatureDetail{}, err
+	}
+	if err := s.store.SaveFeature(ctx, changed); err != nil {
+		return FeatureDetail{}, err
+	}
+	if err := s.recordEvent(ctx, domain.ActivityEvent{ProductID: productID, ActorID: actorID, Kind: domain.ActivityFeatureKindChanged, FeatureID: f.ID,
+		Summary: fmt.Sprintf("Made %s a %s.", f.Name, changed.Kind.Title())}); err != nil {
+		return FeatureDetail{}, err
+	}
+	return s.reloadFeature(ctx, actorID, productID, f.ID)
+}
+
 // reloadFeature returns a feature's details after a change. Callers hold s.mu.
 func (s *Service) reloadFeature(ctx context.Context, actorID, productID, featureID string) (FeatureDetail, error) {
 	snap, err := s.load(ctx, productID)
@@ -628,23 +749,52 @@ func (v views) featureRef(id string) *FeatureRef {
 	return &FeatureRef{ID: id, Name: id}
 }
 
+// featureConfirmations lists, for an open feature, the confirmations its
+// merge needs with who gave them; for a merged one, those recorded.
+func (v views) featureConfirmations(st featureState) []FeatureConfirmationView {
+	p, f := v.snap.product, st.feature
+	out := []FeatureConfirmationView{}
+	if f.Status != domain.FeatureOpen {
+		for _, c := range f.Confirmations {
+			person, at := v.person(c.PersonID), c.At
+			out = append(out, FeatureConfirmationView{As: c.As, AsLabel: c.As.Title(p), Person: &person, Confirmed: true, At: &at})
+		}
+		return out
+	}
+	for _, as := range st.required() {
+		cv := FeatureConfirmationView{As: as, AsLabel: as.Title(p)}
+		if holder := as.Holder(p); holder != "" {
+			person := v.person(holder)
+			cv.Person = &person
+		}
+		if c, ok := f.Confirmed(p, as); ok {
+			at := c.At
+			cv.Confirmed, cv.At = true, &at
+		}
+		out = append(out, cv)
+	}
+	return out
+}
+
 func (v views) featureSummary(st featureState) FeatureSummary {
 	f := st.feature
 	s := FeatureSummary{
-		ID:           f.ID,
-		Name:         f.Name,
-		Description:  f.Description,
-		Status:       f.Status,
-		CreatedBy:    v.person(f.CreatedBy),
-		CreatedAt:    f.CreatedAt,
-		UpdatedAt:    f.CreatedAt,
-		MergedAt:     f.MergedAt,
-		ClosedAt:     f.ClosedAt,
-		ChangedItems: len(st.heads),
-		OpenWork:     len(st.openWork),
-		Conflicts:    len(st.conflicts),
-		Platforms:    []domain.Platform{},
-		Contributors: []ActorRef{},
+		ID:            f.ID,
+		Name:          f.Name,
+		Description:   f.Description,
+		Kind:          f.Kind,
+		Status:        f.Status,
+		Confirmations: v.featureConfirmations(st),
+		CreatedBy:     v.person(f.CreatedBy),
+		CreatedAt:     f.CreatedAt,
+		UpdatedAt:     f.CreatedAt,
+		MergedAt:      f.MergedAt,
+		ClosedAt:      f.ClosedAt,
+		ChangedItems:  len(st.heads),
+		OpenWork:      len(st.openWork),
+		Conflicts:     len(st.conflicts),
+		Platforms:     []domain.Platform{},
+		Contributors:  []ActorRef{},
 	}
 	if f.MergedBy != "" {
 		m := v.person(f.MergedBy)

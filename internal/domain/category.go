@@ -224,3 +224,7 @@ func (c Category) Valid() bool {
 
 // Info returns the category's metadata. Unknown categories return a zero value.
 func (c Category) Info() CategoryInfo { return categoryInfo[c] }
+
+// IsProductGroup reports whether the category is product-group context,
+// which the Product Manager approves and merges.
+func (c Category) IsProductGroup() bool { return c.Info().Group == GroupProduct }
