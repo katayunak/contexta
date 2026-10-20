@@ -158,6 +158,19 @@ func (h *handler) rejectDraft(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, d, err)
 }
 
+// roleInstructions lists every role's instructions with its label.
+func (h *handler) roleInstructions(w http.ResponseWriter, r *http.Request) {
+	v, err := h.svc.RoleInstructions(r.Context(), actor(r), r.PathValue("product"))
+	h.respond(w, r, http.StatusOK, v, err)
+}
+
+// retryRoleInstructions queues failed and missing roles; they are generated
+// in the background, so it answers 202 at once.
+func (h *handler) retryRoleInstructions(w http.ResponseWriter, r *http.Request) {
+	res, err := h.svc.RetryRoleInstructions(r.Context(), actor(r), r.PathValue("product"))
+	h.respond(w, r, http.StatusAccepted, res, err)
+}
+
 func (h *handler) regenerateMainContext(w http.ResponseWriter, r *http.Request) {
 	result, err := h.svc.RegenerateMainContext(r.Context(), actor(r), r.PathValue("product"))
 	h.respond(w, r, http.StatusOK, result, err)
@@ -385,14 +398,16 @@ func (h *handler) exportMainContext(w http.ResponseWriter, r *http.Request) {
 	h.writeFile(w, r, f, err)
 }
 
-// exportRoleView downloads one role's view, e.g. roles/backend-developer.md.
-func (h *handler) exportRoleView(w http.ResponseWriter, r *http.Request) {
+// exportRole downloads one role's instructions, e.g.
+// roles/backend-developer.md: the current role instructions or the
+// rules-engine role view; draft= asks for specific role instructions.
+func (h *handler) exportRole(w http.ResponseWriter, r *http.Request) {
 	role, ok := strings.CutSuffix(r.PathValue("file"), ".md")
 	if !ok || role == "" {
 		writeErrorBody(w, http.StatusNotFound, "not_found", "Role exports are Markdown files, e.g. roles/backend-developer.md.", nil)
 		return
 	}
-	f, err := h.svc.ExportRoleView(r.Context(), actor(r), r.PathValue("product"), role)
+	f, err := h.svc.ExportRole(r.Context(), actor(r), r.PathValue("product"), role, r.URL.Query().Get("draft"))
 	h.writeFile(w, r, f, err)
 }
 

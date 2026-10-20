@@ -8,11 +8,13 @@ items only. Overview, config and limitations: README.md.
 - Go API: `cmd/contexta`, `internal/{domain,app,httpapi,store,content,guide,export,ai,config}`.
 - React + TypeScript (Vite, Vitest) in `web/`.
 - Markdown files are the source of truth. No database.
-- AI drafts, people approve. The rules engine (sources, conflicts, gaps, stale links)
-  stays deterministic and explainable. AI-written documents (`internal/ai`,
-  `docs/04-ai-main-context.md`) cite their sources, are drafts until people approve
-  them, and never change an item. AI is off by default; providers sit behind
-  `ai.Provider` (Gemini over plain `net/http`, and a fake).
+- AI drafts, people approve the main context. The rules engine (sources, conflicts, gaps,
+  stale links) stays deterministic and explainable. AI-written documents (`internal/ai`,
+  `docs/04-ai-main-context.md`) cite their sources and never change an item. The main
+  context is a draft until the PM and the supervisor approve it. Role instructions are
+  generated automatically from the approved, active main context when it becomes active,
+  need no approval, and are labelled "not reviewed by a person". AI is off by default;
+  providers sit behind `ai.Provider` (Gemini over plain `net/http`, and a fake).
 
 ## Read before editing
 - Product and review rules: `docs/product-model.md`, `docs/context-lifecycle.md`

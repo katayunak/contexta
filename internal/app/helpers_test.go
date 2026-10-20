@@ -50,7 +50,10 @@ func newServiceWith(t *testing.T, opts ...app.Option) (*app.Service, *store.FS) 
 	if err := st.SavePeople(ctx, people); err != nil {
 		t.Fatal(err)
 	}
-	return app.NewService(st, append([]app.Option{app.WithClock(newClock().now)}, opts...)...), st
+	svc := app.NewService(st, append([]app.Option{app.WithClock(newClock().now)}, opts...)...)
+	// Background role instructions stop before the data directory is removed.
+	t.Cleanup(svc.Close)
+	return svc, st
 }
 
 // seededService returns a service over a copy of the repository's seed data.
@@ -61,6 +64,7 @@ func seededService(t *testing.T) (*app.Service, *store.FS) {
 		t.Fatal(err)
 	}
 	svc := app.NewService(st, app.WithClock(newClock().now))
+	t.Cleanup(svc.Close)
 	if err := svc.Check(ctx); err != nil {
 		t.Fatalf("seed data must load cleanly: %v", err)
 	}

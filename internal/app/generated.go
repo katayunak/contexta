@@ -79,6 +79,9 @@ func (s *Service) startMainContext(ctx context.Context, actorID, productID strin
 	if s.generating[productID] {
 		return nil, fmt.Errorf("%w: a generation is already running for %s; wait for it to finish", domain.ErrConflict, snap.product.Name)
 	}
+	if s.roleWorkers[productID] {
+		return nil, fmt.Errorf("%w: role instructions are being generated for %s; wait for them to finish", domain.ErrConflict, snap.product.Name)
+	}
 	mc, err := s.refreshMainContextLocked(ctx, snap.main, SystemActor, "")
 	if err != nil {
 		return nil, err
@@ -97,6 +100,7 @@ func (s *Service) startMainContext(ctx context.Context, actorID, productID strin
 func (s *Service) finishGeneration(productID string) {
 	s.mu.Lock()
 	delete(s.generating, productID)
+	s.idle.Broadcast() // a role-instruction batch may be waiting for it
 	s.mu.Unlock()
 }
 
@@ -217,12 +221,18 @@ func (s *Service) recordSupplementary(ctx context.Context, productID, actorID st
 	}
 }
 
-// draftContext is what deciding about drafts needs: the product's state now
-// and every draft of the product.
+// draftContext is what deciding about drafts needs: the product's state now,
+// every draft of the product, each role's scope and the latest
+// role-instruction batch.
 type draftContext struct {
-	snap   snapshot
-	mc     domain.MainContext
-	drafts []domain.GeneratedDraft
+	snap      snapshot
+	mc        domain.MainContext
+	drafts    []domain.GeneratedDraft
+	scopes    []domain.RoleScope // one per product role, in the product's order
+	batch     *domain.RoleBatch
+	aiEnabled bool
+	ai        AIStatus
+	running   bool // a role-instruction batch is being worked on
 }
 
 // loadDrafts loads the product, refreshes the main context and reads every
@@ -246,11 +256,29 @@ func (s *Service) draftContextLocked(ctx context.Context, snap snapshot) (draftC
 	if err != nil {
 		return draftContext{}, err
 	}
+	return s.draftContextWith(ctx, snap, mc)
+}
+
+// draftContextWith is draftContextLocked for a main context that is already
+// up to date. Callers hold s.mu.
+func (s *Service) draftContextWith(ctx context.Context, snap snapshot, mc domain.MainContext) (draftContext, error) {
 	drafts, err := s.store.GeneratedDrafts(ctx, snap.product.ID)
 	if err != nil {
 		return draftContext{}, err
 	}
-	return draftContext{snap: snap, mc: mc, drafts: drafts}, nil
+	g, _, _, err := s.productGuide(ctx, snap.product)
+	if err != nil {
+		return draftContext{}, err
+	}
+	batch, err := s.store.RoleBatch(ctx, snap.product.ID)
+	if err != nil {
+		return draftContext{}, err
+	}
+	dc := draftContext{snap: snap, mc: mc, drafts: drafts, batch: batch, aiEnabled: s.ai != nil, ai: s.AI(), running: s.roleWorkers[snap.product.ID]}
+	for _, r := range snap.product.Roles {
+		dc.scopes = append(dc.scopes, domain.ScopeRole(snap.main, mc, g, r))
+	}
+	return dc, nil
 }
 
 func (dc draftContext) find(id string) (domain.GeneratedDraft, error) {
@@ -266,18 +294,30 @@ func (dc draftContext) history(d domain.GeneratedDraft) domain.DocumentHistory {
 	return domain.History(dc.drafts, d.Kind, d.Role)
 }
 
-// freshness computes whether a draft still matches the approved context.
-// Role instructions arrive in a later milestone; until then a role draft
-// cannot be compared and counts as outdated.
+// freshness computes whether a draft still matches the approved context: a
+// main-context draft by its source fingerprint, role instructions by
+// whether the main context they were built from is the active one.
 func (dc draftContext) freshness(d domain.GeneratedDraft) domain.Freshness {
-	if d.Kind != domain.DraftMainContext {
-		return domain.Freshness{Reasons: []string{"Role instructions can't be compared yet"}}
+	if d.Kind == domain.DraftRoleInstructions {
+		var active *domain.GeneratedDraft
+		if a, ok := dc.activeMainContext(); ok {
+			active = &a
+		}
+		return domain.RoleInstructionsFreshness(d, active)
 	}
 	return domain.MainContextFreshness(d, dc.snap.main, dc.mc)
 }
 
 func (dc draftContext) label(d domain.GeneratedDraft) domain.DraftLabel {
+	if d.Kind == domain.DraftRoleInstructions {
+		return domain.RoleInstructionsLabel(dc.freshness(d))
+	}
 	return domain.MainContextLabel(dc.history(d), d, dc.freshness(d))
+}
+
+// errNoRoleApproval is why role instructions can't be approved or rejected.
+func errNoRoleApproval(action string) error {
+	return fmt.Errorf("%w: role instructions can't be %s: they are derived from the approved main context and published without approval", domain.ErrConflict, action)
 }
 
 // approveCheck says how the person would approve the draft, or why they
@@ -286,7 +326,7 @@ func (dc draftContext) label(d domain.GeneratedDraft) domain.DraftLabel {
 func (dc draftContext) approveCheck(d domain.GeneratedDraft, actorID string) (domain.ApproverRole, error) {
 	p := dc.snap.product
 	if d.Kind != domain.DraftMainContext {
-		return "", fmt.Errorf("%w: role instructions can't be approved yet", domain.ErrConflict)
+		return "", errNoRoleApproval("approved")
 	}
 	as, ok := domain.MainContextApprover(p, actorID)
 	if !ok {
@@ -305,7 +345,7 @@ func (dc draftContext) approveCheck(d domain.GeneratedDraft, actorID string) (do
 func (dc draftContext) rejectCheck(d domain.GeneratedDraft, actorID string) error {
 	p := dc.snap.product
 	if d.Kind != domain.DraftMainContext {
-		return fmt.Errorf("%w: role instructions can't be rejected yet", domain.ErrConflict)
+		return errNoRoleApproval("rejected")
 	}
 	if _, ok := domain.MainContextApprover(p, actorID); !ok {
 		return fmt.Errorf("%w: only the Product Manager and the %s can reject a main-context draft", domain.ErrForbidden, p.SupervisorTitle)
@@ -323,7 +363,10 @@ func (dc draftContext) rejectCheck(d domain.GeneratedDraft, actorID string) erro
 // ApproveDraft records the acting person's approval. The draft becomes the
 // active version with its second valid approval: the Product Manager's and
 // the supervisor's for the main context. Everything is checked under the
-// lock and written as one file; nothing is approved automatically.
+// lock and written as one file; nothing is approved automatically. The
+// approval that makes a main context active starts generating role
+// instructions in the background (with AI on) and answers at once with the
+// roles queued.
 func (s *Service) ApproveDraft(ctx context.Context, actorID, productID, draftID string) (DraftView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -348,11 +391,21 @@ func (s *Service) ApproveDraft(ctx context.Context, actorID, productID, draftID 
 	}
 	s.recordSupplementary(ctx, productID, actorID, domain.ActivityDraftApproved, d.ID,
 		fmt.Sprintf("Approved %s as %s (%d of 2).", d.ID, approverTitle(dc.snap.product, as), len(next.Approvals)))
+	var start *RoleInstructionsStart
 	if completed {
 		s.recordSupplementary(ctx, productID, actorID, domain.ActivityDocumentApproved, d.ID,
 			fmt.Sprintf("%s is now the active main context.", d.ID))
+		st, err := s.startRoleBatchLocked(ctx, dc, next, actorID)
+		if err != nil {
+			// The approval is saved and stays; the roles can be retried.
+			s.log.Error("start role instructions", "product", productID, "draft", d.ID, "error", err)
+			st = &RoleInstructionsStart{Roles: []string{}, Reason: "Role instructions could not be started. Check the server log, then retry them."}
+		}
+		start = st
 	}
-	return s.draftViewLocked(ctx, actorID, productID, d.ID)
+	view, err := s.draftViewLocked(ctx, actorID, productID, d.ID)
+	view.RoleInstructions = start
+	return view, err
 }
 
 // RejectInput is the feedback for a rejected draft. It is shown to people
@@ -481,13 +534,15 @@ func (s *Service) attachDocument(view *MainContextView, dc draftContext, actorID
 
 func (s *Service) generateStatus(dc draftContext, actorID string) *GenerateStatusView {
 	st := s.AI()
-	g := &GenerateStatusView{Enabled: st.Enabled, Provider: st.Provider, Model: st.Model, Running: s.generating[dc.snap.product.ID]}
+	g := &GenerateStatusView{Enabled: st.Enabled, Provider: st.Provider, Model: st.Model, Running: s.generating[dc.snap.product.ID] || dc.running}
 	p := dc.snap.product
 	switch {
 	case !st.Enabled:
 		g.Reason = "AI generation is off (see the README)."
 	case !p.IsLead(actorID):
 		g.Reason = fmt.Sprintf("Only the Product Manager or the %s can generate the main context.", p.SupervisorTitle)
+	case dc.running:
+		g.Reason = "Role instructions are being generated; wait for them to finish."
 	case g.Running:
 		g.Reason = "A generation is already running."
 	case len(ai.WrittenSections(dc.mc)) == 0:

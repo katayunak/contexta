@@ -58,28 +58,43 @@ func writtenBy(generator string) string { return SourceRulesEngine + " / " + gen
 // frontmatter is the YAML header of every export. Fields that do not apply
 // to a document are left out.
 type frontmatter struct {
-	Contexta          string        `yaml:"contexta"`
-	Format            int           `yaml:"format"`
-	Product           string        `yaml:"product"`
-	Role              string        `yaml:"role,omitempty"`
-	Source            string        `yaml:"source"`
-	Draft             string        `yaml:"draft,omitempty"`
-	Active            *bool         `yaml:"active,omitempty"`
-	Freshness         string        `yaml:"freshness"`
-	OutdatedReasons   []string      `yaml:"outdated_reasons,flow"`
-	ApprovedBy        []string      `yaml:"approved_by,omitempty,flow"`
-	ApprovedAt        *time.Time    `yaml:"approved_at,omitempty"`
-	Identity          string        `yaml:"identity"`
-	Revision          int           `yaml:"revision,omitempty"`
-	SourceFingerprint string        `yaml:"source_fingerprint,omitempty"`
-	ContentHash       string        `yaml:"content_hash,omitempty"`
-	Sections          []sectionHash `yaml:"sections,omitempty,flow"`
-	Coverage          *coverage     `yaml:"coverage,omitempty,flow"`
-	Sources           []string      `yaml:"sources,omitempty,flow"`
-	RoleContext       *itemGroup    `yaml:"role_context,omitempty,flow"`
-	Dependencies      *itemGroup    `yaml:"dependencies,omitempty,flow"`
-	WrittenBy         string        `yaml:"written_by"`
-	ExportedAt        time.Time     `yaml:"exported_at"`
+	Contexta        string   `yaml:"contexta"`
+	Format          int      `yaml:"format"`
+	Product         string   `yaml:"product"`
+	Role            string   `yaml:"role,omitempty"`
+	Source          string   `yaml:"source"`
+	Draft           string   `yaml:"draft,omitempty"`
+	Reviewed        *bool    `yaml:"reviewed,omitempty"`       // role instructions: never reviewed by a person
+	GeneratedFrom   string   `yaml:"generated_from,omitempty"` // role instructions: the main context they were built from
+	Active          *bool    `yaml:"active,omitempty"`
+	Freshness       string   `yaml:"freshness"`
+	OutdatedReasons []string `yaml:"outdated_reasons,flow"`
+	// The active main context's own freshness, next to role instructions.
+	MainContextFreshness       string          `yaml:"main_context_freshness,omitempty"`
+	MainContextOutdatedReasons []string        `yaml:"main_context_outdated_reasons,omitempty,flow"`
+	ApprovedBy                 []string        `yaml:"approved_by,omitempty,flow"`
+	ApprovedAt                 *time.Time      `yaml:"approved_at,omitempty"`
+	Identity                   string          `yaml:"identity"`
+	Revision                   int             `yaml:"revision,omitempty"`
+	SourceFingerprint          string          `yaml:"source_fingerprint,omitempty"`
+	ContentHash                string          `yaml:"content_hash,omitempty"`
+	MainContext                *mainContextRef `yaml:"main_context,omitempty,flow"`
+	MainContextSections        []sectionHash   `yaml:"main_context_sections,omitempty,flow"`
+	Sections                   []sectionHash   `yaml:"sections,omitempty,flow"`
+	Coverage                   *coverage       `yaml:"coverage,omitempty,flow"`
+	Sources                    []string        `yaml:"sources,omitempty,flow"`
+	RoleContext                *itemGroup      `yaml:"role_context,omitempty,flow"`
+	Dependencies               *itemGroup      `yaml:"dependencies,omitempty,flow"`
+	WrittenBy                  string          `yaml:"written_by"`
+	ExportedAt                 time.Time       `yaml:"exported_at"`
+}
+
+// mainContextRef names the main-context version role instructions were
+// built from.
+type mainContextRef struct {
+	Draft             string `yaml:"draft" json:"draft"`
+	ContentHash       string `yaml:"content_hash" json:"content_hash"`
+	SourceFingerprint string `yaml:"source_fingerprint" json:"source_fingerprint"`
 }
 
 type coverage struct {

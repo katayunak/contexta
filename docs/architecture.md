@@ -28,7 +28,9 @@ React + TypeScript (web/)  ──/api (JSON, X-Contexta-Actor)──▶  Go API 
 .contexta/products/<id>/features/<feature-id>.yaml feature branches: name, description, status, who merged or closed it
 .contexta/products/<id>/events.jsonl              append-only activity log
 .contexta/products/<id>/main-context.json         latest generation: revision, trigger, sources
-.contexta/products/<id>/generated/MCD-001.json    AI-written drafts: inputs, sources, section hashes, answer, Markdown, approvals; never deleted
+.contexta/products/<id>/generated/MCD-001.json    AI-written main-context drafts: inputs, sources, section hashes, answer, Markdown, approvals; never deleted
+.contexta/products/<id>/generated/RID-001.json    role instructions: the main context and sections they were built from, role and dependency fingerprints, sources with scope, answer, Markdown, the activation that started them; written once
+.contexta/products/<id>/role-instructions.json    the latest role-instruction batch: the main context it builds from and each role's state (pending, generated, failed with its kind)
 ```
 
 - Official content is Git-friendly Markdown, one file per item, but Contexta does **not** commit, branch or open pull requests. Contributions have `pullRequest: null` in local mode.
@@ -63,7 +65,7 @@ The page lays the graph out with `radialLayout.ts`, a pure, deterministic functi
 
 ## Exports
 
-`GET …/exports/main-context.md`, `…/exports/roles/{role}.md` and `…/exports/manifest.json` (`app.ExportMainContext`, `ExportRoleView`, `ExportManifest`) require a product member. Under the lock, they refresh the main context like the Overview does, then render with `internal/export`, which depends only on its input and the export time. `domain.ScopeRole` selects a role's context (R: the role guide's categories, filtered by the developer role's platform, plus owned items), its dependencies (D: one relationship away in either direction, plus items contradicting R's facts) and the findings about them (F), with a role fingerprint and a dependency fingerprint. Responses carry `Content-Disposition: attachment`. Once a main-context version is approved, `main-context.md` is that version's stored Markdown with frontmatter (`source: ai-approved`, approvals, content and section hashes, freshness computed at export time) and a warning line when it is outdated or, with `?draft=`, superseded; the manifest lists its active version and open draft. Until then, and for role views, the export is the rules-engine view (see [docs/04-ai-main-context.md](04-ai-main-context.md)). Exports store nothing.
+`GET …/exports/main-context.md`, `…/exports/roles/{role}.md` and `…/exports/manifest.json` (`app.ExportMainContext`, `ExportRole`, `ExportManifest`) require a product member. Under the lock, they refresh the main context like the Overview does, then render with `internal/export`, which depends only on its input and the export time. `domain.ScopeRole` selects a role's context (R: the role guide's categories, filtered by the developer role's platform, plus owned items), its dependencies (D: one relationship away in either direction, plus items contradicting R's facts) and the findings about them (F), with a role fingerprint and a dependency fingerprint. Responses carry `Content-Disposition: attachment`. Once a main-context version is approved, `main-context.md` is that version's stored Markdown with frontmatter (`source: ai-approved`, approvals, content and section hashes, freshness computed at export time) and a warning line when it is outdated or, with `?draft=`, superseded; the manifest lists its active version and open draft. Until then, the export is the rules-engine view (see [docs/04-ai-main-context.md](04-ai-main-context.md)). A role export is its current role instructions (`source: ai-generated`, `reviewed: false`, `generated_from`, the active main context's freshness) or the rules-engine role view with the reason; the manifest lists each role's status. Exports store nothing.
 
 ## AI-written main context
 
@@ -74,6 +76,20 @@ The page lays the graph out with `radialLayout.ts`, a pure, deterministic functi
 3. **Under the lock again:** `MainContextTask.Check` validates the answer independently of the schema, `export.MainContextDraft` renders the Markdown (the AI text, then Contexta's "From the rules engine" part), and the draft is written as one file with an ID from `domain.NextID`. A merge during step 2 leaves the draft outdated, not lost.
 
 Approve and reject (`app.ApproveDraft`, `RejectDraft`) check everything under the lock and write one file; `store.SaveGeneratedDraft` refuses to overwrite an approved draft. Active version, superseded, freshness and labels are derived on every read (`domain.History`, `MainContextFreshness`, `MainContextLabel`), so a crash leaves each draft fully before or after a change. Events (`generated_draft_*`, `generation_failed`) carry the draft ID and are appended after the draft write; they never decide state.
+
+## Role instructions
+
+The approval that makes a main context active (`app.ApproveDraft`) calls `startRoleBatchLocked` under the same lock: with AI on, it writes `role-instructions.json` with every role whose context (R) is not empty as pending, appends `role_instructions_started`, and wakes the product's background worker. The approval answers at once.
+
+The worker (`roleWorker`, one goroutine per product at most, tracked by `Service.roleWorkers`) runs on the service's background context, not the request's. Per pending role, in the product's role order:
+
+1. **Under the lock** (`nextRoleJob`): wait while a main-context generation runs, re-read the batch, check that its main context is still the active version, compute the role's scope with `domain.ScopeRole` and the relevant sections with `domain.RelevantSections`, and build the request with `ai.NewRoleTask` (prompt `internal/ai/prompts/role-instructions-v1.md`). Only S, R, D, F, the brief and the capabilities of R and D are sent.
+2. **Without the lock:** the same `ai.Runner`. A `rate_limited` role waits for the provider's delay (30 s without one, at most 120 s) and is tried once more.
+3. **Under the lock again** (`saveRoleResult`): the result is discarded unless the batch still belongs to the main context it was built from, that main context is still active and the role is still pending. Otherwise `RoleTask.Check` validates it, `export.RoleInstructionsDraft` renders it, and it is saved as `RID-…` with status `generated` (`store.SaveGeneratedDraft` never rewrites it), then the batch entry and a `role_instructions_generated` event. A failure marks the role failed with its kind and appends `generation_failed` with the role; `disabled`, `misconfigured` and `quota_exhausted` fail every remaining role at once.
+
+A newer activation rewrites the batch and cancels the generation in flight; the worker carries on with the new batch. While the worker runs, a main-context generation gets 409. `POST …/role-instructions/retry` (`RetryRoleInstructions`, PM or supervisor) and `ResumeRoleInstructions` (called by `main` after the server starts) queue the roles with context that have no instructions for the active main context. `Service.Close` cancels the background context and waits for the worker: nothing partial is saved, and the interrupted roles stay pending for the next start.
+
+Role instructions are current exactly while `inputs.mainContext.draft` is the active main context (`domain.RoleInstructionsFreshness`); `domain.RoleInstructionsState` combines that with the batch into each role's status. `GET …/role-instructions` (`app.RoleInstructions`) lists them for product members.
 
 The handler extends the connection's read and write deadlines for the generate route only (`http.ResponseController`), and the server's base context is canceled when shutdown starts, which cancels running generations. The Gemini client sends the key only in `x-goog-api-key`; logs record the kind, the provider's HTTP status and status text, token counts and the duration, never keys, headers, prompts or model output.
 
@@ -91,4 +107,4 @@ AI-written documents live in `web/src/features/generated`: the draft page (`/p/:
 
 ## Not implemented
 
-GitHub-backed storage and pull requests, MCP/agent access, AI role instructions and their UI (M9 and M10 of docs/04), providers other than Gemini, an in-app guide editor, authentication, multi-instance deployment.
+GitHub-backed storage and pull requests, MCP/agent access, the role-instructions UI (M10 of docs/04), providers other than Gemini, an in-app guide editor, authentication, multi-instance deployment.

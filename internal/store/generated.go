@@ -15,8 +15,10 @@ import (
 )
 
 // Generated drafts: one JSON file per draft in generated/, e.g.
-// generated/MCD-004.json. Files are never deleted, and an approved draft's
-// file is never written again.
+// generated/MCD-004.json or generated/RID-002.json. Files are never deleted,
+// and the file of an approved main-context draft or of generated role
+// instructions is never written again. The latest role-instruction batch is
+// role-instructions.json in the product's directory.
 
 type generatedRecord struct {
 	ID          string           `json:"id"`
@@ -38,11 +40,29 @@ type generatedRecord struct {
 	Approvals   []approvalRecord `json:"approvals"`
 	ApprovedAt  *time.Time       `json:"approvedAt,omitempty"`
 	Rejection   *rejectionRecord `json:"rejection,omitempty"`
+	Trigger     *triggerRecord   `json:"trigger,omitempty"`
 }
 
 type inputsRecord struct {
+	SourceFingerprint     string          `json:"sourceFingerprint"`
+	SourceRevision        int             `json:"sourceRevision"`
+	MainContext           *mainContextRef `json:"mainContext,omitempty"`
+	MainContextSections   []sectionHash   `json:"mainContextSections,omitempty"`
+	RoleFingerprint       string          `json:"roleFingerprint,omitempty"`
+	DependencyFingerprint string          `json:"dependencyFingerprint,omitempty"`
+}
+
+type mainContextRef struct {
+	Draft             string `json:"draft"`
+	ContentHash       string `json:"contentHash"`
 	SourceFingerprint string `json:"sourceFingerprint"`
-	SourceRevision    int    `json:"sourceRevision"`
+	PromptVersion     string `json:"promptVersion"`
+}
+
+type triggerRecord struct {
+	MainContextDraft string    `json:"mainContextDraft"`
+	ApprovedBy       string    `json:"approvedBy"`
+	StartedAt        time.Time `json:"startedAt"`
 }
 
 type draftSource struct {
@@ -216,7 +236,8 @@ func (s *FS) readDraft(productID, path, id string) (domain.GeneratedDraft, error
 }
 
 // SaveGeneratedDraft writes a draft as one file. It refuses to overwrite an
-// approved draft: approved drafts and their approvals never change.
+// approved main-context draft or generated role instructions: they never
+// change.
 func (s *FS) SaveGeneratedDraft(ctx context.Context, d domain.GeneratedDraft) error {
 	dir, err := s.generatedDir(d.ProductID)
 	if err != nil {
@@ -231,8 +252,8 @@ func (s *FS) SaveGeneratedDraft(ctx context.Context, d domain.GeneratedDraft) er
 	if err != nil {
 		return err
 	}
-	if ok && existing.Status == string(domain.DraftApproved) {
-		return fmt.Errorf("%w: %s is approved and never changes", domain.ErrConflict, d.ID)
+	if ok && domain.DraftStatus(existing.Status).Final() {
+		return fmt.Errorf("%w: %s is %s and never changes", domain.ErrConflict, d.ID, existing.Status)
 	}
 	return writeJSON(path, generatedFromDomain(d))
 }
@@ -241,7 +262,7 @@ func generatedFromDomain(d domain.GeneratedDraft) generatedRecord {
 	rec := generatedRecord{
 		ID: d.ID, ProductID: d.ProductID, Kind: string(d.Kind), Role: d.Role, Status: string(d.Status),
 		CreatedAt: d.CreatedAt.UTC(), CreatedBy: d.CreatedBy,
-		Inputs:      inputsRecord{SourceFingerprint: d.Inputs.SourceFingerprint, SourceRevision: d.Inputs.SourceRevision},
+		Inputs:      inputsFromDomain(d.Inputs),
 		Sources:     []draftSource{},
 		Sections:    []sectionHash{},
 		ContentHash: d.ContentHash,
@@ -303,7 +324,39 @@ func generatedFromDomain(d domain.GeneratedDraft) generatedRecord {
 	if d.Rejection != nil {
 		rec.Rejection = &rejectionRecord{PersonID: d.Rejection.PersonID, At: d.Rejection.At.UTC(), Feedback: d.Rejection.Feedback}
 	}
+	if d.Trigger != nil {
+		rec.Trigger = &triggerRecord{MainContextDraft: d.Trigger.MainContextDraft, ApprovedBy: d.Trigger.ApprovedBy, StartedAt: d.Trigger.StartedAt.UTC()}
+	}
 	return rec
+}
+
+func inputsFromDomain(in domain.DraftInputs) inputsRecord {
+	rec := inputsRecord{
+		SourceFingerprint: in.SourceFingerprint, SourceRevision: in.SourceRevision,
+		RoleFingerprint: in.RoleFingerprint, DependencyFingerprint: in.DependencyFingerprint,
+	}
+	if m := in.MainContext; m != nil {
+		rec.MainContext = &mainContextRef{Draft: m.Draft, ContentHash: m.ContentHash, SourceFingerprint: m.SourceFingerprint, PromptVersion: m.PromptVersion}
+		rec.MainContextSections = []sectionHash{}
+	}
+	for _, h := range in.MainContextSections {
+		rec.MainContextSections = append(rec.MainContextSections, sectionHash{ID: string(h.ID), Hash: h.Hash})
+	}
+	return rec
+}
+
+func (rec inputsRecord) toDomain() domain.DraftInputs {
+	in := domain.DraftInputs{
+		SourceFingerprint: rec.SourceFingerprint, SourceRevision: rec.SourceRevision,
+		RoleFingerprint: rec.RoleFingerprint, DependencyFingerprint: rec.DependencyFingerprint,
+	}
+	if m := rec.MainContext; m != nil {
+		in.MainContext = &domain.MainContextRef{Draft: m.Draft, ContentHash: m.ContentHash, SourceFingerprint: m.SourceFingerprint, PromptVersion: m.PromptVersion}
+	}
+	for _, h := range rec.MainContextSections {
+		in.MainContextSections = append(in.MainContextSections, domain.SectionHash{ID: domain.SectionID(h.ID), Hash: h.Hash})
+	}
+	return in
 }
 
 func paragraphRecords(ps []domain.Paragraph) []paragraphRecord {
@@ -318,7 +371,7 @@ func (rec generatedRecord) toDomain() domain.GeneratedDraft {
 	d := domain.GeneratedDraft{
 		ID: rec.ID, ProductID: rec.ProductID, Kind: domain.DraftKind(rec.Kind), Role: rec.Role, Status: domain.DraftStatus(rec.Status),
 		CreatedAt: rec.CreatedAt, CreatedBy: rec.CreatedBy,
-		Inputs:      domain.DraftInputs{SourceFingerprint: rec.Inputs.SourceFingerprint, SourceRevision: rec.Inputs.SourceRevision},
+		Inputs:      rec.Inputs.toDomain(),
 		ContentHash: rec.ContentHash,
 		Generation: domain.GenerationInfo{
 			Provider: rec.Generation.Provider, Model: rec.Generation.Model, ModelVersion: rec.Generation.ModelVersion, PromptVersion: rec.Generation.PromptVersion,
@@ -369,6 +422,9 @@ func (rec generatedRecord) toDomain() domain.GeneratedDraft {
 	if rec.Rejection != nil {
 		d.Rejection = &domain.Rejection{PersonID: rec.Rejection.PersonID, At: rec.Rejection.At, Feedback: rec.Rejection.Feedback}
 	}
+	if rec.Trigger != nil {
+		d.Trigger = &domain.RoleTrigger{MainContextDraft: rec.Trigger.MainContextDraft, ApprovedBy: rec.Trigger.ApprovedBy, StartedAt: rec.Trigger.StartedAt}
+	}
 	return d
 }
 
@@ -378,4 +434,70 @@ func domainParagraphs(ps []paragraphRecord) []domain.Paragraph {
 		out = append(out, domain.Paragraph{Text: p.Text, Sources: p.Sources})
 	}
 	return out
+}
+
+type roleBatchRecord struct {
+	MainContextDraft string                 `json:"mainContextDraft"`
+	StartedAt        time.Time              `json:"startedAt"`
+	StartedBy        string                 `json:"startedBy"`
+	Roles            []roleBatchEntryRecord `json:"roles"`
+}
+
+type roleBatchEntryRecord struct {
+	Role   string     `json:"role"`
+	Status string     `json:"status"`
+	Kind   string     `json:"kind,omitempty"`
+	Draft  string     `json:"draft,omitempty"`
+	At     *time.Time `json:"at,omitempty"`
+}
+
+func (s *FS) roleBatchPath(productID string) (string, error) {
+	dir, err := s.productDir(productID)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "role-instructions.json"), nil
+}
+
+// RoleBatch returns the product's latest role-instruction batch, or nil
+// before the first one.
+func (s *FS) RoleBatch(ctx context.Context, productID string) (*domain.RoleBatch, error) {
+	path, err := s.roleBatchPath(productID)
+	if err != nil {
+		return nil, err
+	}
+	var rec roleBatchRecord
+	ok, err := readJSON(path, &rec)
+	if err != nil || !ok {
+		return nil, err
+	}
+	b := domain.RoleBatch{MainContextDraft: rec.MainContextDraft, StartedAt: rec.StartedAt, StartedBy: rec.StartedBy}
+	for _, e := range rec.Roles {
+		b.Roles = append(b.Roles, domain.RoleBatchEntry{Role: e.Role, Status: domain.RoleBatchStatus(e.Status), Kind: e.Kind, Draft: e.Draft, At: e.At})
+	}
+	if err := b.Validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &b, nil
+}
+
+// SaveRoleBatch replaces the product's batch record in one atomic write.
+func (s *FS) SaveRoleBatch(ctx context.Context, productID string, b domain.RoleBatch) error {
+	if err := b.Validate(); err != nil {
+		return err
+	}
+	path, err := s.roleBatchPath(productID)
+	if err != nil {
+		return err
+	}
+	rec := roleBatchRecord{MainContextDraft: b.MainContextDraft, StartedAt: b.StartedAt.UTC(), StartedBy: b.StartedBy, Roles: []roleBatchEntryRecord{}}
+	for _, e := range b.Roles {
+		er := roleBatchEntryRecord{Role: e.Role, Status: string(e.Status), Kind: e.Kind, Draft: e.Draft}
+		if e.At != nil {
+			at := e.At.UTC()
+			er.At = &at
+		}
+		rec.Roles = append(rec.Roles, er)
+	}
+	return writeJSON(path, rec)
 }

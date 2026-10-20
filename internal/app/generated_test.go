@@ -69,12 +69,15 @@ func generate(t *testing.T, svc *app.Service, actor string) app.DraftView {
 	return d
 }
 
+// approve records one approval and waits for the role instructions an
+// activation starts in the background.
 func approve(t *testing.T, svc *app.Service, actor, id string) app.DraftView {
 	t.Helper()
 	d, err := svc.ApproveDraft(ctx, actor, "bill", id)
 	if err != nil {
 		t.Fatalf("approve %s as %s: %v", id, actor, err)
 	}
+	svc.WaitForBackground()
 	return d
 }
 
@@ -100,7 +103,8 @@ func requireKind(t *testing.T, err error, kind ai.Kind) {
 	}
 }
 
-func draftIDs(t *testing.T, st *store.FS) []string {
+// draftIDs lists the stored drafts of a kind.
+func draftIDs(t *testing.T, st *store.FS, kind domain.DraftKind) []string {
 	t.Helper()
 	drafts, err := st.GeneratedDrafts(ctx, "bill")
 	if err != nil {
@@ -108,7 +112,9 @@ func draftIDs(t *testing.T, st *store.FS) []string {
 	}
 	ids := []string{}
 	for _, d := range drafts {
-		ids = append(ids, d.ID)
+		if d.Kind == kind {
+			ids = append(ids, d.ID)
+		}
 	}
 	return ids
 }
@@ -222,9 +228,16 @@ func TestMainContextDraftNeedsThePMAndTheSupervisor(t *testing.T) {
 		t.Fatal("a repeated approval has no effect")
 	}
 
+	if p := mainContextFor(t, f.svc, "marcus").OpenDraft.Permissions; !p.Activates || p.RoleInstructions == nil ||
+		p.RoleInstructions.Roles != 2 || p.RoleInstructions.Provider != "fake" {
+		t.Fatalf("the second approval carries the data notice for the role instructions it generates: %+v", p)
+	}
 	d = approve(t, f.svc, "marcus", "MCD-001")
 	if d.Status != domain.DraftApproved || d.Label != domain.LabelActive || !d.Active || d.ApprovedAt == nil {
 		t.Fatalf("PM and supervisor approve: %+v", d.DraftSummary)
+	}
+	if ri := d.RoleInstructions; ri == nil || !ri.Started || strings.Join(ri.Roles, " ") != "engineering-manager backend-developer" {
+		t.Fatalf("the approval that activates the main context starts role instructions: %+v", ri)
 	}
 	mc = mainContextFor(t, f.svc, "maya")
 	if mc.Active == nil || mc.Active.Draft != "MCD-001" || !mc.Active.Freshness.Current || len(mc.Active.Approvals) != 2 || mc.OpenDraft != nil {
@@ -242,8 +255,17 @@ func TestMainContextDraftNeedsThePMAndTheSupervisor(t *testing.T) {
 		}
 	}
 	events, _ := f.svc.Activity(ctx, "bill", app.ActivityFilter{Group: "context"})
-	if events[0].DraftID != "MCD-001" || events[0].Kind != domain.ActivityDocumentApproved {
-		t.Fatalf("events carry the draft ID: %+v", events[0])
+	found := false
+	for _, e := range events {
+		if e.Kind == domain.ActivityDocumentApproved {
+			found = true
+			if e.DraftID != "MCD-001" {
+				t.Fatalf("events carry the draft ID: %+v", e)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no %s event: %+v", domain.ActivityDocumentApproved, events)
 	}
 }
 
@@ -335,7 +357,7 @@ func TestFailedGenerationSavesNothing(t *testing.T) {
 			t.Fatalf("%+v: expected a failure", step)
 		}
 	}
-	if ids := draftIDs(t, f.st); len(ids) != 1 {
+	if ids := draftIDs(t, f.st, domain.DraftMainContext); len(ids) != 1 {
 		t.Fatalf("nothing is saved after a failure: %v", ids)
 	}
 	if mc := mainContextFor(t, f.svc, "maya"); mc.Active.Draft != "MCD-001" || mc.OpenDraft != nil {

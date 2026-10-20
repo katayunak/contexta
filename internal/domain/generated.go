@@ -10,12 +10,15 @@ import (
 	"time"
 )
 
-// Generated documents are written by an AI provider from approved context
-// and approved by people. Each generation result is one immutable draft;
-// approval turns a draft into a version, and the newest approved version is
-// the document's active version. What a draft is (active, superseded,
-// current, approvable) is always derived from the stored drafts and the
-// current catalog, never stored. See docs/04-ai-main-context.md.
+// Generated documents are written by an AI provider from approved context.
+// Each generation result is one immutable draft. A main-context draft is
+// approved by people, which turns it into a version; the newest approved
+// version is the active main context. Role instructions are derived from the
+// active main context and need no approval: they are stored once, as
+// generated, and are current while the main context they were built from is
+// active. What a draft is (active, superseded, current, approvable) is always
+// derived from the stored drafts and the current catalog, never stored. See
+// docs/04-ai-main-context.md.
 
 // DraftKind is the kind of document a draft belongs to.
 type DraftKind string
@@ -35,18 +38,29 @@ func (k DraftKind) Prefix() string {
 	return "MCD"
 }
 
-// DraftStatus is a draft's stored status. Approved drafts never change.
+// DraftStatus is a draft's stored status. Approved main-context drafts and
+// generated role instructions never change.
 type DraftStatus string
 
 const (
 	DraftReady    DraftStatus = "ready"
 	DraftApproved DraftStatus = "approved"
 	DraftRejected DraftStatus = "rejected"
+	// DraftGenerated is the only status of role instructions: they are
+	// published as generated, without approval.
+	DraftGenerated DraftStatus = "generated"
 )
 
-func (s DraftStatus) Valid() bool {
+// Valid reports whether the status exists for drafts of the kind.
+func (s DraftStatus) Valid(kind DraftKind) bool {
+	if kind == DraftRoleInstructions {
+		return s == DraftGenerated
+	}
 	return s == DraftReady || s == DraftApproved || s == DraftRejected
 }
+
+// Final reports whether a draft with this status may never be written again.
+func (s DraftStatus) Final() bool { return s == DraftApproved || s == DraftGenerated }
 
 // ApproverRole is the capacity in which a person approved a draft.
 type ApproverRole string
@@ -141,10 +155,36 @@ type DraftFindings struct {
 	StaleLinks    []Link
 }
 
-// DraftInputs record what a main-context draft was generated from.
+// DraftInputs record what a draft was generated from.
 type DraftInputs struct {
+	// Main context.
 	SourceFingerprint string // the rules engine's fingerprint
 	SourceRevision    int    // the rules engine's revision
+
+	// Role instructions. They are kept for traceability; freshness depends
+	// only on MainContext.Draft (see RoleInstructionsFreshness).
+	MainContext           *MainContextRef
+	MainContextSections   []SectionHash // the relevant sections (S) of that main context
+	RoleFingerprint       string
+	DependencyFingerprint string
+}
+
+// MainContextRef identifies the main-context version role instructions
+// were built from.
+type MainContextRef struct {
+	Draft             string
+	ContentHash       string
+	SourceFingerprint string
+	PromptVersion     string
+}
+
+// RoleTrigger is the activation that started a role-instruction
+// generation: the main context whose second approval made it active, or a
+// retry.
+type RoleTrigger struct {
+	MainContextDraft string
+	ApprovedBy       string // the person whose approval or retry started it; "contexta" after a restart
+	StartedAt        time.Time
 }
 
 type Usage struct {
@@ -185,6 +225,7 @@ type GeneratedDraft struct {
 	Approvals   []Approval
 	ApprovedAt  *time.Time
 	Rejection   *Rejection
+	Trigger     *RoleTrigger // role instructions only
 }
 
 // Validate checks a stored draft's invariants.
@@ -199,8 +240,19 @@ func (d GeneratedDraft) Validate() error {
 	if (d.Kind == DraftRoleInstructions) != (d.Role != "") {
 		errs.Add("role", "is required for role instructions only")
 	}
-	if !d.Status.Valid() {
-		errs.Addf("status", "%q is invalid", d.Status)
+	if !d.Status.Valid(d.Kind) {
+		errs.Addf("status", "%q is invalid for %s", d.Status, d.Kind)
+	}
+	if d.Kind == DraftRoleInstructions {
+		if len(d.Approvals) > 0 {
+			errs.Add("approvals", "role instructions are never approved")
+		}
+		if d.Inputs.MainContext == nil || !ValidItemID(d.Inputs.MainContext.Draft) {
+			errs.Add("inputs.mainContext", "is required for role instructions")
+		}
+		if d.Trigger == nil {
+			errs.Add("trigger", "is required for role instructions")
+		}
 	}
 	if (d.Status == DraftApproved) != (d.ApprovedAt != nil) {
 		errs.Add("approvedAt", "is set exactly when the draft is approved")
@@ -423,6 +475,11 @@ const (
 	LabelWaitingForApproval DraftLabel = "waiting_for_approval"
 	LabelDraftOutdated      DraftLabel = "draft_outdated"
 	LabelRejected           DraftLabel = "rejected"
+
+	// Role instructions: current while built from the active main context,
+	// outdated otherwise.
+	LabelCurrent  DraftLabel = "current"
+	LabelOutdated DraftLabel = "outdated"
 )
 
 // MainContextLabel labels a main-context draft. A ready draft that is not

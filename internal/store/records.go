@@ -79,6 +79,7 @@ type eventRecord struct {
 	ContributionID string    `json:"contributionId,omitempty"`
 	FeatureID      string    `json:"featureId,omitempty"`
 	DraftID        string    `json:"draftId,omitempty"`
+	Role           string    `json:"role,omitempty"`
 	Summary        string    `json:"summary"`
 }
 
@@ -292,6 +293,7 @@ func (s *FS) AppendEvent(ctx context.Context, productID string, e domain.Activit
 		ContributionID: e.ContributionID,
 		FeatureID:      e.FeatureID,
 		DraftID:        e.DraftID,
+		Role:           e.Role,
 		Summary:        e.Summary,
 	})
 	if err != nil {
@@ -347,6 +349,7 @@ func (s *FS) Events(ctx context.Context, productID string) ([]domain.ActivityEve
 			ContributionID: rec.ContributionID,
 			FeatureID:      rec.FeatureID,
 			DraftID:        rec.DraftID,
+			Role:           rec.Role,
 			Summary:        rec.Summary,
 		})
 	}

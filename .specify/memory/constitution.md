@@ -25,23 +25,32 @@ use it (VII).
 Rationale: Contexta is only useful if people and AI assistants can trust that what they read
 is decided and current. One leak of unapproved content breaks that trust everywhere.
 
-### II. AI Drafts, People Approve
+### II. AI Drafts, People Approve the Main Context
 
-- AI output is a draft until the required people approve it: the Product Manager and the
-  supervisor for the main context, as two distinct person IDs. A draft never becomes active
-  by itself.
+- The AI-written main context is a draft until the Product Manager and the supervisor approve
+  it, as two distinct person IDs. A main-context draft never becomes active by itself.
+- Role instructions are derived from the approved, active main context and MUST NOT require an
+  approval of their own. They are generated automatically, in the background, for every role
+  with approved context when a main context is approved and becomes active, and when a product
+  lead retries roles that failed. A result that passes the answer checks is published as
+  generated, and only while the main context it was built from is still active.
 - AI MUST NOT change an item, settle a conflict, fill a gap or state facts, numbers or names
   that its cited items do not contain. Every AI-written paragraph or entry cites its sources.
 - Contexta MUST check every answer (structure, citations, only the items sent) and MUST NOT
-  save a failing one. Warnings for suspect content are kept with the draft.
-- AI runs only when an allowed person asks for it. Content is never regenerated
-  automatically; freshness is derived on every read and shown with its reasons.
-- Approved drafts are immutable. An outdated active version is labelled outdated and is never
-  silently replaced by an older version.
+  save a failing one. Warnings for suspect content are kept with the document.
+- AI runs only when an allowed person asks for it, or as the direct consequence of the approval
+  that activates a main context. Content is never regenerated on merges or any other change;
+  freshness is derived on every read and shown with its reasons.
+- Role instructions are current only while they were built from the active main context. A
+  newer active main context outdates them and starts their regeneration.
+- Approved main-context drafts and generated role instructions are immutable. An outdated
+  document is labelled outdated and is never silently replaced by an older version.
 - Providers sit behind `ai.Provider`. Adding a provider MUST NOT require a vendor SDK when
   plain `net/http` is enough.
 
 Rationale: AI makes writing context cheap, but only people may decide what the product is.
+People decide once, on the main context; role instructions only restate that approved
+decision for one role, so a second approval would add work without adding a decision.
 Citations and checks keep every AI sentence verifiable.
 
 ### III. Deterministic, Explainable Rules Engine
@@ -80,7 +89,9 @@ misled about what is connected.
   to an AI provider: never drafts, pending, rejected or feature-branch work, reviews,
   activity, or people's names or emails.
 - Generating MUST show a data notice (provider, model, item count) first, including the
-  provider's data-use terms where they apply.
+  provider's data-use terms where they apply. For automatic role instructions, the notice
+  (provider, model, number of roles) is part of the confirmation of the approval that starts
+  them, and of Retry failed roles.
 
 Rationale: product context is confidential. A single leaked key or prompt is a breach that no
 feature can justify.
@@ -92,8 +103,10 @@ feature can justify.
   approvals are verified.
 - Permissions, distinct person IDs and approvability are enforced by the server. The
   frontend shows the server's decision and never makes its own.
-- Labels and copy MUST state only what is true: for example, no wording may imply that AI
-  content regenerates automatically.
+- Labels and copy MUST state only what is true: no wording may imply that the main context
+  regenerates automatically. Role instructions MUST say that they are "AI-written from the
+  approved main context MCD-…; not reviewed by a person" and that they are regenerated when a
+  new main context becomes active. They MUST NOT claim human review.
 - Shared deployment MUST NOT happen before the production-readiness gate
   (`docs/04-ai-main-context.md`, section 13) is met: verified sign-in, authorization and
   approvals on that identity, TLS, AI data terms approved for the data, and one instance per
@@ -117,8 +130,9 @@ approval in it meaningless.
   them. Unrelated items and sections are left out. AI-written entries are short and
   imperative, within limits the spec sets and the answer checks enforce.
 - Every export starts with YAML frontmatter that states what the file is (`contexta`,
-  `format`), the product and role, its `source` (`ai-approved` or `rules-engine`), its
-  freshness with reasons, and `identity`. A JSON manifest lets a script check whether a
+  `format`), the product and role, its `source` (`ai-approved` for the main context,
+  `ai-generated` for role instructions with `reviewed: false` and `generated_from`, or
+  `rules-engine`), its freshness with reasons, and `identity`. A JSON manifest lets a script check whether a
   committed export is still current. Changing an export's structure or frontmatter MUST bump
   its `format` and update the docs that describe it.
 - Every entry cites item IDs, and every cited item is listed under Sources with its version,
@@ -126,8 +140,9 @@ approval in it meaningless.
 - Every role export carries Contexta's fixed rule for missing, ambiguous or contradictory
   information: don't guess, stop and ask, never pick between sources that disagree, treat
   assumptions as unconfirmed, and ask for a current export when the file is outdated.
-- Every role always has usable output. With no approved AI document, or with AI off, the
-  deterministic rules-engine role view is exported and labelled as such.
+- Every role always has usable output. Without current role instructions (no approved
+  main context yet, generating, failed, or AI off), the deterministic rules-engine role view
+  is exported, labelled as such, with the reason.
 - Output is plain Markdown that any coding agent can read. It MUST NOT depend on one agent
   vendor's file format or features.
 - Exports are files people download or copy, commit next to their code and reference from
@@ -194,4 +209,4 @@ decision.
   after design. Every review checks the change against these principles. A deviation needs a
   written justification in the plan's Complexity Tracking, or an amendment first.
 
-**Version**: 1.1.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-19
+**Version**: 2.0.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-19

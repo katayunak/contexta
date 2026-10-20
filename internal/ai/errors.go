@@ -58,6 +58,10 @@ func newError(kind Kind, format string, args ...any) *Error {
 	return &Error{Kind: kind, Message: fmt.Sprintf(format, args...)}
 }
 
+// MessageFor is the client message of a failure kind, for failures that
+// reach people later than a request, such as background role instructions.
+func MessageFor(k Kind) string { return Fail(k).Message }
+
 // Disabled is the error for generation while AI is off.
 func Disabled() *Error {
 	return newError(KindDisabled, "AI generation is off. An administrator can turn it on with CONTEXTA_AI_PROVIDER (see the README).")

@@ -57,11 +57,12 @@ func newAIAPI(t *testing.T, p ai.Provider, logs io.Writer) (*apiClient, http.Han
 		clock = clock.Add(time.Minute)
 		return clock
 	}), app.WithAI(p, 5*time.Second), app.WithAIRetryDelay(0), app.WithLogger(logger))
+	t.Cleanup(svc.Close)
 	if err := svc.Check(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	h := httpapi.New(svc, httpapi.Meta{Version: "test", Storage: httpapi.StorageMeta{Mode: "local"}}, logger)
-	return &apiClient{t: t, handler: h}, h
+	return &apiClient{t: t, handler: h, svc: svc}, h
 }
 
 type aiErrorResponse struct {
@@ -192,6 +193,7 @@ func TestDraftWorkflowOverHTTP(t *testing.T) {
 	if d := decode[app.DraftView](t, rec); rec.Code != http.StatusOK || d.Status != "approved" || !d.Active {
 		t.Fatalf("PM and supervisor approve: %d %+v", rec.Code, d.DraftSummary)
 	}
+	api.svc.WaitForBackground() // the role instructions the activation started
 	mc := decode[app.MainContextView](t, api.do("GET", "/api/products/bill/main-context", "maya-chen", ""))
 	if mc.Active == nil || mc.Active.Draft != "MCD-001" || !mc.Active.Freshness.Current || mc.OpenDraft != nil || mc.Generate == nil || !mc.Generate.Allowed {
 		t.Fatalf("main context: %+v %+v %+v", mc.Active, mc.OpenDraft, mc.Generate)
@@ -356,5 +358,75 @@ func TestGenerationOutlivesTheServerTimeouts(t *testing.T) {
 	if resp.StatusCode != http.StatusCreated {
 		body, _ := io.ReadAll(resp.Body)
 		t.Fatalf("expected 201 after the server timeouts, got %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestRoleInstructionsOverHTTP(t *testing.T) {
+	api, _ := newAIAPI(t, ai.NewFake(), nil)
+	if rec := api.do("POST", generatePath, "maya-chen", ""); rec.Code != http.StatusCreated {
+		t.Fatalf("generate: %d %s", rec.Code, rec.Body.String())
+	}
+	const path = "/api/products/bill/role-instructions"
+	expectError(t, api.do("POST", path+"/retry", "maya-chen", ""), http.StatusConflict, "conflict")
+	api.do("POST", "/api/products/bill/generated/MCD-001/approve", "maya-chen", "")
+	rec := api.do("POST", "/api/products/bill/generated/MCD-001/approve", "marcus-lee", "")
+	d := decode[app.DraftView](t, rec)
+	if rec.Code != http.StatusOK || d.RoleInstructions == nil || !d.RoleInstructions.Started || len(d.RoleInstructions.Roles) == 0 {
+		t.Fatalf("the activation answers with the roles queued: %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"roleInstructions":{"started":true,"roles":[`) {
+		t.Fatalf("roleInstructions in the response: %s", rec.Body.String())
+	}
+	api.svc.WaitForBackground()
+
+	expectError(t, api.do("GET", path, "", ""), http.StatusUnauthorized, "unauthenticated")
+	expectError(t, api.do("GET", path, "noah-kim", ""), http.StatusForbidden, "forbidden")
+	rec = api.do("GET", path, "lena-park", "")
+	v := decode[app.RoleInstructionsView](t, rec)
+	if rec.Code != http.StatusOK || v.MainContext == nil || v.MainContext.Draft != "MCD-001" || v.Identity != "simulated" || len(v.Roles) != 9 {
+		t.Fatalf("role instructions: %d %+v", rec.Code, v)
+	}
+	var backend app.RoleInstructionsRow
+	for _, r := range v.Roles {
+		if r.Role == "backend-developer" {
+			backend = r
+		}
+	}
+	if backend.Status != "current" || backend.Draft == "" || backend.BuiltFrom != "MCD-001" {
+		t.Fatalf("the backend developer has current instructions: %+v", backend)
+	}
+
+	expectError(t, api.do("POST", path+"/retry", "daniel-okafor", ""), http.StatusForbidden, "forbidden")
+	expectError(t, api.do("POST", path+"/retry", "maya-chen", ""), http.StatusConflict, "conflict")
+	expectError(t, api.do("POST", "/api/products/bill/generated/"+backend.Draft+"/approve", "marcus-lee", ""), http.StatusConflict, "conflict")
+	expectError(t, api.do("POST", "/api/products/bill/generated/"+backend.Draft+"/reject", "marcus-lee", `{"feedback":"No."}`), http.StatusConflict, "conflict")
+	if rec := api.do("GET", "/api/products/bill/generated/"+backend.Draft, "lena-park", ""); rec.Code != http.StatusOK ||
+		!strings.Contains(rec.Body.String(), `"status":"generated"`) || !strings.Contains(rec.Body.String(), "not reviewed by a person") {
+		t.Fatalf("one role's instructions: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = api.do("GET", "/api/products/bill/exports/roles/backend-developer.md", "lena-park", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "source: ai-generated\ndraft: "+backend.Draft+"\nreviewed: false\ngenerated_from: MCD-001\n") {
+		t.Fatalf("the role export: %d\n%s", rec.Code, rec.Body.String())
+	}
+	if rec := api.do("GET", "/api/products/bill/exports/roles/backend-developer.md?draft="+backend.Draft, "lena-park", ""); rec.Code != http.StatusOK {
+		t.Fatalf("a specific version: %d", rec.Code)
+	}
+	expectError(t, api.do("GET", "/api/products/bill/exports/roles/backend-developer.md?draft=MCD-001", "lena-park", ""), http.StatusNotFound, "not_found")
+}
+
+func TestRetryWithAIOffOverHTTP(t *testing.T) {
+	api := newAPI(t)
+	expectError(t, api.do("POST", "/api/products/bill/role-instructions/retry", "maya-chen", ""), http.StatusServiceUnavailable, "ai_disabled")
+	expectError(t, api.do("POST", "/api/products/bill/role-instructions/retry", "daniel-okafor", ""), http.StatusForbidden, "forbidden")
+	rec := api.do("GET", "/api/products/bill/role-instructions", "daniel-okafor", "")
+	v := decode[app.RoleInstructionsView](t, rec)
+	if rec.Code != http.StatusOK || v.AI.Enabled || v.MainContext != nil || v.Retry.Allowed {
+		t.Fatalf("with AI off every role shows its rules-engine view: %d %+v", rec.Code, v)
+	}
+	for _, r := range v.Roles {
+		if r.Status != "none" && r.Status != "no_context" {
+			t.Fatalf("no role has instructions: %+v", r)
+		}
 	}
 }

@@ -1,6 +1,8 @@
 # Proposal: AI main context and role instructions (first version)
 
-Status: **approved; M6, M7 and M8 implemented** on branch `feature/ai-main-context` (from `main`, which has M1–M5), M8 waiting for review. M9 and M10 are not started.
+Status: **approved; M6, M7 and M8 implemented and merged** (`main` at `6b1b6ca`). M9 implemented on `feature/role-instructions`, waiting for review; M10 not started.
+
+**Revision 2026-10-19 (approved 2026-10-19), M9 and M10:** role instructions are **generated automatically** for every role with approved context when a main context is approved and becomes active, and they need **no approval**: they are derived from a main context the PM and the supervisor already approved. They are outdated exactly when a newer main context becomes active, which also starts their regeneration. This replaces the earlier role-instruction approval, generate-on-demand and selective-freshness rules in sections 1–3, 6–12, 14 and 15. It needs the constitution amendment to v2.0.0 (Principles II, VI and VII).
 
 M7 notes: "Capabilities" is written by the rules engine, so the AI writes "In short" and every other covered section. Generating with no approved context is refused with 409. `GET …/main-context` adds `generate` (whether the acting person may generate now, and why not). A canceled generation is logged as status 499 with no body.
 
@@ -8,10 +10,12 @@ M8 notes: the Overview is computed for the acting person, like `GET …/main-con
 
 Found with a real model (`gemini-3.8-flash`): Gemini refuses the main-context schema with "invalid argument" when its nested arrays state lengths (`minItems`, `maxItems`) alongside the ID `enum`s. The schema now keeps only the enums, and the answer checks enforce every length, as they did before. `gemini-2.5-flash` is no longer offered to new keys.
 
+M9 notes: the AI may leave a role-instructions section empty when nothing in the context belongs there, except "Role and scope"; the file then says "Nothing in the approved context for this role." An entry cites at most 10 items. The "only out-of-scope citations" warning means an entry that cites only main-context items outside the role's context and dependencies. The batch lists only roles with context; a role that loses its context before its turn is dropped from it. A newer activation also cancels the generation in flight, besides discarding its result. When your approval would make a draft active, its permissions carry `activates` and the data notice for the role instructions (`roleInstructions`: provider, model, number of roles). In the manifest, a role's `status` is its label from section 3, so a role without context is now `no_context` instead of `none`. Events about a batch (`role_instructions_started`, `generation_failed`) carry the main-context draft ID; `role_instructions_generated` carries the RID; both carry the role. Restart recovery also retries roles that failed, since they have no instructions for the active main context. Exports keep `format: 1`, as in section 7.
+
 Contexta produces two **derived documents** from approved, merged context:
 
 1. **Main context**: one readable view of the whole product, written by AI and approved by the Product Manager and the supervisor.
-2. **Role instructions**: a short instruction file for a coding agent working for one role (Backend, Frontend, iOS, Android, QA, …). It is derived from the relevant parts of the approved main context and from that role's approved context. It is approved by the supervisor and a second person.
+2. **Role instructions**: a short instruction file for a coding agent working for one role (Backend, Frontend, iOS, Android, QA, …). It is derived from the relevant parts of the approved main context and from that role's approved context. It is generated automatically, without a separate approval, whenever a main context is approved and becomes active.
 
 Approved context items stay the only source of truth. Both documents cite the items they come from, record exactly what they were built from, show automatically when they are outdated, and can be exported as Markdown. Neither ever changes an item.
 
@@ -24,14 +28,14 @@ Role instructions are **not** the M4 "agent instructions". Those tell an agent h
 - **Rules-engine view:** only covered sections are shown, with a coverage count, and the view can be exported (labelled as the rules-engine view).
 - **`internal/ai`:** a provider interface with `gemini` and `fake`.
 - **Main-context drafts:** checked, versioned, approved by the PM and the supervisor, and exported.
-- **Role-instruction drafts:** generated on demand for one role from the relevant inputs only, approved by two people, and exported.
-- **Status of every document:** whether it is active, current, outdated, waiting for approval, rejected or superseded. The deterministic fallback is used when nothing is approved.
+- **Role instructions:** generated automatically for every role with approved context when a main context becomes active, from the relevant inputs only, published without a separate approval, and exported.
+- **Status of every document:** for the main context, whether it is active, current, outdated, waiting for approval, rejected or superseded; for role instructions, whether they are current, outdated, generating, failed or missing. The deterministic fallback is used when there is no approved main context or no current role instructions.
 - **Honest identity labelling:** approvals record simulated identities, and this is stated in the UI and in exports.
 
 **Non-goals in this version**
 
 - Authentication. It is a **production-readiness gate** (section 13), not part of M6–M10.
-- Automatic generation on merge, or background jobs.
+- Automatic generation on merge or on any other change. The only automatic generation is role instructions, started by the approval that makes a main context active. It runs in the background inside the server process; there is no job system.
 - Regenerating only changed sections, prompt caching, token optimization, splitting large input.
 - AI-based conflict detection; the rules engine's conflict detection is used.
 - Providers other than Gemini.
@@ -42,15 +46,15 @@ Role instructions are **not** the M4 "agent instructions". Those tell an agent h
 
 | # | Topic | Decision |
 |---|---|---|
-| 1 | AI inside Contexta | "AI drafts, people approve." AI output is a draft until approved, and never changes an item. |
+| 1 | AI inside Contexta | "AI drafts, people approve." The main context is a draft until approved. Role instructions are derived from that approved main context and need no approval of their own (decision 5). AI output never changes an item. |
 | 2 | Source of truth | Approved, merged, active items. Drafts, pending reviews, contributions awaiting merge, rejected and archived work, and feature-branch work are never sent to the AI. |
-| 3 | When the AI runs | Only when an allowed person clicks Generate. **Status** updates automatically; **content** never does. |
+| 3 | When the AI runs | **Main context:** only when the PM or the supervisor clicks Generate. **Role instructions:** automatically, for every role with approved context, when a main context is approved and becomes active; and when a lead retries roles that failed. Nothing is generated on merges or other changes. **Status** updates automatically. |
 | 4 | Main-context approval | The PM **and** the supervisor: two different person IDs. |
-| 5 | Role-instruction approval | The supervisor **and** one other person ID: a member holding the target role, or the PM. No person ID counts twice. |
+| 5 | Role-instruction approval | **None.** They are derived from a main context the PM and the supervisor approved, so approving them again would be redundant. They are published as generated and labelled "AI-written from the approved main context MCD-…; not reviewed by a person". The answer checks still apply: a failing answer is never saved. |
 | 6 | Identity | Local MVP: approvals are recorded against the "acting as" person, a simulated identity. Contexta enforces distinct person IDs and role permissions, and states that this does **not** prove two people approved. Verified sign-in is required before shared use (section 13). |
 | 7 | Versions | Drafts are immutable once approved. Several versions may have been approved over time; exactly one per document is **active**, chosen by a fixed rule (section 3). |
-| 8 | Freshness | Computed on every read from recorded inputs. Main context: its source fingerprint. Role instructions: their own inputs plus the hashes of the main-context sections relevant to them. Unrelated changes don't outdate a role. |
-| 9 | Generating or approving role instructions | Only from the **active** main context, while it is **current**. |
+| 8 | Freshness | Computed on every read from recorded inputs. Main context: its source fingerprint. Role instructions: **current** while they were built from the active main context, **outdated** as soon as a newer main context becomes active (which also starts their regeneration). They show the active main context's own freshness next to theirs. |
+| 9 | Building role instructions | Only from the **active** main context. A result is saved only if the main context it was built from is still the active one. |
 | 10 | Conflicts | The rules engine's conflict detection only. Conflicts never block approval; they are shown as unresolved. |
 | 11 | Without an approved document | The rules engine's deterministic view is shown and exported, labelled "Rules-engine view (not an approved AI document)". |
 | 12 | Export | Markdown with YAML frontmatter, plus a JSON manifest. Approved content is exported exactly as approved. |
@@ -60,7 +64,7 @@ Role instructions are **not** the M4 "agent instructions". Those tell an agent h
 
 ## 3. Versions, approval, activity and freshness
 
-These definitions apply in every section below, for both kinds of document. A **document** is the main context, or the role instructions for one role.
+A **document** is the main context, or the role instructions for one role. The definitions and labels below apply to the **main context**. Role instructions have no approvals; their statuses are listed at the end of this section and defined in section 6.
 
 - **Draft.** One generation result, stored as one file, with an ID such as `MCD-004` or `RID-002`.
 - **Stored status:** `ready`, `approved` or `rejected`.
@@ -89,6 +93,17 @@ These definitions apply in every section below, for both kinds of document. A **
 | **Rejected** (feedback) | It was rejected |
 
 Superseded and older drafts appear only in the history.
+
+**What people see for one role's instructions** (section 6):
+
+| Label | When |
+|---|---|
+| **Current** (built from MCD-…) | Generated from the active main context. The active main context's own label is shown next to it |
+| **Generating…** | A newer main context became active and this role's instructions are being generated |
+| **Failed** (error kind) | The generation for the active main context failed; a lead can retry |
+| **Outdated** (built from MCD-…) | Built from an earlier main context; regeneration is pending, running or failed |
+| **No approved context** | The role's context (R) is empty, so nothing is generated |
+| **None** (rules-engine view) | No main context has been approved yet, or AI is off |
 
 ## 4. AI provider
 
@@ -228,12 +243,10 @@ Relevance across roles comes from relationships and role guides. An item outside
 
 ### Workflow
 
-1. Anyone allowed (section 7) picks a role on the **Role instructions** page and clicks **Generate**.
-2. **Preconditions:**
-   - an active main context exists and is **current**;
-   - R is not empty ("No approved context for iOS Developer yet"); and
-   - no generation is running for the product.
-3. **Gemini receives only:**
+1. **Trigger.** The PM or the supervisor gives the second approval of a main-context draft, and it becomes the active version. Before confirming, that approver sees the data notice (section 11): "Approving makes this the active main context and generates instructions for N roles with <provider> <model>."
+2. **Which roles.** Every role defined in the product (the templates and custom roles) whose role context R is not empty. Roles with an empty R are listed as "No approved context". With AI off, nothing is generated and every role shows its rules-engine view.
+3. **In the background.** The approval response returns at once. Contexta then generates the roles **one at a time**, in the product's role order, outside the lock. It holds the product's generation flag, so a main-context generation started meanwhile gets 409 ("role instructions are being generated").
+4. **The AI receives only:**
    - the product's name and brief, and the capabilities of the R and D items;
    - the text of the sections in S, with their citations;
    - R and D in full, with how each D item relates to R;
@@ -241,8 +254,9 @@ Relevance across roles comes from relationships and role guides. An item outside
    - the rules: only what matters to this role; short, imperative entries; cite every entry; invent nothing; never resolve a conflict; when something is missing or unclear, tell the agent to ask.
 
    Unrelated main-context sections are not sent.
-4. The same size check, generation and answer checks run as for the main context. **Allowed citations:** R, D, and the items cited in S.
-5. The draft is saved as `ready` (possibly **Draft outdated** if inputs changed meanwhile).
+5. **Checks.** The same size check, generation and answer checks run as for the main context. **Allowed citations:** R, D, and the items cited in S. A failing answer is never saved; the role shows **Failed**.
+6. **Saving.** Under the lock, Contexta checks that the main context the result was built from is **still the active version**. If it is, the result is saved as `RID-…` with status `generated`. If not, the result is discarded, because the newer activation started its own generation.
+7. **Failures and recovery** (section 11). A failed role doesn't stop the others, except when the failure affects every request (AI disabled, misconfigured, quota exhausted). The PM or the supervisor can **Retry failed roles**. After a restart, roles that have no instructions for the active main context are generated again in the background.
 
 ### Output structure
 
@@ -273,36 +287,13 @@ A role-instruction draft records:
 - **`dependencyFingerprint`:** D's IDs, versions and hashes, and the links between R and D.
 - **`sources`:** every item in R, in D and cited in S, with version, content hash and scope (`role`, `dependency` or `main_context_section`).
 
-### Freshness (selective, deterministic)
+### Freshness
 
-A role-instruction draft or version is **current** only when **all** of these hold. The checks run against the current items and the **current active main context**:
+Role instructions are **current** when their recorded `mainContext.draft` **is the active main-context version**. They are **outdated** when a newer main context has become active. That is exactly the moment their regeneration starts, so an outdated role is either **Generating…** or **Failed**.
 
-1. The role fingerprint is unchanged. This catches an R item changed, archived or added, and a change to the role's guide categories or platform.
-2. The dependency fingerprint is unchanged.
-3. Every recorded source item has the same version and hash and is still active.
-4. The **relevance is comparable**: the active main context uses the same prompt version, and therefore the same section format, as the recorded one.
-5. S, recomputed against the active main context, is the **same set of section IDs**, and each has the **same section hash** as recorded.
-
-If any check fails, it is outdated, with reasons such as "Role context: DB-001 v1 → v2", "Main context section Backend changed (MCD-004 → MCD-006)", "QA and acceptance is now relevant", "Can't compare with main context MCD-006 (different format)". **When relevance can't be established, the answer is outdated.**
-
-**Consequences**
-
-- A newer main context whose changes are all in **unrelated** sections leaves role instructions current: their sections hash the same. Nothing has to be regenerated.
-- A newer main context that **rewrites a relevant section**, even with the same meaning, outdates them. Contexta compares hashes, not meaning. That is conservative on purpose.
-- Changing the active main context can never make role instructions look current when their relevant text changed.
-
-**Generating and approving.** Role instructions can be **generated or approved only from the active main context while it is current**.
-
-A draft is **approvable** when all of these hold:
-
-- it is `ready` and not superseded;
-- its recorded `mainContext` **is the active version**, and that version is **current**;
-- the draft is current by the five checks above; and
-- the approval rules in section 7 are met.
-
-This does not contradict the selective rule. Approval certifies that the instructions were built from the active, fully current main context; freshness afterwards only asks whether anything the role depends on changed.
-
-When unrelated content is merged, the main context becomes outdated. That blocks **new** role-instruction approvals until a current main context is approved, but it does **not** outdate existing role instructions.
+- Nothing else outdates role instructions on its own: merges, archiving or guide changes do not. When those change approved context, the **active main context** becomes outdated (section 5), and every role shows that next to its own label: "Built from MCD-004 · the main context is outdated: DB-001 v1 → v2". Role instructions follow when the PM and the supervisor approve a new main context.
+- Contexta never falls back to role instructions built from an older main context and presents them as current. Exports use the rules-engine role view until the new ones exist (section 7).
+- The recorded inputs (role and dependency fingerprints, section hashes, sources) are kept for traceability and are shown on the role's page. They don't decide freshness.
 
 ## 7. Approval, identity and export
 
@@ -311,17 +302,19 @@ When unrelated content is merged, the main context becomes outdated. That blocks
 | Action | Main context | Role instructions for role `r` |
 |---|---|---|
 | View drafts, versions, history | Every product member | Every product member |
-| Generate | PM, supervisor | PM, supervisor, members holding `r` |
-| Approve | PM **and** supervisor | Supervisor **and** one other person ID: a member holding `r`, or the PM |
-| Reject (feedback required) | PM or supervisor | Anyone who may approve it |
+| Generate | PM, supervisor | Automatic, when a main context becomes active |
+| Retry failed or missing roles | n/a | PM, supervisor |
+| Approve | PM **and** supervisor | None (decision 5) |
+| Reject (feedback required) | PM or supervisor | None |
 | Export | Every product member | Every product member |
 
-**Approval rules**
+**Approval rules** (main context)
 
 - Approvals are recorded per **person ID**, and one person ID counts once. A supervisor who also holds `r` can't be both approvals, and approving twice changes nothing.
 - Each approval is checked **under the lock**: approvable (sections 5 and 6), the approver is allowed, and the approver hasn't approved yet. Otherwise the response is 409 or 403, with the reason.
 - A rejected draft keeps any approval recorded before the rejection, as history. It can never be approved.
-- Nothing is approved or published automatically. A failed, rejected, superseded or outdated draft never becomes the active version.
+- Nothing is approved automatically. A failed, rejected, superseded or outdated main-context draft never becomes the active version.
+- Role instructions are **published automatically, without approval**, as soon as they pass the answer checks, and only while the main context they were built from is active (decision 5).
 
 **Identity in the local MVP**
 
@@ -349,13 +342,13 @@ contexta: role-instructions          # or main-context
 format: 1
 product: recharge
 role: backend-developer
-source: ai-approved                  # or rules-engine
+source: ai-generated                 # role instructions: ai-generated or rules-engine; main context: ai-approved or rules-engine
 draft: RID-002
-active: true                         # false when an earlier version is exported explicitly
+reviewed: false                      # role instructions are not reviewed by a person (decision 5)
+generated_from: MCD-004              # the approved main context they were built from
 freshness: current                   # computed at export time: current | outdated
 outdated_reasons: []
-approved_by: [lucas-meyer (supervisor), amara-nwosu (Product Manager)]
-approved_at: 2026-10-21T09:30:00Z
+main_context_freshness: current      # the active main context's own freshness, with its reasons when outdated
 identity: simulated                  # "acting as" without sign-in; see the production-readiness gate
 main_context: { draft: MCD-004, content_hash: 5be1…, source_fingerprint: 9f2c… }
 main_context_sections: [{ id: backend, hash: 77d0… }, { id: engineering, hash: 0a3f… }]
@@ -368,11 +361,11 @@ exported_at: 2026-10-22T08:00:00Z
 
 | Case | Main-context export | Role-instructions export |
 |---|---|---|
-| Active · current | The approved Markdown, exactly as approved | The same |
-| Active · outdated | The same, with `freshness: outdated`, the reasons, and a warning line added at the top | The same |
-| An earlier version, requested with `?draft=` | Its Markdown, `active: false`, a **Superseded** warning at the top, and its own freshness | The same |
-| None approved | The **rules-engine view**, `source: rules-engine`, titled "Rules-engine view (not an approved AI document)" | The **rules-engine role view**: R and D with summaries and facts, F, and the fixed "missing or contradictory" text, labelled the same way |
-| AI off or unavailable | Exactly as above; only generation is unavailable | The same |
+| Active · current | The approved Markdown, exactly as approved | **Current:** the generated Markdown, exactly as generated, `source: ai-generated`, `reviewed: false` |
+| Active · outdated | The same, with `freshness: outdated`, the reasons, and a warning line added at the top | The current role instructions, with `main_context_freshness: outdated`, its reasons, and a warning line at the top |
+| An earlier version, requested with `?draft=` | Its Markdown, `active: false`, a **Superseded** warning at the top, and its own freshness | Its Markdown, `freshness: outdated`, with a warning naming the main context it was built from |
+| No current document | None approved: the **rules-engine view**, `source: rules-engine`, titled "Rules-engine view (not an approved AI document)" | Generating, failed, no approved main context, or none yet: the **rules-engine role view** (R and D with summaries and facts, F, and the fixed "missing or contradictory" text), with a line saying why |
+| AI off or unavailable | Exactly as above; only generation is unavailable | The rules-engine role view, unless role instructions for the active main context already exist |
 
 Exports are downloads only. The README suggests committing them, for example under `docs/contexta/`, and referencing them from `AGENTS.md` or `CLAUDE.md` by hand.
 
@@ -383,14 +376,16 @@ Still files, no database:
 ```
 .contexta/products/<id>/main-context.json        unchanged: the rules engine's record and fingerprint
 .contexta/products/<id>/generated/MCD-001.json   main-context drafts
-.contexta/products/<id>/generated/RID-001.json   role-instruction drafts
+.contexta/products/<id>/generated/RID-001.json   role instructions (status generated)
+.contexta/products/<id>/role-instructions.json    the latest role-instruction batch: which roles are pending, generated or failed
 ```
 
 IDs come from the existing `domain.NextID` and are never reused. There is one file per draft, never deleted. Each holds:
 
 ```
 id, kind (main_context | role_instructions), role (role instructions only)
-status            ready | approved | rejected                      stored; approved drafts never change
+status            main context: ready | approved | rejected        stored; approved drafts never change
+                  role instructions: generated                    stored once, never changed
 createdAt, createdBy
 inputs            main context:      sourceFingerprint, sourceRevision
                   role instructions: mainContext {draft, contentHash, sourceFingerprint, promptVersion},
@@ -403,24 +398,29 @@ generation        provider, model, modelVersion, promptVersion, usage, durationM
 answer            the checked JSON from the AI
 warnings          [{entry, kind, message}]
 markdown          the rendered document, as reviewed and exported
-approvals         [{personId, as: product_manager | supervisor | role_member, at}]
-approvedAt        set with the second valid approval
-rejection         {personId, at, feedback}
+approvals         main context only: [{personId, as: product_manager | supervisor, at}]
+approvedAt        main context only: set with the second valid approval
+rejection         main context only: {personId, at, feedback}
+trigger           role instructions only: {mainContextDraft, approvedBy, startedAt} the activation that started the generation
 ```
 
-**Derived on read, never stored:** active version, superseded, freshness and reasons, approvable.
+**Derived on read, never stored:** active version, superseded, freshness and reasons, approvable; for each role, its current role instructions (the latest `RID` built from the active main context).
+
+**The batch record** (`role-instructions.json`) holds `{mainContextDraft, startedAt, startedBy, roles: [{role, status: pending | generated | failed, kind, draft, at}]}` for the latest activation only. It is written atomically when the batch starts and after each role. It is authoritative for **Generating…** and **Failed**; the `RID` files are authoritative for content. Restart recovery and Retry failed roles read it. Events stay supplementary.
 
 Every change, whether a draft is created, approved or rejected, is a **single-file write**. The approval state never depends on another file.
 
 **Events** carry the draft ID:
 
-- `generated_draft_created`
-- `generation_failed`
+- `generated_draft_created` (main context)
+- `generation_failed` (with the role, for role instructions)
 - `generated_draft_approved` (one per approval)
 - `generated_draft_rejected`
 - `generated_document_approved`
+- `role_instructions_started` (the activation, the main-context draft ID and the number of roles)
+- `role_instructions_generated` (one per role, with the `RID`)
 
-**Prompts** are embedded and versioned: `internal/ai/prompts/main-context-v1.md` and `role-instructions-v1.md`. The prompt version is part of the relevance comparison (section 6, check 4).
+**Prompts** are embedded and versioned: `internal/ai/prompts/main-context-v1.md` and `role-instructions-v1.md`. The prompt version is recorded in every draft.
 
 ## 9. API
 
@@ -429,17 +429,17 @@ Every change, whether a draft is created, approved or rejected, is a **single-fi
 | `GET /api/ai` | `{enabled, provider, model}`; never keys or URLs |
 | `GET /api/products/{p}/main-context` | Unchanged, plus `coverage`, `active` (draft, approvals, freshness, reasons), `openDraft` (ID, label from section 3, approvals, what you may do) and `identity: "simulated"` |
 | `POST /api/products/{p}/main-context/drafts` | Generate the main context |
-| `GET /api/products/{p}/role-instructions` | Every role: R empty or not, active version and freshness, open draft, and whether it can be generated now (with the reason) |
-| `POST /api/products/{p}/roles/{role}/instructions/drafts` | Generate role instructions |
+| `GET /api/products/{p}/role-instructions` | Every role: its label from section 3, the `RID` and the main context it was built from, the failure kind when failed, and the active main context's freshness |
+| `POST /api/products/{p}/role-instructions/retry` | PM or supervisor: generate, in the background, every role that failed or has no instructions for the active main context. `202` with the roles queued; `409` when a generation is running, no main context is active, or nothing needs generating; `503 ai_disabled` when AI is off |
 | `GET /api/products/{p}/generated?kind=&role=` | History: every draft with its stored status, active or superseded, and freshness |
 | `GET /api/products/{p}/generated/{d}` | One draft in full: label, freshness reasons, approvable, approvals, changes against the active version |
-| `POST /api/products/{p}/generated/{d}/approve` | 403 not allowed; 409 not approvable (reason) or already approved by you |
-| `POST /api/products/{p}/generated/{d}/reject` | `feedback` required; 403 or 409 as above |
+| `POST /api/products/{p}/generated/{d}/approve` | Main context only. 403 not allowed; 409 not approvable (reason), already approved by you, or a role-instruction draft. The second approval answers with the new active version and `roleInstructions: {started, roles}` |
+| `POST /api/products/{p}/generated/{d}/reject` | Main context only. `feedback` required; 403 or 409 as above |
 | `GET /api/products/{p}/exports/main-context.md` | Active version, rules-engine fallback, or `?draft=` an earlier approved version |
 | `GET /api/products/{p}/exports/roles/{role}.md` | The same, for a role |
 | `GET /api/products/{p}/exports/manifest.json` | Manifest |
 
-The generate endpoints answer **201** with the draft, or with an error from the table in section 11. Errors use the existing envelope, `{"error": {"code", "message"}}`.
+The main-context generate endpoint answers **201** with the draft, or with an error from the table in section 11. Role instructions are never generated by a request that waits for them. Errors use the existing envelope, `{"error": {"code", "message"}}`.
 
 `POST …/main-context/regenerate` stays for compatibility. The UI no longer shows its button, because the rules-engine view is recalculated on every read.
 
@@ -450,8 +450,9 @@ Existing pieces are reused: the Markdown renderer, `ItemLink`, `Badge`, the call
 **Copy rules**
 
 - The rules-engine view: "Rules engine · recalculated automatically from merged items. No AI."
-- AI documents: "Status updates automatically when context changes. Generate a new version when needed."
-- No text says or implies that AI content is regenerated automatically.
+- The main context: "Status updates automatically when context changes. Generate a new version when needed."
+- Role instructions: "AI-written from the approved main context MCD-…; not reviewed by a person. Regenerated automatically when a new main context becomes active."
+- No text says or implies that the **main context** is regenerated automatically, or that role instructions follow any change other than a new active main context.
 
 **Overview, main context panel**
 
@@ -465,24 +466,28 @@ Existing pieces are reused: the Markdown renderer, `ItemLink`, `Badge`, the call
 - **Generate main context** (PM, supervisor), with the data notice, progress, and the error messages from section 11.
 - **Copy** and **Download .md**.
 
+**Approving a main context** (the second approval): the confirmation adds the data notice for the role instructions it will generate, with the provider, model and number of roles. After approval, the panel says "Generating role instructions: 3 of 9".
+
 **Role instructions page** (`/p/:id/instructions`, a new sidebar entry linked from the main-context panel)
 
-- One row per role, showing its document label and open-draft label from section 3.
-- When outdated: "Affected by: DB-001 v1 → v2" or "Backend section changed".
-- Actions: Generate (disabled, with the reason, when a precondition fails), Review draft, Copy, Download.
-- Roles with no context say so.
+- One row per role with its label from section 3, the main context it was built from, and the active main context's label next to it ("Built from MCD-004 · the main context is outdated: DB-001 v1 → v2").
+- While generating: progress per role. Failed roles show the error kind's message.
+- Actions: View, Copy, Download; **Retry failed roles** for the PM and the supervisor (disabled, with the reason, while a generation runs or AI is off).
+- Roles with no context say so. There is no Approve or Reject.
 - **Download manifest**.
 
-**Draft page** (`/p/:id/generated/:draftId`, the same for both kinds)
+**Role-instructions page for one role** (`/p/:id/instructions/:role`): the rendered instructions with citations as item links and warnings next to their entries, the "not reviewed by a person" note, the recorded inputs, and the earlier versions, each labelled with the main context it was built from.
+
+**Draft page** (`/p/:id/generated/:draftId`, main context)
 
 - The rendered draft, with citations as item links and warnings next to their entries.
 - Sections marked **New**, **Changed** or **Unchanged** against the active version, by section hash, which can be compared side by side; the source changes; and the unresolved conflicts, gaps and open questions.
-- Approvals ("Supervisor ✓ · Backend Developer or PM: waiting"), with the simulated-identity note and **Approve** and **Reject**.
+- Approvals ("PM ✓ · Supervisor: waiting"), with the simulated-identity note and **Approve** and **Reject**.
 - A draft that isn't approvable shows why.
 
 **History** (from the draft page): every draft with its stored status, **Active** or **Superseded**, and its freshness.
 
-**Supervisor panel and My work:** "Waiting for your approval" lists the drafts the person may approve.
+**Supervisor panel and My work:** "Waiting for your approval" lists the main-context drafts the person may approve. Role instructions never appear there.
 
 **Guide page:** the heading "Agent instructions" becomes "Agent instructions: write context", with a link: "Building with approved context? See Role instructions."
 
@@ -509,7 +514,7 @@ Existing pieces are reused: the Markdown renderer, `ItemLink`, `Badge`, the call
 
 Preconditions use the existing codes:
 
-- **409**: a generation is already running, there is no active main context, the main context is outdated, or R is empty.
+- **409**: a generation is already running (a main context, or role instructions in the background), or there is no approved context to write about.
 - **403**: not allowed.
 - **404**: unknown role or draft.
 
@@ -520,6 +525,21 @@ Preconditions use the existing codes:
 - A manual retry is a new **Generate**. A retry that succeeds creates a **new draft with a new ID**; the only automatic retry is the one for `unavailable`.
 - **Client messages** never include the key, request headers, URLs with credentials, provider response bodies or configuration values. The checks' messages name only section and item IDs.
 - **The server log** records the kind, the provider's HTTP status and status text, the token count and the duration. It never logs the key, headers, prompt content or model output.
+
+### Role instructions in the background
+
+The table above describes main-context requests. Role instructions are generated after the approval response, so their failures reach people as the role's **Failed** label, a `generation_failed` event with the role, and the server log, never as an HTTP error.
+
+| Kind | What happens to the batch |
+|---|---|
+| `unavailable`, `timeout`, `truncated`, `invalid_output`, `blocked`, `input_too_large` | This role is **Failed**; the next role continues |
+| `rate_limited` | Wait for `Retry-After` (at most 120 s; 30 s without one), then try this role once more; if it fails again, it is **Failed** and the next role continues |
+| `disabled`, `misconfigured`, `quota_exhausted` | The batch stops. This role and every remaining role are **Failed** with that kind |
+| `canceled` (shutdown) | The batch stops. Nothing partial is saved; the remaining roles are generated again after the restart |
+| `internal` | This role is **Failed**; the next role continues |
+
+- **Retry** is **Retry failed roles** (PM or supervisor). It generates every role that is failed or missing for the active main context, in the same way.
+- **After a restart**, `Service.Check` finds roles with context that have no role instructions for the active main context and generates them in the background, after the server has started. The server never waits for the network to start.
 
 ### Concurrency and crash behavior
 
@@ -532,12 +552,14 @@ Preconditions use the existing codes:
   - After a restart the flag is gone, which is safe because nothing is saved before a generation completes.
 - **Atomic writes.** Every draft change is one `writeFileAtomic` (temp file plus rename), and active, superseded and freshness are derived. A crash therefore leaves each draft fully before or fully after the change. It never leaves a half-recorded approval, or two drafts marked active.
 - **Races.**
+  - **A newer main context becomes active while role instructions are generated:** each result is saved only if the main context it was built from is still active (section 6, step 6). The newer activation starts its own batch once the flag is free.
+  - **Merge during role-instruction generation:** the result is saved; the role shows that the main context it was built from is now outdated.
   - **Merge during generation:** the draft is saved but outdated.
   - **Merge between approvals:** the second approval gets 409.
   - **Two approvals at once:** serialized; each re-checks under the lock.
   - **Approval during a new generation:** allowed. The new draft supersedes only `ready` drafts, never an approved one.
 - **Exports** compute active version and freshness under the lock at request time.
-- **Timeouts and cancellation.** Each generation runs with `CONTEXTA_AI_TIMEOUT`. The request is synchronous; the 30 s server write timeout is extended for the two generate routes only (`http.ResponseController`). Closing the page or shutting down cancels the call.
+- **Timeouts and cancellation.** Each generation runs with `CONTEXTA_AI_TIMEOUT`. A main-context request is synchronous; the 30 s server write timeout is extended for its generate route only (`http.ResponseController`), and closing the page cancels it. Role instructions run on the server's base context, so they outlive the approval request and stop only at shutdown.
 
 ### Audit events
 
@@ -552,7 +574,7 @@ Preconditions use the existing codes:
 
 - **Sent to Google:** only approved, merged items. Role instructions send only S, R, D, F, the brief and the related capabilities.
 - **Never sent:** people's names or emails, reviewers, drafts, activity, or keys. Owners are added to the documents by Contexta afterwards.
-- **Data notice.** Generating shows the provider, the model and the number of items. On Gemini's unpaid tier, Google may use prompts and responses to improve its products, and human reviewers may read them. In the EEA, Switzerland and the UK, the paid terms apply to all use.
+- **Data notice.** Generating shows the provider, the model and the number of items. For role instructions, the notice is part of the confirmation of the approval that makes a main context active: the provider, the model and the number of roles. Retrying failed roles shows the same notice. On Gemini's unpaid tier, Google may use prompts and responses to improve its products, and human reviewers may read them. In the EEA, Switzerland and the UK, the paid terms apply to all use.
 - **Don't send confidential product context on the free tier** until you have checked the [Gemini API terms](https://ai.google.dev/gemini-api/terms) and your company's policy. Token counting sends the same content.
 - AI is off by default.
 
@@ -573,7 +595,7 @@ Go tests use the `fake` provider, which can be told to block, fail with any kind
   - R comes from the role guide, the platform filter and owned items; custom roles use `general`.
   - D is one hop in both directions, plus conflict partners.
   - S is the mapped sections plus the sections citing R or D. It **excludes** unrelated sections and "In short"; a test asserts that the request contains no text from unrelated sections.
-  - Generation is refused when R is empty.
+  - Roles with an empty R are not generated and show "No approved context".
 - **Answer checks.**
   - Malformed JSON, schema mismatch, a missing or unknown section, an entry without sources, an unknown or disallowed cited or mentioned ID (independently of the schema's `enum`), and an over-long answer each give `invalid_output`, with nothing saved.
   - The warnings are produced: an uncited input, an unsupported number or code span, taking a side in a conflict, and only out-of-scope citations.
@@ -591,17 +613,26 @@ Go tests use the `fake` provider, which can be told to block, fail with any kind
 
 - **Main context.** A merge during generation gives a `ready` but outdated draft. The reasons appear for a changed, added or archived item and for a link or capability change.
 - **Role instructions.**
-  - An R change, a D change, an added R item, an archived cited item and a role-guide change each outdate them, with the reason.
-  - A newer main context changing only **unrelated** sections leaves them current.
-  - A newer main context rewording a **relevant** section outdates them.
-  - A section that becomes newly relevant outdates them.
-  - A different prompt version gives "can't compare", which counts as outdated.
-- **Gates.** Generating gets 409 when the main context is outdated or none is active. Approving gets 409 when the draft's main context is no longer active, or is outdated.
+  - Built from the active main context: **Current**. After a newer main context becomes active: **Outdated** until regenerated, whatever changed.
+  - A merge, an archive or a guide change alone never changes their label; the role shows the active main context's outdated reasons next to it.
+  - Never presented as current when built from an older main context, and the role export falls back to the rules-engine role view meanwhile.
+
+**Automatic generation (fake provider)**
+
+- The second main-context approval starts one batch: one `RID` per role with context, `role_instructions_started` once, `role_instructions_generated` per role, no approval needed, `source: ai-generated`, `reviewed: false`.
+- The first approval alone starts nothing. AI off: approving works and nothing is generated.
+- The approval response returns before the batch finishes (the fake provider blocks).
+- Only the relevant inputs are sent per role (no text from unrelated sections, no people, no drafts).
+- Failures per kind behave as in section 11: one role failed and the next continues; `rate_limited` waits and retries once; `quota_exhausted` stops the batch; nothing partial is saved.
+- **Retry failed roles** generates only failed and missing roles. PM or supervisor only (403 for others); 409 while running; 503 with AI off.
+- A newer activation during a batch: results built from the older main context are discarded.
+- Restart: missing roles for the active main context are generated again; the server starts without the network.
+- A main-context generation during a batch gets 409.
 
 **Approval, versions and identity**
 
 - **Main context.** PM only or supervisor only: not approved. Both: approved.
-- **Role instructions.** Supervisor plus a role member, or supervisor plus the PM: approved. Supervisor alone, or role member plus PM: not approved. A supervisor holding the role counts once.
+- **Role instructions** can't be approved or rejected: those requests get 409.
 - **General rules.**
   - A repeated approval has no effect.
   - A non-member gets 403.
@@ -618,15 +649,16 @@ Go tests use the `fake` provider, which can be told to block, fail with any kind
 
 **Export, concurrency and AI off**
 
-- **Export golden files:** active and current; active and outdated; an earlier version with `?draft=`; the rules-engine main-context and role fallbacks; and the manifest.
+- **Export golden files:** active and current; active and outdated; an earlier version with `?draft=`; current role instructions (`source: ai-generated`, `reviewed: false`, `generated_from`); role instructions while the main context is outdated; the rules-engine main-context and role fallbacks (with the reason line); and the manifest.
 - **Concurrency.** A second generation gets 409 while the fake provider blocks. Two concurrent approvals are serialized, and only valid ones are recorded.
 - **AI off.** Generate returns 503 `ai_disabled`, and every existing feature works.
 - **Rules-engine view.** Coverage counts, empty sections no longer "Needs attention", and the backend-only product.
 
 **Vitest**
 
-- Every label in section 3, on the panel, the Role instructions page and the draft page.
-- The copy rules (no wording about automatic regeneration).
+- Every label in section 3, on the panel, the Role instructions page, the role page and the draft page.
+- The copy rules: the main context never says it regenerates automatically; role instructions say they are regenerated when a new main context becomes active and are not reviewed by a person.
+- The data notice in the second approval's confirmation, the "Generating role instructions: n of N" progress, Retry failed roles, and no Approve or Reject on role instructions.
 - The simulated-identity note.
 - Generate disabled with the reason; each error kind's message; `Retry-After` handling.
 - Copy and download.
@@ -657,8 +689,8 @@ I'll stop for review after each phase. I'll run `go vet`, `npm run typecheck` an
 | **M6: rules-engine view and export** (no AI) | Coverage; covered sections only; the rules-engine copy instead of Regenerate; the rules-engine exports (main context, role views) and the manifest with every document as `None` and `identity: simulated` | A backend-only product shows 2 covered sections and no "Needs attention" for empty ones; the exports download, labelled as the rules-engine view; no wording implies AI or automatic regeneration |
 | **M7: AI core and main-context drafts** (backend) | `internal/ai` (`gemini`, `fake`); configuration; size check; answer checks; `generated/` drafts with section hashes; PM and supervisor approval; active-version selection; freshness; the error mapping; exports; the startup warning; AGENTS.md and the docs | The main-context, failure, version, audit, identity and export tests in section 12 pass with `fake`; no key is needed; nothing changes with AI off |
 | **M8: main-context UI** | The panel's two views and labels; Generate; the draft page and history; approvals with the identity note; the export buttons | Every label in section 3 is reachable; a draft that isn't approvable can't be approved from the UI; the copy rules hold |
-| **M9: role instructions** (backend) | R, D, S and F; fingerprints and section hashes; generation from relevant inputs only; the approval policy; selective freshness; role exports; the manifest | The role-instruction tests in section 12 pass, including "unrelated main-context change keeps roles current" and "relevant rewording outdates" |
-| **M10: role-instructions UI** | The Role instructions page and sidebar entry; the draft page for roles; the Guide page heading | Each role's labels, reasons and actions match sections 3 and 7 |
+| **M9: role instructions** (backend) | R, D, S and F; recorded inputs; the role-instructions prompt and answer checks; **automatic generation in the background when a main context becomes active**; failures, retry and restart recovery; freshness tied to the active main context; no approval; role exports (`source: ai-generated`) and the manifest | The role-instruction and automatic-generation tests in section 12 pass with `fake`, including "a newer active main context outdates every role and regenerates it" and "results built from an older main context are discarded" |
+| **M10: role-instructions UI** | The Role instructions page and sidebar entry; the page for one role; the data notice and progress on the second approval; Retry failed roles; the Guide page heading | Each role's labels, reasons and actions match sections 3, 7 and 10; no Approve or Reject anywhere for role instructions |
 
 ## 15. Assumptions and open questions
 
@@ -679,6 +711,8 @@ I'll stop for review after each phase. I'll run `go vet`, `npm run typecheck` an
 
    M6 does not depend on it.
 
-**Product decision still open**
+**Product decision, resolved 2026-10-19**
 
-1. **Rewording outdates role instructions.** Section 6 compares the text of relevant sections, so regenerating the main context outdates the roles whose sections were reworded, even when the sources didn't change. That is safe, but it means more regeneration. A later option is to reuse a section's previous text when its sources are unchanged, which is part of the deferred "regenerate only changed sections". Is the conservative behavior acceptable for the first version?
+1. ~~Rewording outdates role instructions.~~ **Decided:** role instructions are outdated whenever a new main context becomes active, and are then regenerated automatically without approval. The original question follows for the record.
+
+   **Rewording outdates role instructions.** Section 6 compares the text of relevant sections, so regenerating the main context outdates the roles whose sections were reworded, even when the sources didn't change. That is safe, but it means more regeneration. A later option is to reuse a section's previous text when its sources are unchanged, which is part of the deferred "regenerate only changed sections". Is the conservative behavior acceptable for the first version?

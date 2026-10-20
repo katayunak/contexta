@@ -7,13 +7,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"contexta/internal/domain"
 )
 
 // Fake is a provider without a model, for tests and for trying the
 // approval workflow locally (CONTEXTA_AI_PROVIDER=fake). By default it
-// answers main-context requests by repeating each item's summary, citing it,
-// and says so in "In short". Tests replace Answer to block, fail with any
-// kind or return a fixed answer.
+// answers by repeating each item's summary, citing it, and says so (see
+// Echo). Tests replace Answer to block, fail with any kind or return a fixed
+// answer.
 type Fake struct {
 	Model        string
 	InputLimit   int
@@ -150,13 +152,21 @@ func Fail(kind Kind) *Error {
 // RateLimitedAfter returns a rate-limit error with the provider's delay.
 func RateLimitedAfter(d time.Duration) *Error { return rateLimited(d, 429, "RESOURCE_EXHAUSTED") }
 
-// Echo answers a main-context request without a model: "In short" says that
-// no model wrote the draft, and each section repeats its items' titles and
-// summaries, citing them. It reads the JSON document in the prompt.
+// Echo answers a request without a model. For the main context, "In short"
+// says that no model wrote the draft, and each section repeats its items'
+// titles and summaries, citing them. For role instructions, see echoRole.
+// It reads the JSON document in the prompt.
 func Echo(req Request) (json.RawMessage, error) {
-	if req.Task != MainContextPrompt {
-		return nil, Internal("the fake provider has no answer for task " + req.Task)
+	switch req.Task {
+	case MainContextPrompt:
+		return echoMainContext(req)
+	case RoleInstructionsPrompt:
+		return echoRole(req)
 	}
+	return nil, Internal("the fake provider has no answer for task " + req.Task)
+}
+
+func echoMainContext(req Request) (json.RawMessage, error) {
 	_, doc, ok := strings.Cut(req.Prompt, inputMarker)
 	if !ok {
 		return nil, Internal("the prompt has no input document")
@@ -203,4 +213,95 @@ func Echo(req Request) (json.RawMessage, error) {
 		return nil, Internal("encode the echo answer: " + err.Error())
 	}
 	return data, nil
+}
+
+// echoRole answers a role-instructions request without a model: "Role and
+// scope" says that no model wrote the instructions, each item of the role's
+// context becomes an entry repeating its title and summary in the section
+// its category suggests, and each dependency becomes an entry under
+// "Dependencies and contracts".
+func echoRole(req Request) (json.RawMessage, error) {
+	_, doc, ok := strings.Cut(req.Prompt, inputMarker)
+	if !ok {
+		return nil, Internal("the prompt has no input document")
+	}
+	var in roleInput
+	if err := json.NewDecoder(strings.NewReader(doc)).Decode(&in); err != nil {
+		return nil, Internal("read the input document: " + err.Error())
+	}
+	if len(in.RoleContext) == 0 {
+		return nil, Internal("the input document has no role context")
+	}
+	entries := map[domain.SectionID][]paragraphJSON{}
+	add := func(section domain.SectionID, verb string, it itemInput) {
+		if len(entries[section]) >= maxRoleEntries {
+			return
+		}
+		text := shorten(fmt.Sprintf("%s %s (%s): %s", verb, it.Title, it.ID, it.Summary), maxRoleEntryChars)
+		entries[section] = append(entries[section], paragraphJSON{Text: strings.TrimSpace(text), Sources: []string{it.ID}})
+	}
+	entries[domain.RoleSectionScope] = []paragraphJSON{{
+		Text: fmt.Sprintf("Written by Contexta's fake provider for the %s role: each entry repeats an approved item's title and summary. No model wrote these instructions.",
+			inlineText(in.Role.Name)),
+		Sources: []string{in.RoleContext[0].ID},
+	}}
+	for _, it := range in.RoleContext {
+		add(echoSection(it.Category), "Follow", it)
+	}
+	for _, d := range in.Dependencies {
+		add(domain.RoleSectionDependencies, "Check", d.itemInput)
+	}
+	a := roleAnswerJSON{}
+	for _, s := range in.Write {
+		a.Sections = append(a.Sections, roleSectionJSON{ID: s.ID, Entries: orEmptyEntries(entries[domain.SectionID(s.ID)])})
+	}
+	data, err := json.Marshal(a)
+	if err != nil {
+		return nil, Internal("encode the echo answer: " + err.Error())
+	}
+	return data, nil
+}
+
+// echoSection picks a role-instructions section for an item by its
+// category's label.
+func echoSection(label string) domain.SectionID {
+	for _, c := range domain.Categories {
+		info := c.Info()
+		if info.Label != label {
+			continue
+		}
+		switch {
+		case info.Section == domain.SectionQA || c == domain.CategoryTestingStrategy:
+			return domain.RoleSectionTests
+		case info.Group == domain.GroupProduct:
+			return domain.RoleSectionRequirements
+		case info.Group == domain.GroupEngineering:
+			return domain.RoleSectionConstraints
+		}
+		return domain.RoleSectionResponsibilities
+	}
+	return domain.RoleSectionRequirements
+}
+
+func orEmptyEntries(ps []paragraphJSON) []paragraphJSON {
+	if ps == nil {
+		return []paragraphJSON{}
+	}
+	return ps
+}
+
+// shorten cuts text to at most max bytes at a rune boundary, ending in "…".
+func shorten(text string, max int) string {
+	if len(text) <= max {
+		return text
+	}
+	const ellipsis = "…"
+	cut := 0
+	for i := range text {
+		if i+len(ellipsis) > max {
+			break
+		}
+		cut = i
+	}
+	return text[:cut] + ellipsis
 }

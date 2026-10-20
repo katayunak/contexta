@@ -96,6 +96,15 @@ func run() error {
 		logger.Info("contexta listening", "addr", cfg.Addr, "mode", cfg.StorageMode, "data", cfg.DataDir)
 		serveErr <- srv.ListenAndServe()
 	}()
+	// Background role-instruction work stops before the server returns:
+	// running generations are canceled and resumed after the next start.
+	defer svc.Close()
+	// Roles left without instructions for the active main context (a
+	// shutdown interrupted them, or they failed) are generated again in the
+	// background; starting never waits for the provider.
+	if err := svc.ResumeRoleInstructions(ctx); err != nil {
+		logger.Error("resume role instructions", "error", err)
+	}
 
 	select {
 	case err := <-serveErr:
@@ -108,6 +117,7 @@ func run() error {
 
 	logger.Info("shutting down", "timeout", cfg.ShutdownTimeout)
 	cancelRequests()
+	svc.Close()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {

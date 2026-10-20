@@ -40,6 +40,11 @@ const (
 	ActivityDraftApproved    ActivityKind = "generated_draft_approved" // one per approval
 	ActivityDraftRejected    ActivityKind = "generated_draft_rejected"
 	ActivityDocumentApproved ActivityKind = "generated_document_approved"
+
+	// Role instructions, generated automatically when a main context
+	// becomes active.
+	ActivityRoleInstructionsStarted   ActivityKind = "role_instructions_started"   // one per batch
+	ActivityRoleInstructionsGenerated ActivityKind = "role_instructions_generated" // one per role
 )
 
 // ActivityEvent records something that happened in a product.
@@ -53,6 +58,7 @@ type ActivityEvent struct {
 	ContributionID string
 	FeatureID      string // the feature branch the event belongs to, if any
 	DraftID        string // the generated draft the event is about, if any
+	Role           string // the role whose instructions the event is about, if any
 	Summary        string
 }
 

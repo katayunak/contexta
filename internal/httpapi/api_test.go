@@ -19,6 +19,7 @@ import (
 type apiClient struct {
 	t       *testing.T
 	handler http.Handler
+	svc     *app.Service // for waiting on background work
 }
 
 func newAPI(t *testing.T) *apiClient {

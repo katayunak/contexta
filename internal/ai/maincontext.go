@@ -106,7 +106,7 @@ func NewMainContextTask(c *domain.Catalog, mc domain.MainContext) (*MainContextT
 			t.items[it.ID] = it
 			t.sectionOf[it.ID] = sec.ID
 			t.Sources = append(t.Sources, domain.DraftSource{ItemID: it.ID, Version: it.Version, ContentHash: it.ContentHash()})
-			si.Items = append(si.Items, itemInputFor(c, it, capName(it.Capability)))
+			si.Items = append(si.Items, itemInputFor(c, it, capName(it.Capability), nil))
 		}
 		in.Sections = append(in.Sections, si)
 	}
@@ -228,7 +228,9 @@ type noteInput struct {
 	Text string `json:"text"`
 }
 
-func itemInputFor(c *domain.Catalog, it domain.Item, capability string) itemInput {
+// itemInputFor describes an item for the model. keep selects the
+// relationships to include by target; nil keeps every one.
+func itemInputFor(c *domain.Catalog, it domain.Item, capability string, keep func(id string) bool) itemInput {
 	in := itemInput{
 		ID: it.ID, Version: it.Version, Title: it.Title, Summary: it.Summary, Body: it.Body,
 		Category: it.Category.Info().Label, Capability: capability, Platforms: []string{}, Certainty: string(it.Epistemic),
@@ -241,6 +243,9 @@ func itemInputFor(c *domain.Catalog, it domain.Item, capability string) itemInpu
 		in.Facts = append(in.Facts, factInput{Key: f.Key, Value: f.Value})
 	}
 	for _, l := range c.Outgoing(it.ID) {
+		if keep != nil && !keep(l.To) {
+			continue
+		}
 		in.Relationships = append(in.Relationships, relationInput{Type: string(l.Type), Target: l.To, PinnedVersion: l.PinnedVersion, Stale: l.Stale})
 	}
 	return in
@@ -370,7 +375,7 @@ func (t *MainContextTask) Check(raw json.RawMessage) (domain.DraftAnswer, []doma
 	case n > maxSummaryParagraphs:
 		fail("In short has %d paragraphs; at most %d are allowed.", n, maxSummaryParagraphs)
 	}
-	answer.Summary = t.checkParagraphs("In short", a.Summary, fail)
+	answer.Summary = checkEntries("In short", mainContextEntries, a.Summary, t.sent, fail)
 
 	expected := map[domain.SectionID]bool{}
 	for _, s := range t.Sections {
@@ -394,7 +399,7 @@ func (t *MainContextTask) Check(raw json.RawMessage) (domain.DraftAnswer, []doma
 		case n > maxSectionParagraphs:
 			fail("%s has %d paragraphs; at most %d are allowed.", label, n, maxSectionParagraphs)
 		}
-		got[id] = t.checkParagraphs(label, s.Paragraphs, fail)
+		got[id] = checkEntries(label, mainContextEntries, s.Paragraphs, t.sent, fail)
 	}
 	for _, id := range t.Sections {
 		if _, ok := got[id]; !ok {
@@ -414,29 +419,46 @@ func (t *MainContextTask) Check(raw json.RawMessage) (domain.DraftAnswer, []doma
 	return answer, t.warnings(answer), nil
 }
 
-// checkParagraphs checks one list of paragraphs and returns them trimmed,
-// with duplicate citations removed (an empty slice, never nil).
-func (t *MainContextTask) checkParagraphs(label string, ps []paragraphJSON, fail func(string, ...any)) []domain.Paragraph {
+func (t *MainContextTask) sent(id string) bool {
+	_, ok := t.items[id]
+	return ok
+}
+
+// mainContextEntries are the limits of a main-context paragraph.
+var mainContextEntries = entryLimits{noun: "paragraph", maxChars: maxParagraphChars, maxSources: maxParagraphSources}
+
+// entryLimits are the limits of one kind of cited entry.
+type entryLimits struct {
+	noun       string // "paragraph" or "entry", in check messages
+	maxChars   int
+	maxSources int
+}
+
+// checkEntries checks one list of cited entries and returns them trimmed,
+// with duplicate citations removed (an empty slice, never nil). An entry
+// must have text within the limit and cite at least one item; every cited
+// and every mentioned item ID must be one of the items sent.
+func checkEntries(label string, lim entryLimits, ps []paragraphJSON, sent func(string) bool, fail func(string, ...any)) []domain.Paragraph {
 	out := make([]domain.Paragraph, 0, len(ps))
 	for i, p := range ps {
-		where := fmt.Sprintf("%s, paragraph %d", label, i+1)
+		where := fmt.Sprintf("%s, %s %d", label, lim.noun, i+1)
 		text := strings.TrimSpace(p.Text)
 		switch {
 		case text == "":
 			fail("%s is empty.", where)
-		case len(text) > maxParagraphChars:
-			fail("%s is longer than %d characters.", where, maxParagraphChars)
+		case len(text) > lim.maxChars:
+			fail("%s is longer than %d characters.", where, lim.maxChars)
 		}
 		switch n := len(p.Sources); {
 		case n == 0:
 			fail("%s cites no items.", where)
-		case n > maxParagraphSources:
-			fail("%s cites %d items; at most %d are allowed.", where, n, maxParagraphSources)
+		case n > lim.maxSources:
+			fail("%s cites %d items; at most %d are allowed.", where, n, lim.maxSources)
 		}
 		var sources []string
 		seen := map[string]bool{}
 		for _, id := range p.Sources {
-			if _, ok := t.items[id]; !ok {
+			if !sent(id) {
 				fail("%s cites %s, which is not one of the items sent.", where, safeID(id))
 				continue
 			}
@@ -446,7 +468,7 @@ func (t *MainContextTask) checkParagraphs(label string, ps []paragraphJSON, fail
 			}
 		}
 		for _, id := range mentionPattern.FindAllString(text, -1) {
-			if _, ok := t.items[id]; !ok {
+			if !sent(id) {
 				fail("%s mentions %s, which is not one of the items sent.", where, id)
 			}
 		}

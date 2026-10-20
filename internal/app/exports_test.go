@@ -54,11 +54,11 @@ func TestExportsNeedAProductMember(t *testing.T) {
 	svc := backendOnlyBill(t)
 	_, err := svc.ExportMainContext(ctx, "", "bill", "")
 	requireErr(t, err, domain.ErrUnauthenticated)
-	_, err = svc.ExportRoleView(ctx, "noah", "bill", "backend-developer")
+	_, err = svc.ExportRole(ctx, "noah", "bill", "backend-developer", "")
 	requireErr(t, err, domain.ErrForbidden)
 	_, err = svc.ExportManifest(ctx, "noah", "bill")
 	requireErr(t, err, domain.ErrForbidden)
-	_, err = svc.ExportRoleView(ctx, "lena", "bill", "astronaut")
+	_, err = svc.ExportRole(ctx, "lena", "bill", "astronaut", "")
 	requireErr(t, err, domain.ErrNotFound)
 	_, err = svc.ExportMainContext(ctx, "lena", "bill", "MCD-001")
 	requireErr(t, err, domain.ErrNotFound) // no AI drafts exist yet
@@ -79,7 +79,7 @@ func TestExportsContainOnlyMergedContext(t *testing.T) {
 	if mc.Name != "bill-main-context.md" || !strings.HasPrefix(mc.ContentType, "text/markdown") {
 		t.Fatalf("main context file: %s %s", mc.Name, mc.ContentType)
 	}
-	role, err := svc.ExportRoleView(ctx, "lena", "bill", "backend-developer")
+	role, err := svc.ExportRole(ctx, "lena", "bill", "backend-developer", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,11 @@ func TestManifestListsEveryRoleAsNotApproved(t *testing.T) {
 		t.Fatalf("manifest: %+v", m)
 	}
 	for _, d := range m.Documents {
-		if d.Status != "none" || d.Source != "rules-engine" || d.Active != nil {
+		status := "none"
+		if d.HasContext != nil && !*d.HasContext {
+			status = "no_context" // a role without approved context gets no role instructions
+		}
+		if d.Status != status || d.Source != "rules-engine" || d.Active != nil {
 			t.Fatalf("nothing is approved yet: %+v", d)
 		}
 		if d.Role == "backend-developer" && (d.HasContext == nil || !*d.HasContext) {

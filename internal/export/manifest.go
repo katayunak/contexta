@@ -13,7 +13,20 @@ type ManifestInput struct {
 	MainContext domain.MainContext
 	MainDoc     DocumentState      // the AI-written main context's versions
 	Roles       []domain.RoleScope // one per product role, in the product's order
-	ExportedAt  time.Time
+	// RoleDocs says what each role's instructions are, aligned with Roles.
+	// A role without an entry has none (the rules-engine view).
+	RoleDocs   []RoleDocState
+	ExportedAt time.Time
+}
+
+// RoleDocState is what the manifest says about one role's instructions.
+type RoleDocState struct {
+	State domain.RoleState
+	// Freshness is the current instructions' (or, without them, the latest
+	// instructions') freshness; MainContextFreshness the active main
+	// context's, when one is active.
+	Freshness            domain.Freshness
+	MainContextFreshness *domain.Freshness
 }
 
 // DocumentState is what the manifest says about one AI-written document:
@@ -37,33 +50,43 @@ type Manifest struct {
 	Documents  []Document `json:"documents"`
 }
 
-// Document is one entry of the manifest. Status is "none" until a version
-// is approved, and "active" once one is; Active is the active version's
-// draft ID, and OpenDraft the newest draft that is not approved, if any.
-// Freshness is the active version's, or the rules-engine view's (always
-// current) when there is none.
+// Document is one entry of the manifest. For the main context, Status is
+// "none" until a version is approved, and "active" once one is; Active is
+// the active version's draft ID, and OpenDraft the newest draft that is not
+// approved, if any. For role instructions, Status is the role's label
+// (current, generating, failed, outdated, no_context or none) and Active the
+// current instructions' draft ID. Freshness is the active version's, or the
+// rules-engine view's (always current) when there is none.
 type Document struct {
-	Kind              string         `json:"kind"` // main_context | role_instructions
-	Role              string         `json:"role,omitempty"`
-	RoleName          string         `json:"role_name,omitempty"`
-	File              string         `json:"file"`
-	Status            string         `json:"status"`
-	Source            string         `json:"source"`
-	Freshness         string         `json:"freshness"`
-	OutdatedReasons   []string       `json:"outdated_reasons"`
-	Active            *string        `json:"active"`
-	OpenDraft         *ManifestDraft `json:"open_draft"`
-	ApprovedBy        []string       `json:"approved_by,omitempty"`
-	ApprovedAt        *time.Time     `json:"approved_at,omitempty"`
-	WrittenBy         string         `json:"written_by,omitempty"`
-	ContentHash       string         `json:"content_hash,omitempty"`
-	Sections          []sectionHash  `json:"sections,omitempty"`
-	HasContext        *bool          `json:"has_context,omitempty"`
-	Revision          int            `json:"revision,omitempty"`
-	SourceFingerprint string         `json:"source_fingerprint,omitempty"`
-	Coverage          *coverage      `json:"coverage,omitempty"`
-	RoleContext       *itemGroup     `json:"role_context,omitempty"`
-	Dependencies      *itemGroup     `json:"dependencies,omitempty"`
+	Kind            string         `json:"kind"` // main_context | role_instructions
+	Role            string         `json:"role,omitempty"`
+	RoleName        string         `json:"role_name,omitempty"`
+	File            string         `json:"file"`
+	Status          string         `json:"status"`
+	Source          string         `json:"source"`
+	Freshness       string         `json:"freshness"`
+	OutdatedReasons []string       `json:"outdated_reasons"`
+	Active          *string        `json:"active"`
+	OpenDraft       *ManifestDraft `json:"open_draft"`
+	ApprovedBy      []string       `json:"approved_by,omitempty"`
+	ApprovedAt      *time.Time     `json:"approved_at,omitempty"`
+	WrittenBy       string         `json:"written_by,omitempty"`
+	ContentHash     string         `json:"content_hash,omitempty"`
+	Sections        []sectionHash  `json:"sections,omitempty"`
+	HasContext      *bool          `json:"has_context,omitempty"`
+	Reviewed        *bool          `json:"reviewed,omitempty"`       // role instructions: never reviewed by a person
+	GeneratedFrom   string         `json:"generated_from,omitempty"` // role instructions: the main context they were built from
+	Failure         string         `json:"failure,omitempty"`        // role instructions: the failure kind, when failed
+	// The active main context's freshness, next to role instructions.
+	MainContextFreshness       string          `json:"main_context_freshness,omitempty"`
+	MainContextOutdatedReasons []string        `json:"main_context_outdated_reasons,omitempty"`
+	MainContext                *mainContextRef `json:"main_context,omitempty"`
+	MainContextSections        []sectionHash   `json:"main_context_sections,omitempty"`
+	Revision                   int             `json:"revision,omitempty"`
+	SourceFingerprint          string          `json:"source_fingerprint,omitempty"`
+	Coverage                   *coverage       `json:"coverage,omitempty"`
+	RoleContext                *itemGroup      `json:"role_context,omitempty"`
+	Dependencies               *itemGroup      `json:"dependencies,omitempty"`
 }
 
 // ManifestDraft is a draft waiting for approval, outdated or rejected.
@@ -92,21 +115,12 @@ func BuildManifest(in ManifestInput) ([]byte, error) {
 		ExportedAt: in.ExportedAt.UTC(),
 		Documents:  []Document{mainDocument(p, mc, in.MainDoc)},
 	}
-	for _, sc := range in.Roles {
-		hasContext := len(sc.Context) > 0
-		m.Documents = append(m.Documents, Document{
-			Kind:            "role_instructions",
-			Role:            sc.Role.ID,
-			RoleName:        sc.Role.Name,
-			File:            RoleFileName(p.ID, sc.Role.ID),
-			Status:          StatusNone,
-			Source:          SourceRulesEngine,
-			Freshness:       FreshnessCurrent,
-			OutdatedReasons: []string{},
-			HasContext:      &hasContext,
-			RoleContext:     &itemGroup{Fingerprint: sc.RoleFingerprint, Items: contextRefs(sc)},
-			Dependencies:    &itemGroup{Fingerprint: sc.DependencyFingerprint, Items: dependencyRefs(sc)},
-		})
+	for i, sc := range in.Roles {
+		var st *RoleDocState
+		if i < len(in.RoleDocs) {
+			st = &in.RoleDocs[i]
+		}
+		m.Documents = append(m.Documents, roleDocument(p, sc, st))
 	}
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
@@ -157,4 +171,69 @@ func mainDocument(p domain.Product, mc domain.MainContext, st DocumentState) Doc
 		doc.OpenDraft = od
 	}
 	return doc
+}
+
+// roleDocument describes one role's instructions: the current ones when
+// they exist, otherwise the rules-engine role view with the role's label.
+func roleDocument(p domain.Product, sc domain.RoleScope, st *RoleDocState) Document {
+	hasContext := len(sc.Context) > 0
+	doc := Document{
+		Kind:            "role_instructions",
+		Role:            sc.Role.ID,
+		RoleName:        sc.Role.Name,
+		File:            RoleFileName(p.ID, sc.Role.ID),
+		Status:          StatusNone,
+		Source:          SourceRulesEngine,
+		Freshness:       FreshnessCurrent,
+		OutdatedReasons: []string{},
+		HasContext:      &hasContext,
+		RoleContext:     &itemGroup{Fingerprint: sc.RoleFingerprint, Items: contextRefs(sc)},
+		Dependencies:    &itemGroup{Fingerprint: sc.DependencyFingerprint, Items: dependencyRefs(sc)},
+	}
+	if st == nil {
+		return doc
+	}
+	doc.Status, doc.Failure = string(st.State.Status), st.State.Failure
+	if f := st.MainContextFreshness; f != nil {
+		doc.MainContextFreshness = freshnessText(*f)
+		doc.MainContextOutdatedReasons = f.Reasons
+	}
+	if d := st.State.Latest; d != nil && d.Inputs.MainContext != nil {
+		doc.GeneratedFrom = d.Inputs.MainContext.Draft
+	}
+	cur := st.State.Current
+	if cur == nil {
+		return doc
+	}
+	id, reviewed := cur.ID, false
+	mc := cur.Inputs.MainContext
+	doc.Source, doc.Active, doc.Reviewed = SourceAIGenerated, &id, &reviewed
+	doc.Freshness = freshnessText(st.Freshness)
+	if st.Freshness.Reasons != nil {
+		doc.OutdatedReasons = st.Freshness.Reasons
+	}
+	doc.GeneratedFrom, doc.WrittenBy, doc.ContentHash = mc.Draft, WrittenBy(cur.Generation), cur.ContentHash
+	doc.MainContext = &mainContextRef{Draft: mc.Draft, ContentHash: mc.ContentHash, SourceFingerprint: mc.SourceFingerprint}
+	for _, h := range cur.Inputs.MainContextSections {
+		doc.MainContextSections = append(doc.MainContextSections, sectionHash{ID: string(h.ID), Hash: h.Hash})
+	}
+	// What the current instructions were built from, as in their export.
+	doc.RoleContext, doc.Dependencies = recordedGroups(*cur)
+	return doc
+}
+
+// recordedGroups lists the role context and dependencies role instructions
+// recorded when they were generated.
+func recordedGroups(d domain.GeneratedDraft) (role, deps *itemGroup) {
+	role = &itemGroup{Fingerprint: d.Inputs.RoleFingerprint, Items: []string{}}
+	deps = &itemGroup{Fingerprint: d.Inputs.DependencyFingerprint, Items: []string{}}
+	for _, s := range d.Sources {
+		switch s.Scope {
+		case "role":
+			role.Items = append(role.Items, itemRef(s.ItemID, s.Version))
+		case "dependency":
+			deps.Items = append(deps.Items, itemRef(s.ItemID, s.Version))
+		}
+	}
+	return role, deps
 }

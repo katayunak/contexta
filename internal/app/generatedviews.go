@@ -81,6 +81,27 @@ type DraftPermissions struct {
 	CanReject  bool `json:"canReject"`
 	// Reason explains why the person can't approve, when they can't.
 	Reason string `json:"reason,omitempty"`
+	// Activates says that the person's approval would make the draft the
+	// active main context, which starts generating role instructions.
+	Activates bool `json:"activates,omitempty"`
+	// RoleInstructions is the data notice for the role instructions that
+	// approval would generate, set when Activates is.
+	RoleInstructions *RoleNoticeView `json:"roleInstructions,omitempty"`
+}
+
+// RoleNoticeView is the data notice of the approval that makes a main
+// context active: the role instructions it generates, and with what.
+type RoleNoticeView struct {
+	Enabled  bool   `json:"enabled"`
+	Provider string `json:"provider"`
+	Model    string `json:"model,omitempty"`
+	Roles    int    `json:"roles"` // roles with approved context
+}
+
+// ReviewNote is shown with role instructions, which no person reviews.
+func ReviewNote(mainContextDraft string) string {
+	return "AI-written from the approved main context " + mainContextDraft + "; not reviewed by a person. " +
+		"Regenerated automatically when a new main context becomes active."
 }
 
 // DraftSummary is one row of the history.
@@ -126,6 +147,41 @@ type DraftView struct {
 	Permissions  DraftPermissions `json:"permissions"`
 	Identity     string           `json:"identity"`
 	IdentityNote string           `json:"identityNote"`
+
+	// Role instructions only: what they were built from, the activation
+	// that started them, the active main context's own freshness and the
+	// note that no person reviewed them.
+	RoleInputs           *RoleInputsView `json:"roleInputs,omitempty"`
+	Trigger              *TriggerView    `json:"trigger,omitempty"`
+	MainContextFreshness *FreshnessView  `json:"mainContextFreshness,omitempty"`
+	ReviewNote           string          `json:"reviewNote,omitempty"`
+
+	// RoleInstructions answers the approval that made a main context
+	// active: the role instructions it started.
+	RoleInstructions *RoleInstructionsStart `json:"roleInstructions,omitempty"`
+}
+
+// RoleInputsView is what role instructions recorded about their inputs.
+type RoleInputsView struct {
+	MainContext           MainContextRefView `json:"mainContext"`
+	MainContextSections   []DraftSectionView `json:"mainContextSections"`
+	RoleFingerprint       string             `json:"roleFingerprint"`
+	DependencyFingerprint string             `json:"dependencyFingerprint"`
+}
+
+type MainContextRefView struct {
+	Draft             string `json:"draft"`
+	ContentHash       string `json:"contentHash"`
+	SourceFingerprint string `json:"sourceFingerprint"`
+	PromptVersion     string `json:"promptVersion"`
+}
+
+// TriggerView is the activation, retry or restart that started generating
+// role instructions.
+type TriggerView struct {
+	MainContextDraft string    `json:"mainContextDraft"`
+	StartedBy        ActorRef  `json:"startedBy"`
+	StartedAt        time.Time `json:"startedAt"`
 }
 
 type DraftInputsView struct {
@@ -266,6 +322,10 @@ func (dc draftContext) permissions(d domain.GeneratedDraft, actorID string) Draf
 		p.Reason = userText(err)
 	}
 	p.CanReject = dc.rejectCheck(d, actorID) == nil
+	if p.CanApprove && len(d.MissingApprovers()) == 1 {
+		p.Activates = true
+		p.RoleInstructions = &RoleNoticeView{Enabled: dc.ai.Enabled, Provider: dc.ai.Provider, Model: dc.ai.Model, Roles: len(dc.rolesWithContext())}
+	}
 	return p
 }
 
@@ -347,6 +407,9 @@ func (dc draftContext) draftView(d domain.GeneratedDraft, actorID string) DraftV
 		} else {
 			out.Approvable = true
 		}
+	} else {
+		out.NotApprovable = userText(errNoRoleApproval("approved"))
+		dc.addRoleParts(&out, d)
 	}
 	for _, s := range d.Sources {
 		out.Sources = append(out.Sources, DraftSourceView{ItemID: s.ItemID, Title: title(s.ItemID), Version: s.Version, ContentHash: s.ContentHash, Scope: s.Scope})
@@ -440,6 +503,9 @@ func draftSectionTitle(id domain.SectionID) string {
 	if id == domain.SummarySection {
 		return "In short"
 	}
+	if t, ok := domain.RoleInstructionSectionTitle(id); ok {
+		return t
+	}
 	for _, s := range domain.Sections {
 		if s.ID == id {
 			return s.Title
@@ -461,4 +527,27 @@ func userText(err error) string {
 		return msg
 	}
 	return strings.ToUpper(msg[:1]) + msg[1:] + "."
+}
+
+// addRoleParts adds what role instructions record beyond a main-context
+// draft: their inputs, the activation that started them, the active main
+// context's freshness and the review note.
+func (dc draftContext) addRoleParts(out *DraftView, d domain.GeneratedDraft) {
+	in := d.Inputs
+	ri := &RoleInputsView{MainContextSections: []DraftSectionView{}, RoleFingerprint: in.RoleFingerprint, DependencyFingerprint: in.DependencyFingerprint}
+	if m := in.MainContext; m != nil {
+		ri.MainContext = MainContextRefView{Draft: m.Draft, ContentHash: m.ContentHash, SourceFingerprint: m.SourceFingerprint, PromptVersion: m.PromptVersion}
+		out.ReviewNote = ReviewNote(m.Draft)
+	}
+	for _, h := range in.MainContextSections {
+		ri.MainContextSections = append(ri.MainContextSections, DraftSectionView{ID: h.ID, Title: draftSectionTitle(h.ID), Hash: h.Hash})
+	}
+	out.RoleInputs = ri
+	if t := d.Trigger; t != nil {
+		out.Trigger = &TriggerView{MainContextDraft: t.MainContextDraft, StartedBy: views{dc.snap}.person(t.ApprovedBy), StartedAt: t.StartedAt}
+	}
+	if a, ok := dc.activeMainContext(); ok {
+		f := freshnessView(dc.freshness(a))
+		out.MainContextFreshness = &f
+	}
 }

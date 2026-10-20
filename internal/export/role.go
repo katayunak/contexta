@@ -15,7 +15,10 @@ type RoleInput struct {
 	MainContext domain.MainContext
 	Scope       domain.RoleScope
 	People      map[string]domain.Person
-	ExportedAt  time.Time
+	// Reason says why the role gets the rules-engine view instead of
+	// AI-written role instructions, e.g. that none is approved yet.
+	Reason     string
+	ExportedAt time.Time
 }
 
 // Role renders the rules engine's view for one role: its context (R), its
@@ -48,6 +51,9 @@ func Role(in RoleInput) ([]byte, error) {
 	w("# %s: %s context\n\n", inline(p.Name), inline(sc.Role.Name))
 	w("> **%s.** Contexta's rules engine selected this approved, merged context for the %s role. No AI wrote it. ", RulesEngineTitle, inline(sc.Role.Name))
 	w("It lists what the role builds on; it is not a set of instructions written for the role.\n\n")
+	if in.Reason != "" {
+		w("Why you get this view: %s\n\n", inline(in.Reason))
+	}
 
 	labels := make([]string, len(sc.Categories))
 	for i, c := range sc.Categories {

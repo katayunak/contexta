@@ -116,7 +116,9 @@ export type ActivityKind =
   | 'generation_failed'
   | 'generated_draft_approved'
   | 'generated_draft_rejected'
-  | 'generated_document_approved';
+  | 'generated_document_approved'
+  | 'role_instructions_started'
+  | 'role_instructions_generated';
 
 export interface ActorRef {
   id: string;

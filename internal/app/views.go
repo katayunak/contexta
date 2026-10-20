@@ -254,6 +254,7 @@ type ActivityView struct {
 	ContributionID string              `json:"contributionId,omitempty"`
 	Feature        *FeatureRef         `json:"feature,omitempty"`
 	DraftID        string              `json:"draftId,omitempty"`
+	Role           string              `json:"role,omitempty"`
 	Summary        string              `json:"summary"`
 }
 
@@ -470,6 +471,7 @@ func (v views) activity(e domain.ActivityEvent) ActivityView {
 		ContributionID: e.ContributionID,
 		Feature:        v.featureRef(e.FeatureID),
 		DraftID:        e.DraftID,
+		Role:           e.Role,
 		Summary:        e.Summary,
 	}
 	if it, ok := v.snap.catalog.Item(e.ItemID); ok {
