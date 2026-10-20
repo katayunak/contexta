@@ -38,7 +38,7 @@ In a second terminal, start the web app:
 cd web && npm install && npm run dev
 ```
 
-Open http://localhost:5173. The first start copies `seed/` (the Bill and Rewards demo products) into `.contexta/`. All changes are saved there. To reset the demo, stop the server and delete `.contexta/`.
+Open http://localhost:5173. The first start copies `seed/` into `.contexta/`: the Bill demo product, and Contexta itself, whose context (written by Claude Code from this repository's docs) waits for review. All changes are saved there. To reset the demo, stop the server and delete `.contexta/`.
 
 There is no sign-in yet. Choose who you are acting as in the top bar; the server enforces what that person may do.
 
@@ -70,6 +70,8 @@ There is no sign-in yet. Choose who you are acting as in the top bar; the server
 
 The server refuses to start when `gemini` is chosen without a key or a model. It never needs the network to start.
 
+**Local-only products.** A product lead can mark a product local-only, with `PUT /api/products/{p}/local-only` and `{"localOnly": true}`, or `local_only: true` in its `product.yaml`. Contexta then never sends it to an AI provider: generating is refused with the reason, and the rules-engine views and exports work as with AI off. The server refuses to start on a non-loopback `CONTEXTA_ADDR` while a local-only product exists. Products you create live only in `.contexta/`, which is gitignored; keep them, and real people's names, out of `seed/`, tests and docs.
+
 ## AI-written main context
 
 With `CONTEXTA_AI_PROVIDER` set, the PM or the supervisor generates a main-context draft from the approved, merged items. Contexta checks the answer (every section, every paragraph cited, only the items it sent), saves it as a draft, and adds the rules engine's findings itself. The PM **and** the supervisor approve it; the newest approved draft is the **active** version. Its status (current or outdated, with the items that changed) updates automatically; its text never does: generate a new draft when needed. Details: [docs/04-ai-main-context.md](docs/04-ai-main-context.md).
@@ -88,6 +90,8 @@ In the app: the Overview's main-context panel shows the status (**Active · curr
 `GET /api/products/{p}/main-context` and the Overview also return the `active` version, the `openDraft` and whether you may `generate`; each history row says whether you may approve it (`canApprove`). When your approval would make a draft active, its `permissions` carry `activates` and the data notice for the role instructions it starts (`roleInstructions`: provider, model, number of roles).
 
 ### Role instructions
+
+> Approved on 2026-10-20 and being built ([docs/05](docs/05-one-draft-teams-role-scope.md)): role instructions approved by the team's supervisor and generated only on request, one draft per document with fixes to selected parts, and product and tech teams. This section describes what runs today.
 
 The approval that makes a main context active answers at once with `roleInstructions: {started, roles}` and generates, one role at a time in the background, instructions for every role whose role context is not empty. Each role's request holds only what matters to it: the relevant sections of the active main context, the role's approved items and the items one relationship away, the findings about them, the brief and their capabilities. Contexta checks each answer like a main-context draft and saves it as `RID-…`, without approval, only while that main context is still active. Role instructions are **current** while they were built from the active main context; when a newer one becomes active they are **outdated** and regenerated. Merges never regenerate them: they outdate the main context, which every role shows next to its own status. A role that failed keeps its error kind until the PM or the supervisor retries; roles left without instructions are generated again after a restart. With AI off, approving works and nothing is generated. The UI for this is the next milestone (M10); until then use the API:
 

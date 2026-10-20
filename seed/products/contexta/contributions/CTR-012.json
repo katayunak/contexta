@@ -1,0 +1,42 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-012",
+  "productId": "contexta",
+  "itemId": "DES-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "maya-chen",
+  "reviewerReason": "Product Manager reviews product and business context",
+  "createdAt": "2026-10-20T09:54:00Z",
+  "updatedAt": "2026-10-20T09:55:00Z",
+  "submittedAt": "2026-10-20T09:55:00Z",
+  "item": {
+    "id": "DES-001",
+    "title": "Labels and copy say only what is true",
+    "summary": "Every label states what Contexta knows: the rules-engine view says it has no AI, nothing implies automatic generation, identities are labelled simulated, and every document shows its status and why.",
+    "product": "contexta",
+    "capability": "",
+    "category": "ux_design",
+    "owner": {
+      "person": "lena-park",
+      "role": "designer"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Rules\n\n- The rules-engine view says: \"Rules engine · recalculated automatically from merged items. No AI.\"\n- No wording says or implies that the main context or role instructions are generated automatically.\n- Every AI document shows its status with its reasons, such as \"Active · outdated: DB-001 v1 → v2\", and is never replaced silently by an older version.\n- Approval dialogs carry the identity note: approvals are recorded for the person selected in \"Acting as\", and Contexta can't verify that two people approved (DEC-001).\n- Proposed work is always shown with its status, never as official context (BR-001).\n- A disabled action says why, for example \"AI generation is off (see the README)\".\n"
+  }
+}

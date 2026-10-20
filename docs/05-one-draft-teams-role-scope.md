@@ -1,0 +1,260 @@
+# Proposal: one draft per document, fixing selected parts, role scope and teams
+
+Status: **approved 2026-10-20; M9.0 implemented and tested, waiting for review.** It revises [docs/04-ai-main-context.md](04-ai-main-context.md) where they differ (sections 3, 6, 7, 9, 10, 11, 12 and 14), and each of those sections points here. The constitution was amended to v3.0.0 (section 9).
+
+Goals, in the maintainer's words: no clutter in the context flow; each role gets the context it needs, including what reaches it through relationships, with as few tokens as possible; the AI proposes **one** draft, and when it isn't right, the supervisor selects the wrong parts and the AI fixes only those.
+
+## 0. Current state (baseline)
+
+**Git.** `main` is at `6b1b6ca` (M1–M8, constitution v1.1.0). `feature/role-instructions` adds `ac114c9` (M9 and constitution v2.0.0), committed, not pushed. Uncommitted: the Spec Kit integration removal under `.specify/`.
+
+**Shipped.**
+
+| Milestone | What exists | Code |
+|---|---|---|
+| M1–M3 | Items, contributions, review routing (product context → PM, technical → supervisor, own work → the other lead), supervisor-only merge, feature branches | `domain/contribution.go` (`RouteReviewer`), `domain/feature.go` |
+| M4 | Base guide and per-product `guide.yaml`; role guides with `categories` (what the role writes) and `start`; agent instructions that list every approved item; relationships Contexta finds | `internal/guide`, `domain/guide.go`, `domain/proposal.go` |
+| M5 | Context graph | `web/src/features/graph` |
+| M6 | Coverage, rules-engine exports (`format: 1`), `domain.ScopeRole` (R, D, F) | `internal/export`, `domain/rolescope.go` |
+| M7–M8 | AI provider (`gemini`, `fake`), size check, answer checks; main-context drafts `MCD-…` (`ready`, `approved`, `rejected`), PM and supervisor approval, reject with feedback, a new draft per Generate; draft page and Generate UI | `internal/ai`, `domain/generated.go`, `app/generated.go`, `web/src/features/generated` |
+| M9 (`ac114c9`) | Role instructions `RID-…`: generated automatically in a background batch when a main context becomes active, no approval (`generated`), retry, restart recovery, `role-instructions.json`; `GET …/role-instructions`, `POST …/role-instructions/retry`; role exports `source: ai-generated`. No UI yet | `domain/roleinstructions.go`, `ai/roleinstructions.go`, `app/roleinstructions.go` |
+
+**Seed today:** Bill and Rewards (demo data). Products created locally live only in `.contexta/`, which is gitignored.
+
+**What this proposal does to each existing feature**
+
+| Feature | Effect |
+|---|---|
+| Items, contributions, merge gate | **Changed:** the PM approves and merges product-group context, the EM everything else |
+| Feature branches | **Changed:** a kind (product or technical) and merge confirmations per supervisor |
+| Relationships Contexta finds, suggestions, impact, graph, explorer, activity | Unchanged (activity gets new event labels) |
+| Context guide (M4) | **Extended:** each role guide gains `reads`. Agent instructions list the role's items in full and other items by ID and title only |
+| Rules-engine view and coverage (M6) | Unchanged |
+| Role scope (`ScopeRole`) | **Extended:** adds N, the items in the categories the role reads |
+| AI provider, runner, size check, answer checks (M7) | Reused |
+| Main-context drafts (M7–M8) | **Changed:** one open draft; Fix selected parts and Update replace Reject and new drafts. PM and EM approval unchanged |
+| Role instructions (M9) | **Changed:** generated on request per role, one per role per main context, approved by the team's supervisor, fixed in place. The background batch, retry, restart recovery and `role-instructions.json` are removed |
+| Exports | **Changed:** `format: 2` (revision, approval of role instructions) |
+| Team & Roles | **Extended:** a team for custom roles; the supervisor must hold the Engineering Manager role |
+| Seed | **Changed:** Rewards removed, Contexta added, Bill kept |
+
+## 1. Decisions
+
+| # | Topic | Decision | Replaces |
+|---|---|---|---|
+| 1 | Teams | **Product team:** Product Manager, Associate Product Manager (new template role), Product Designer. **Tech team:** Engineering Manager, Backend, Frontend, iOS and Android Developer, QA Engineer, DevOps Engineer. A custom role belongs to the team a lead picks when creating it | New |
+| 2 | Supervisors | The PM supervises the product team and the **product group** of context; the EM supervises the tech team and every other group. The product's `supervisor` is the person holding the Engineering Manager role | One supervisor with a free title |
+| 3 | Product-group context | The PM approves **and merges** it, including the PM's own, which the review history shows as "approved by its author, the Product Manager". The EM never approves, merges or sends back product-group context, and can't be assigned to review it | "The other lead reviews"; the supervisor merges everything |
+| 3a | Other context | The EM approves and merges it. The EM's own technical context is still reviewed by the PM, then merged by the EM | Unchanged, except who merges |
+| 4 | One draft | The main context has at most one open draft. Each role has at most one role-instructions draft per active main context | Several `ready` drafts, superseded drafts |
+| 5 | Not right | The reviewer selects the wrong entries, each with a note, or marks them for removal. The AI rewrites only the selected entries; Contexta keeps every other entry exactly as it was. The result is the **same draft, next revision**; approvals given to the earlier revision are cleared. There is no Reject | Reject with feedback; "sending feedback to the model" was a non-goal |
+| 6 | Outdated open draft | **Update:** the AI rewrites only the sections whose sources changed, plus "In short". Same draft, next revision | Generate a new draft |
+| 7 | Next main context | Starts from the active version: sections whose sources didn't change are copied, changed sections and "In short" are rewritten. Generate is refused while the active version is current | A full regeneration |
+| 8 | Main-context approval | The PM **and** the EM, two person IDs | Unchanged |
+| 9 | Role-instruction approval | **One approval by the role's team supervisor.** Until then, the role export is the rules-engine role view | Decision 5 of docs/04 (no approval) |
+| 10 | When role instructions are generated | **On request only.** When a main context becomes active, each role without instructions for it shows a notice and **Generate**. A main-context draft alone shows nothing | Automatic background generation |
+| 11 | Who sees role instructions | A role's members; the EM for the tech team; the PM for the product team. Not access control while identities are simulated | Every product member |
+| 12 | Role scope | The role guide's `reads` adds the context a role needs from other roles, sent as summaries and facts. The data notice shows the input size | R, D, S and F only, all in full |
+| 13 | Notes to the AI | A fix request sends the reviewer's notes with the selected entries. Notes that name a product member are refused | Principle V |
+| 14 | Private products | Products created locally stay in `.contexta/` and never reach Git; the seed, tests and docs never use their names or content | New rule |
+| 15 | Local-only products | A product marked `local_only: true` is never sent to an AI provider, and the server refuses to listen on a non-loopback address while one exists | New rule |
+| 16 | Feature kinds | A new feature branch is either a **product feature** (may change any group) or a **technical feature** (no product-group context). A technical feature is merged by the EM. A product feature is merged once every supervisor whose group it changed has confirmed; the last confirmation merges it in one step | The supervisor merges every feature |
+
+## 2. Teams, supervisors and review
+
+**Teams.** Template roles have a fixed team (decision 1). The new template role is `associate-product-manager` ("Associate Product Manager": user needs, acceptance criteria and feature-level scope, under the PM); new products get it like the other templates, and existing products can add it on Team & Roles. A custom role stores `team: product | tech` in `product.yaml`, which is required when the role is created. A custom role saved before this change has no team: it is listed under "No team", and its instructions can't be generated until a lead picks one. Contexta never guesses a team.
+
+**Supervisor.** Validation requires the supervisor to hold the `engineering-manager` role, as the PM must hold `product-manager`. `supervisor_title` stays for display.
+
+**Review and merge for contributions** (`RouteReviewer`, merge and send back):
+
+| Context group | Reviewer | Reviewer when the contributor is that reviewer | Merges and sends back |
+|---|---|---|---|
+| Product (goal, users, scope, business rules, decisions, acceptance criteria, UI/UX) | PM | The PM: "approved by its author, the Product Manager". **Never the EM** | PM |
+| Engineering practices, Backend, Frontend and mobile | EM | The PM, as today | EM |
+| QA | The requested reviewer, else the EM | The other lead, as today | EM |
+
+- A pending product contribution can be reassigned only to the PM or another product-team member, never the EM.
+- **Merge all** merges every contribution awaiting merge that the acting supervisor may merge, as one all-or-nothing batch with one regeneration. The other supervisor's contributions are listed but left alone.
+- The Supervisor panel shows each supervisor their own group; the other group is read-only.
+- **Feature branches** (decision 16). Creating one asks for its kind:
+  - **Product feature:** any group. Merging needs a confirmation from the PM when it changed product-group context and from the EM when it changed anything else; with only one group changed, one confirmation merges it. The last confirmation merges the whole feature at once, as today. A confirmation is cleared when the feature gets a new approved change. The PM closes it.
+  - **Technical feature:** product-group contributions are refused ("a technical feature can't change product context"). The EM merges and closes it.
+  - A lead can turn a technical feature into a product feature at any time, and back only while it holds no product-group contributions. Features created before this change are product features; one that changed only technical context needs only the EM's confirmation, as today. The creator can still close a feature while nobody has contributed to it.
+
+In Bill, Maya Chen (PM) approves and merges her own product context; Marcus Lee (EM) can no longer review it.
+
+## 3. Role scope and tokens
+
+### What a role gets
+
+For role `r`, from approved, active items on main:
+
+- **R, what the role writes** (unchanged): items in the categories of `r`'s role guide; for developer roles, only shared items and items for the role's platform; plus items owned by `r`. **Sent in full.**
+- **N, what the role reads** (new): items in the categories listed under `reads` in `r`'s role guide that are not in R. No platform filter, because apps read the backend's API contracts. **Sent as ID, version, title, category, platforms, summary, facts, certainty and open questions, without the body.**
+- **D, what is linked** (unchanged rule): items one relationship away from R in either direction, and items that contradict one of R's facts, minus R and N. **Sent like N, with the relationship type.** Until now D was sent in full.
+- **S** (unchanged): the active main context's sections mapped from `r`'s categories, plus those with a paragraph citing R, N or D. Each N and D item is accompanied by the approved paragraphs that cite it, which carry its approved meaning without its body.
+- **F** (unchanged): findings involving R, N or D.
+
+Allowed citations: R, N, D and the items cited in S. When a role needs a reads item in full, a lead adds a relationship or moves the category to what the role writes. The AI never fetches more.
+
+### Default `reads`
+
+Added to `internal/guide/base.yaml`; a product's `guide.yaml` can change them, and entries it leaves out come from the base guide, as today.
+
+| Role | Reads |
+|---|---|
+| Product Manager | technical constraint, known issue, QA scenario |
+| Associate Product Manager (writes: user need, acceptance criteria, scope, UI/UX design) | product goal, business rule, product decision, known issue |
+| Engineering Manager | scope, business rule, product decision, known issue |
+| Backend Developer | business rule, acceptance criteria, product decision, coding conventions, testing strategy, security, technical constraint |
+| Frontend, iOS and Android Developer | business rule, acceptance criteria, UI/UX design, API contract, coding conventions, testing strategy |
+| QA Engineer | business rule, API contract, testing strategy, screen and flow behavior, third-party integration |
+| Product Designer | scope, business rule, acceptance criteria, screen and flow behavior |
+| DevOps Engineer | architecture, third-party integration, background jobs, database, development workflow |
+| General (custom roles) | scope, business rule, technical decision |
+
+### Size before sending
+
+Counting tokens with the provider sends the content, so it can't happen before the person agrees. The Generate notice therefore shows what Contexta can compute locally: "6 items in full, 9 as summaries, 42 KB", and the three largest items with their share ("BR-001 is 31% of this request"). Very large items are the cheapest place to save tokens: splitting one into small items, as the guide already asks, lets each role read only the part it needs. Each draft revision records the tokens the provider reports, and the role's page shows them.
+
+### Agent instructions (M4)
+
+The per-role agent instructions on the Guide page list the role's R and N items with their summaries under "Link your items to these", and every other approved item as one line (ID and title). Contributors are told which items their role usually links to, so relationships get declared and reach other roles through D.
+
+## 4. One draft, fixes and updates
+
+### Entries
+
+Every AI-written unit has a reference that is stable within a revision: `summary/1`, `backend/2` for main-context paragraphs, and `requirements/3` for role-instruction entries. Contexta's own parts (under "From the rules engine", and the role's conflicts, rules and sources) are never selectable; they are recomputed.
+
+### Fix selected parts
+
+1. The reviewer opens the draft, selects entries and picks **Fix**, with a note of 1–500 characters saying what is wrong, or **Remove**.
+2. Removals need no AI. Fixes send one request: the same inputs as a fresh generation, computed now, plus the entries being kept (read-only), and the selected entries with their notes.
+3. The answer holds one replacement per fixed entry. Each replacement passes the entry checks, and then the whole document passes the document checks. A failing answer is never saved; the draft stays at its revision.
+4. Contexta builds the next revision itself: kept entries copied byte for byte, replacements in their place, removed entries dropped, Contexta's parts recomputed. The draft keeps its ID; `revision` goes up by one.
+5. Approvals recorded for the earlier revision are cleared, because the content changed.
+
+**Who:** for the main context, the PM or the EM; for role instructions, the role's team supervisor. Fixes are allowed only on an open (not approved), current draft at the revision the reviewer saw (409 otherwise).
+
+### Update an outdated main-context draft
+
+When a merge outdates the open draft, **Update** (PM or EM) rewrites only the changed sections: those whose items, versions or hashes differ from what the revision recorded, sections that became covered, and "In short". Sections that are no longer covered are dropped. Unchanged sections are copied byte for byte. Same draft, next revision; approvals cleared.
+
+### Generate
+
+- **Main context:** with no active version, a full generation (`MCD-001`). With an active version that is outdated, a new draft built from it, as decision 7 describes. Refused with 409 while an open draft exists ("fix or update MCD-…") or while the active version is current.
+- **Role instructions:** **Generate** for one role, for the active main context. Allowed for the role's members and its team supervisor. Refused with 409 when the role already has a draft for the active main context ("fix RID-…"). A failed generation saves nothing, so Generate is offered again with the error.
+- Every generation, fix and update is a request that waits for the answer, like the main context today. One generation runs per product at a time (the existing flag). The background worker is removed.
+
+### Labels
+
+**Main context:** Active · current, Active · outdated (reasons), None, plus for the open draft: Waiting for approval (n of 2), Draft outdated (Update), and the revision number. "Rejected" disappears for new drafts; drafts already rejected stay readable in the history.
+
+**Role instructions for one role:**
+
+| Label | When |
+|---|---|
+| **None** (rules-engine view) | No approved main context, or AI off |
+| **No approved context** | R is empty |
+| **New main context: Generate** | The active main context has no draft for this role. The notice says which main context was approved, and when |
+| **Waiting for approval** (by the EM or the PM, revision n) | A draft exists for the active main context |
+| **Approved · current** | Approved, built from the active main context |
+| **Approved · outdated** | Built from an earlier main context. Shown with the notice and Generate for the new one |
+
+The role export uses the approved, current draft; otherwise the rules-engine role view, with the reason ("RID-012 waits for the Engineering Manager's approval").
+
+### History
+
+Each document keeps every draft and every revision; nothing is deleted, so no history limit is needed. There is one main-context draft per version and one role-instructions draft per role per main context, each with its revisions (who asked, when, which entries, the notes, the earlier text, tokens).
+
+## 5. Who sees role instructions
+
+| Person | Sees |
+|---|---|
+| Any member | The roles they hold |
+| The EM | Every tech-team role |
+| The PM | Every product-team role (the PM's, the Associate PM's and the Product Designer's) |
+
+`GET …/role-instructions`, the history, drafts, exports and the manifest include only those roles; any other role answers 403. The main context stays visible to every member. The page says: "Without sign-in, anyone can act as anyone, so this only decides what each person is shown."
+
+## 6. Privacy
+
+- **Notes.** The fix dialog says: "Your notes are sent to <provider> <model> with the selected parts. Don't include names, emails or secrets." A note containing the name or email of a product member is refused (deterministic, from `people.yaml`). Notes are stored on the draft.
+- **Data notice.** Shown on every Generate, Fix and Update: provider, model, the items in full and as summaries, and the size. The notice that was part of the approval confirmation goes away with automatic generation.
+- **Private products.** `.contexta/` is gitignored, and Git history contains no locally created product. From now on the seed, tests, fixtures and docs use only Bill and Contexta. The test fixtures and doc examples that use an invented product with a local product's name are renamed to Bill (M9.0).
+- **Local-only products** (decision 15): `local_only: true` in `product.yaml`, set by a lead on Team & Roles. Generate, Fix and Update are refused with the reason ("This product is local-only: it is never sent to an AI provider"), and the rules-engine views and exports work as with AI off. A provider can be allowed for such a product only by a later, approved change naming the provider and its data terms. The server refuses to start on a non-loopback address while a local-only product exists, instead of only warning.
+
+## 7. Data model and API
+
+**Files** (still no database):
+
+- `product.yaml`: `roles[].team` for custom roles; `local_only: true`.
+- `features/<id>.yaml`: `kind: product | technical` (missing means `product`) and `merge_confirmations: [{person, as, at}]`.
+- `guide.yaml` and `base.yaml`: `roles[].reads`.
+- `generated/<ID>.json`: adds `revision` and `revisions[]` (`{revision, kind: generated | fix | update, at, by, entries: [{ref, action: fix | remove, note, before}], generation, usage}`). The top-level answer, Markdown, sections, sources and hashes are those of the latest revision. `approvals[]` gain `revision`. Role instructions use `ready` and `approved`; a stored `generated` (only test data so far) is read as `ready`.
+- `role-instructions.json` is no longer written and is ignored when present.
+
+**API**
+
+| Method and path | Does |
+|---|---|
+| `POST …/main-context/drafts` | Generate (section 4). 409 while an open draft exists or the active version is current |
+| `POST …/role-instructions/{role}/drafts` | Generate one role for the active main context |
+| `POST …/generated/{d}/fixes` | `{revision, entries: [{ref, action, note}]}` → the next revision. 403, 409 (stale revision, approved, outdated), 422 (note missing or names a person) |
+| `POST …/generated/{d}/update` | Main context only: rewrite the changed sections of an outdated open draft |
+| `POST …/generated/{d}/approve` | Main context: PM or EM. Role instructions: the role's team supervisor |
+| `GET …/role-instructions` | The roles you may see, with their labels |
+| `POST …/features` | Adds `kind` (`product` or `technical`, required) |
+| `POST …/features/{f}/merge` | Records the acting supervisor's confirmation; the last one merges and answers with the merge result, otherwise `202` with the confirmations still missing |
+| Removed | `POST …/generated/{d}/reject`, `POST …/role-instructions/retry` |
+
+Errors and their HTTP codes are those of docs/04 section 11.
+
+**Exports, `format: 2`.** Main context: adds `revision`. Role instructions: `source: ai-approved`, `approved_by: {person, as: engineering_manager | product_manager, at}`, `generated_from`, `revision`; `reviewed` is removed. The manifest lists only the roles the exporting person may see.
+
+## 8. UI (M10)
+
+- **New:** the Role instructions page (`/p/:id/instructions`) with the roles you may see, their labels, the notice and **Generate** next to **Export**, and Approve for the supervisor; the page for one role (`/p/:id/instructions/:role`) with the rendered draft, the selection for fixes, revisions and tokens.
+- **Changed:** the Overview's main-context panel (Generate disabled with the reason); the draft page (select entries, Fix or Remove with notes, Update, revisions; no Reject); "Waiting for your approval" in the Supervisor panel and My work adds role instructions for their supervisor; Team & Roles (team for custom roles, local-only); the new-feature dialog (Product feature or Technical feature) and the feature page (confirmations: "PM ✓ · EM: waiting"); the Guide page (each role's reads); the review reassign picker (no EM for product context).
+- **Untouched:** Explorer, Graph, Impact, Add context, Catalog. Activity only gets labels.
+
+## 9. Constitution amendment, v3.0.0 (MAJOR)
+
+Principle II is redefined incompatibly, so the version goes to 3.0.0. It is applied once this proposal is approved, before any code, together with `AGENTS.md` and the pointers in docs/04.
+
+| Where | Change | Why |
+|---|---|---|
+| I | Replace "Only the product's supervisor merges into main" with: "The Product Manager approves and merges product-group context; the Engineering Manager approves and merges every other group and never approves or merges product-group context." | Decisions 2, 3, 3a |
+| II | Replace the automatic role-instruction bullets with: the main context and each role's instructions are drafts until approved, the main context by the PM and the EM, a role's instructions by its team's supervisor (the PM for the product team, the EM for the tech team); one open draft per document, and one per role per main context; a draft that isn't right is fixed in place: the reviewer selects entries, the AI rewrites only those, Contexta keeps the rest unchanged; AI runs only when an allowed person asks (Generate, Fix, Update), never automatically | Decisions 4–10 |
+| V | Allow the reviewer's notes in a fix request, after the notice; refuse notes naming a member; the role-instructions notice is shown on each Generate; a local-only product is never sent to an AI provider | Decisions 10, 13 and 15 |
+| VI | Role instructions say "AI-written from the approved main context MCD-…; approved by the <supervisor role>" instead of "not reviewed by a person"; role-instruction visibility is not access control while identities are simulated | Decisions 9 and 11 |
+| VII | The role templates add the Associate Product Manager; role scope adds the categories a role reads, as summaries; role exports use `source: ai-approved` with `approved_by`; without approved, current role instructions, the rules-engine role view is exported | Decisions 1, 9 and 12 |
+| IV | A local-only product makes the server refuse a non-loopback address | Decision 15 |
+
+## 10. Milestones
+
+Each stops for review. Tests run only with approval; nothing is committed or pushed without asking.
+
+| Milestone | Delivers | Accepted when |
+|---|---|---|
+| **M9.0 Seed and privacy** | Rewards removed from the seed, docs and tests (custom-role tests create their own role); Bill kept with its demo people; the Contexta product added, its context as contributions waiting for review, written by Claude Code on behalf of its demo PM from this repository's docs, and copied once into the existing `.contexta/`; real team members' names only in local data, never in `seed/`, tests or docs; invented fixtures and examples renamed to Bill; `local_only` (decision 15); `git grep` finds no locally created product or real team member | The seed loads Bill and Contexta; a local-only product can't be generated and blocks a non-loopback address; every test passes |
+| **M9.1 Teams, review and merge** (backend) | Role teams and the Associate Product Manager template; the supervisor holds the EM role; the PM approves and merges product-group context, the EM everything else; Merge all per supervisor; feature kinds and merge confirmations (decision 16); reassign filter; role-instruction visibility | Routing, merge, feature and visibility tests pass; Bill's seed still loads cleanly |
+| **M9.2 Role scope and tokens** (backend) | `reads`, N, summaries for N and D, the size in the notice, shorter agent instructions | Scope tests show N and D without bodies and no text from unrelated sections |
+| **M9.3 One draft and fixes** (backend) | One open draft, Fix, Remove, Update, next main context from the active one, role approval by the supervisor, Generate per role; background batch removed; exports `format: 2` | Tests with `fake`: kept entries byte-identical, approvals cleared per revision, 409 on stale revisions and second drafts, notes naming a member refused |
+| **M10 UI** | Section 8 | Every label in section 4 reachable; no Reject; only visible roles listed |
+| **M11** | Reference trees in the app and the exported Markdown; a higher limit than 10 cited items per entry | As specified then |
+| **M12** | "No approved context found" with Add context for the roles that write it | As specified then |
+
+## 11. Decisions taken on 2026-10-20
+
+- The PM approves and merges product-group context, the PM's own included (decision 3); the PM keeps reviewing the EM's own technical context (3a).
+- Local-only products (decision 15).
+- The PM sees the product team's role instructions, the Associate PM's included (section 5).
+- The next main context starts from the active one (decision 7).
+- Feature kinds: product features need the confirmations of the supervisors whose groups they changed; technical features are the EM's (decision 16).
+- The Contexta product ships its context as contributions waiting for review (M9.0).
+- Real team members' names stay in local data only (M9.0). The local copy of Rewards was moved to the Trash.
+
+No questions are open.

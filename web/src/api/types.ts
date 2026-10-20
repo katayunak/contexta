@@ -89,6 +89,7 @@ export type ActivityKind =
   | 'product_created'
   | 'brief_updated'
   | 'leadership_changed'
+  | 'local_only_changed'
   | 'member_added'
   | 'member_updated'
   | 'member_removed'
@@ -172,6 +173,8 @@ export interface ProductSummary {
   description: string;
   productManager: ActorRef;
   supervisor: ActorRef;
+  /** Never sent to an AI provider; keeps the server on this machine. */
+  localOnly: boolean;
   memberCount: number;
   capabilityCount: number;
   approvedItems: number;
@@ -220,6 +223,7 @@ export interface ProductDetail {
   productManager: ActorRef;
   supervisor: ActorRef;
   supervisorTitle: string;
+  localOnly: boolean;
   roles: RoleView[];
   capabilities: CapabilityView[];
   team: Member[];

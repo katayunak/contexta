@@ -74,17 +74,17 @@ func TestCreateProductValidation(t *testing.T) {
 func TestPeopleHoldDifferentRolesInDifferentProducts(t *testing.T) {
 	svc, _ := newService(t)
 	createBill(t, svc)
-	rewards, err := svc.CreateProduct(ctx, "noah", app.CreateProductInput{
-		Name: "Rewards", Description: "Earn points.", Problem: "Low engagement.", TargetUsers: "Card holders.",
-		Goals: []string{"Show points"}, ProductManagerID: "noah", SupervisorID: "daniel", SupervisorTitle: "Tech Lead",
+	wallet, err := svc.CreateProduct(ctx, "noah", app.CreateProductInput{
+		Name: "Wallet", Description: "Keep cards in one place.", Problem: "Cards get lost.", TargetUsers: "Card holders.",
+		Goals: []string{"Store cards"}, ProductManagerID: "noah", SupervisorID: "daniel", SupervisorTitle: "Tech Lead",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.CreateRole(ctx, "noah", rewards.ID, app.RoleInput{Name: "Tech Lead", Description: "Leads Rewards engineering."}); err != nil {
+	if _, err := svc.CreateRole(ctx, "noah", wallet.ID, app.RoleInput{Name: "Tech Lead", Description: "Leads Wallet engineering."}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SetMember(ctx, "noah", rewards.ID, "daniel", app.MemberInput{Roles: []string{"tech-lead", "backend-developer"}}); err != nil {
+	if _, err := svc.SetMember(ctx, "noah", wallet.ID, "daniel", app.MemberInput{Roles: []string{"tech-lead", "backend-developer"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -109,8 +109,8 @@ func TestPeopleHoldDifferentRolesInDifferentProducts(t *testing.T) {
 	if len(roles["bill"]) != 1 || roles["bill"][0] != "backend-developer" || supervises["bill"] {
 		t.Fatalf("Daniel is a Backend Developer in Bill: %+v", daniel.Products)
 	}
-	if len(roles["rewards"]) != 2 || !supervises["rewards"] {
-		t.Fatalf("Daniel is Tech Lead and supervisor in Rewards: %+v", daniel.Products)
+	if len(roles["wallet"]) != 2 || !supervises["wallet"] {
+		t.Fatalf("Daniel is Tech Lead and supervisor in Wallet: %+v", daniel.Products)
 	}
 }
 

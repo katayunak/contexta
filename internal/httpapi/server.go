@@ -51,6 +51,7 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /api/products/{product}", h.getProduct)
 	mux.HandleFunc("PUT /api/products/{product}/brief", h.updateBrief)
 	mux.HandleFunc("PUT /api/products/{product}/leadership", h.setLeadership)
+	mux.HandleFunc("PUT /api/products/{product}/local-only", h.setLocalOnly)
 	mux.HandleFunc("POST /api/products/{product}/roles", h.createRole)
 	mux.HandleFunc("POST /api/products/{product}/capabilities", h.addCapability)
 	mux.HandleFunc("PUT /api/products/{product}/members/{person}", h.setMember)

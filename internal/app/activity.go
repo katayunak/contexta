@@ -16,7 +16,7 @@ var activityGroups = map[string][]domain.ActivityKind{
 	"context": {domain.ActivityItemArchived, domain.ActivityLinkVerified, domain.ActivityMainContextGenerated,
 		domain.ActivityDraftCreated, domain.ActivityGenerationFailed, domain.ActivityDraftApproved, domain.ActivityDraftRejected, domain.ActivityDocumentApproved,
 		domain.ActivityRoleInstructionsStarted, domain.ActivityRoleInstructionsGenerated},
-	"team": {domain.ActivityProductCreated, domain.ActivityBriefUpdated, domain.ActivityLeadershipChanged, domain.ActivityMemberAdded,
+	"team": {domain.ActivityProductCreated, domain.ActivityBriefUpdated, domain.ActivityLeadershipChanged, domain.ActivityLocalOnlyChanged, domain.ActivityMemberAdded,
 		domain.ActivityMemberUpdated, domain.ActivityMemberRemoved, domain.ActivityRoleCreated, domain.ActivityCapabilityAdded},
 }
 

@@ -128,6 +128,9 @@ func (dc draftContext) retryStatus(actorID string) RetryStatusView {
 	if !dc.ai.Enabled {
 		return RetryStatusView{Reason: "AI generation is off (see the README)."}
 	}
+	if p.LocalOnly {
+		return RetryStatusView{Reason: localOnlyReason}
+	}
 	if !p.IsLead(actorID) {
 		return RetryStatusView{Reason: fmt.Sprintf("Only the Product Manager or the %s can retry role instructions.", p.SupervisorTitle)}
 	}
@@ -156,6 +159,9 @@ func (dc draftContext) fallbackReason(sc domain.RoleScope, st domain.RoleState) 
 	reason := fmt.Sprintf("There are no role instructions for %s yet.", active.ID)
 	if st.Latest != nil {
 		reason = fmt.Sprintf("The latest role instructions, %s, were built from %s, but %s is now the active main context.", st.Latest.ID, st.Latest.BuiltFrom(), active.ID)
+	}
+	if dc.snap.product.LocalOnly {
+		return reason + " " + localOnlyReason
 	}
 	if !dc.aiEnabled {
 		return reason + " AI generation is off, so new ones are not generated."

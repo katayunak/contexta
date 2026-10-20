@@ -1,0 +1,42 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-002",
+  "productId": "contexta",
+  "itemId": "USER-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "maya-chen",
+  "reviewerReason": "Product Manager reviews product and business context",
+  "createdAt": "2026-10-20T09:34:00Z",
+  "updatedAt": "2026-10-20T09:35:00Z",
+  "submittedAt": "2026-10-20T09:35:00Z",
+  "item": {
+    "id": "USER-001",
+    "title": "Teams building with AI coding agents need context they can trust",
+    "summary": "People on a product team need to know what is decided, what changed and whom to ask; their coding agents need context scoped to their role, cited and current.",
+    "product": "contexta",
+    "capability": "",
+    "category": "user_need",
+    "owner": {
+      "person": "maya-chen",
+      "role": "product-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Who\n\n- **Product Manager and Associate Product Manager:** own product direction and the product context.\n- **Engineering Manager:** governs technical context and the merge into main.\n- **Backend, frontend, iOS and Android developers, QA, design and DevOps:** contribute the context of their area and build on everyone else's.\n- **AI coding agents** working for any of them.\n\n## Needs\n\n- See which context is official, and which is only proposed (BR-001).\n- Know, when something changes, which items and which people are affected.\n- Give a coding agent only what its role needs, with every statement citing an approved item, its version and its owner, so the agent can check a claim and knows whom to ask.\n- Be told when context contradicts itself or is missing, instead of having it filled in.\n"
+  }
+}

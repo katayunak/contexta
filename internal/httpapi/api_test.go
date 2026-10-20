@@ -141,6 +141,19 @@ func TestPermissionsAreEnforced(t *testing.T) {
 	expectError(t, api.do("POST", "/api/products/bill/contributions", "noah-kim", newRule), http.StatusForbidden, "forbidden")
 }
 
+func TestLocalOnlyOverHTTP(t *testing.T) {
+	api := newAPI(t)
+	expectError(t, api.do("PUT", "/api/products/bill/local-only", "daniel-okafor", `{"localOnly":true}`), http.StatusForbidden, "forbidden")
+	rec := api.do("PUT", "/api/products/bill/local-only", "maya-chen", `{"localOnly":true}`)
+	if rec.Code != http.StatusOK || !decode[app.ProductDetail](t, rec).LocalOnly {
+		t.Fatalf("a lead makes Bill local-only: %d %s", rec.Code, rec.Body)
+	}
+	products := decode[map[string][]app.ProductSummary](t, api.do("GET", "/api/products", "", ""))["products"]
+	if len(products) != 2 || products[0].ID != "bill" || !products[0].LocalOnly || products[1].LocalOnly {
+		t.Fatalf("the catalog shows which products are local-only: %+v", products)
+	}
+}
+
 func TestValidationErrorsListFields(t *testing.T) {
 	api := newAPI(t)
 	body := `{"item":{"title":"","category":"business_rule","capability":"nope","references":[{"label":"x","url":"javascript:alert(1)"}]}}`

@@ -1,0 +1,48 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-009",
+  "productId": "contexta",
+  "itemId": "DEC-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "maya-chen",
+  "reviewerReason": "Product Manager reviews product and business context",
+  "createdAt": "2026-10-20T09:48:00Z",
+  "updatedAt": "2026-10-20T09:49:00Z",
+  "submittedAt": "2026-10-20T09:49:00Z",
+  "item": {
+    "id": "DEC-001",
+    "title": "Identities are simulated until verified sign-in",
+    "summary": "Contexta has no sign-in yet: people choose who they act as. Approvals are recorded for that person and labelled simulated; shared deployment waits for the production-readiness gate.",
+    "product": "contexta",
+    "capability": "",
+    "category": "product_decision",
+    "owner": {
+      "person": "maya-chen",
+      "role": "product-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Decision\n\nPeople pick who they act as (the `X-Contexta-Actor` header). The server enforces distinct person IDs and role permissions, but it can't verify that two different people approved.\n\n- The UI, the API and every export say so: `identity: simulated`.\n- Who sees which role instructions decides only what each person is shown; it is not access control.\n\n## Production-readiness gate\n\nBefore a team uses Contexta on a shared server: verified sign-in, authorization and approvals on that identity, TLS, AI data terms approved for the data, and one instance per data directory (OPS-001). The server warns at startup when it listens beyond loopback.\n\n## Options not taken\n\n- Shipping sign-in first: it would have delayed testing the review and approval flow locally.\n",
+    "facts": [
+      {
+        "key": "identity.mode",
+        "value": "simulated"
+      }
+    ]
+  }
+}

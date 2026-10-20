@@ -17,41 +17,52 @@ use it (VII).
   archived and feature-branch work MUST NOT influence the main context, exports, the context
   graph's counts or anything sent to an AI provider. They MAY be shown, always with their
   status.
-- Approval does not change main. Only the product's supervisor merges into main, one
-  contribution, a batch or a whole feature branch at a time.
+- Approval does not change main. The Product Manager approves and merges product-group
+  context. The Engineering Manager, who is the product's supervisor, approves and merges every
+  other group, and never approves, merges or sends back product-group context. A technical
+  feature branch, which can't hold product-group context, is merged by the Engineering
+  Manager; a product feature branch is merged once every supervisor whose group it changed
+  has confirmed.
 - Every derived view (main context, role views, exports, the graph) MUST trace back to the
   item IDs, versions and content hashes it was built from.
 
 Rationale: Contexta is only useful if people and AI assistants can trust that what they read
 is decided and current. One leak of unapproved content breaks that trust everywhere.
 
-### II. AI Drafts, People Approve the Main Context
+### II. AI Drafts, People Approve
 
-- The AI-written main context is a draft until the Product Manager and the supervisor approve
-  it, as two distinct person IDs. A main-context draft never becomes active by itself.
-- Role instructions are derived from the approved, active main context and MUST NOT require an
-  approval of their own. They are generated automatically, in the background, for every role
-  with approved context when a main context is approved and becomes active, and when a product
-  lead retries roles that failed. A result that passes the answer checks is published as
-  generated, and only while the main context it was built from is still active.
+- Every AI-written document is a draft until approved. The main context is approved by the
+  Product Manager and the Engineering Manager, as two distinct person IDs. A role's
+  instructions are approved by its team's supervisor: the Product Manager for the product team,
+  the Engineering Manager for the tech team. A draft never becomes active, or is exported as
+  approved, by itself.
+- One draft per document: at most one open main-context draft, and at most one
+  role-instructions draft per role per active main context.
+- A draft that isn't right is fixed in place. The reviewer selects entries, each with a note,
+  or marks them for removal; the AI rewrites only the selected entries, and Contexta keeps
+  every other entry byte for byte. The result is the next revision of the same draft, and
+  approvals of earlier revisions are cleared. An outdated open main-context draft is updated
+  the same way, rewriting only the sections whose sources changed, and the next main context
+  starts from the active one.
 - AI MUST NOT change an item, settle a conflict, fill a gap or state facts, numbers or names
   that its cited items do not contain. Every AI-written paragraph or entry cites its sources.
 - Contexta MUST check every answer (structure, citations, only the items sent) and MUST NOT
   save a failing one. Warnings for suspect content are kept with the document.
-- AI runs only when an allowed person asks for it, or as the direct consequence of the approval
-  that activates a main context. Content is never regenerated on merges or any other change;
-  freshness is derived on every read and shown with its reasons.
-- Role instructions are current only while they were built from the active main context. A
-  newer active main context outdates them and starts their regeneration.
-- Approved main-context drafts and generated role instructions are immutable. An outdated
-  document is labelled outdated and is never silently replaced by an older version.
+- AI runs only when an allowed person asks for it: Generate, Fix or Update. Nothing is
+  generated automatically, on approval, on merges or on any other change; freshness is
+  derived on every read and shown with its reasons.
+- Role instructions are current only while they were built from the active main context.
+  When a newer main context becomes active, each role shows a notice and can generate
+  instructions for it.
+- Approved drafts are immutable. An outdated document is labelled outdated and is never
+  silently replaced by an older version.
 - Providers sit behind `ai.Provider`. Adding a provider MUST NOT require a vendor SDK when
   plain `net/http` is enough.
 
 Rationale: AI makes writing context cheap, but only people may decide what the product is.
-People decide once, on the main context; role instructions only restate that approved
-decision for one role, so a second approval would add work without adding a decision.
-Citations and checks keep every AI sentence verifiable.
+The people responsible for each document check it. Fixing only the parts they marked keeps
+the rest exactly as they read it and keeps the number of tokens low. Citations and checks
+keep every AI sentence verifiable.
 
 ### III. Deterministic, Explainable Rules Engine
 
@@ -76,6 +87,8 @@ explained to users and trusted by the AI that builds on them.
 - Runtime data lives in `.contexta/` (gitignored). Data that ships lives in `seed/`, which is
   copied into an empty data directory on first start.
 - One server process per data directory. Every file write is atomic.
+- A product marked local-only is kept on this machine: the server MUST refuse to listen on a
+  non-loopback address while one exists.
 
 Rationale: the product must be evaluable and usable on one machine, and users must never be
 misled about what is connected.
@@ -86,12 +99,15 @@ misled about what is connected.
 - Keys, request headers, prompts and model output MUST NOT be logged. Client messages MUST
   NOT carry provider response bodies, URLs with credentials or configuration values.
 - Only approved, merged, active items, the brief and the rules engine's findings MAY be sent
-  to an AI provider: never drafts, pending, rejected or feature-branch work, reviews,
-  activity, or people's names or emails.
-- Generating MUST show a data notice (provider, model, item count) first, including the
-  provider's data-use terms where they apply. For automatic role instructions, the notice
-  (provider, model, number of roles) is part of the confirmation of the approval that starts
-  them, and of Retry failed roles.
+  to an AI provider, plus, with a fix request, the reviewer's notes on the selected entries:
+  never drafts, pending, rejected or feature-branch work, reviews, activity, or people's names
+  or emails. A note that names a product member MUST be refused.
+- A local-only product MUST NOT be sent to any AI provider.
+- Generating, fixing or updating MUST show a data notice first: the provider, the model, what
+  is sent in full and as summaries, and its size, with the provider's data-use terms where
+  they apply.
+- Products created locally and the names of real people stay in the runtime data directory.
+  They MUST NOT appear in `seed/`, tests, fixtures, docs or commit messages.
 
 Rationale: product context is confidential. A single leaked key or prompt is a breach that no
 feature can justify.
@@ -104,9 +120,11 @@ feature can justify.
 - Permissions, distinct person IDs and approvability are enforced by the server. The
   frontend shows the server's decision and never makes its own.
 - Labels and copy MUST state only what is true: no wording may imply that the main context
-  regenerates automatically. Role instructions MUST say that they are "AI-written from the
-  approved main context MCD-…; not reviewed by a person" and that they are regenerated when a
-  new main context becomes active. They MUST NOT claim human review.
+  or role instructions are generated automatically. Role instructions MUST say that they are
+  AI-written from the approved main context MCD-… and who approved them (the role's team
+  supervisor), or that they are waiting for that approval.
+- Who sees which role instructions decides only what each person is shown. While identities
+  are simulated, the UI MUST NOT present it as access control.
 - Shared deployment MUST NOT happen before the production-readiness gate
   (`docs/04-ai-main-context.md`, section 13) is met: verified sign-in, authorization and
   approvals on that identity, TLS, AI data terms approved for the data, and one instance per
@@ -118,20 +136,21 @@ approval in it meaningless.
 ### VII. Agent-Ready Context for Every Role
 
 - Every role on a product's team MUST be able to get its instructions. That means the role
-  templates (Product Manager, Engineering Manager, Backend, Frontend, iOS and Android
-  Developer, QA Engineer, Product Designer, DevOps Engineer) and custom roles, which use the
-  `general` guide. A feature that produces role output MUST work for every role, or its spec
+  templates (Product Manager, Associate Product Manager, Engineering Manager, Backend,
+  Frontend, iOS and Android Developer, QA Engineer, Product Designer, DevOps Engineer) and
+  custom roles, which use the `general` guide. A feature that produces role output MUST work for every role, or its spec
   MUST name the roles it leaves out and why.
 - Two kinds of instructions exist per role, and they keep distinct names: **agent
   instructions** tell an agent how to *write context* for Contexta; **role instructions**
   tell an agent how to *build with* approved context.
 - Role output is scoped deterministically to what matters to the role: its role context, the
-  items one relationship away, the relevant main-context sections and the findings about
-  them. Unrelated items and sections are left out. AI-written entries are short and
+  categories its role guide reads and the items one relationship away (both sent as summaries
+  and facts), the relevant main-context sections and the findings about them. Unrelated items
+  and sections are left out. AI-written entries are short and
   imperative, within limits the spec sets and the answer checks enforce.
 - Every export starts with YAML frontmatter that states what the file is (`contexta`,
-  `format`), the product and role, its `source` (`ai-approved` for the main context,
-  `ai-generated` for role instructions with `reviewed: false` and `generated_from`, or
+  `format`), the product and role, its `source` (`ai-approved` for an approved main context
+  or approved role instructions, which add `approved_by` and `generated_from`, or
   `rules-engine`), its freshness with reasons, and `identity`. A JSON manifest lets a script check whether a
   committed export is still current. Changing an export's structure or frontmatter MUST bump
   its `format` and update the docs that describe it.
@@ -140,9 +159,10 @@ approval in it meaningless.
 - Every role export carries Contexta's fixed rule for missing, ambiguous or contradictory
   information: don't guess, stop and ask, never pick between sources that disagree, treat
   assumptions as unconfirmed, and ask for a current export when the file is outdated.
-- Every role always has usable output. Without current role instructions (no approved
-  main context yet, generating, failed, or AI off), the deterministic rules-engine role view
-  is exported, labelled as such, with the reason.
+- Every role always has usable output. Without approved, current role instructions (no
+  approved main context yet, not generated or not approved for the active main context, a
+  local-only product, or AI off), the deterministic rules-engine role view is exported,
+  labelled as such, with the reason.
 - Output is plain Markdown that any coding agent can read. It MUST NOT depend on one agent
   vendor's file format or features.
 - Exports are files people download or copy, commit next to their code and reference from
@@ -209,4 +229,4 @@ decision.
   after design. Every review checks the change against these principles. A deviation needs a
   written justification in the plan's Complexity Tracking, or an amendment first.
 
-**Version**: 2.0.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-19
+**Version**: 3.0.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-20

@@ -127,6 +127,24 @@ func TestProductRoundTrip(t *testing.T) {
 	}
 }
 
+func TestProductLocalOnly(t *testing.T) {
+	p := sampleProduct()
+	data, err := content.RenderProduct(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "local_only") {
+		t.Fatalf("local_only is omitted while false:\n%s", data)
+	}
+	p.LocalOnly = true
+	if data, err = content.RenderProduct(p); err != nil || !strings.Contains(string(data), "local_only: true") {
+		t.Fatalf("local_only is written: %v\n%s", err, data)
+	}
+	if got, err := content.ParseProduct(data); err != nil || !got.LocalOnly {
+		t.Fatalf("local_only is read: %v %+v", err, got.LocalOnly)
+	}
+}
+
 func TestPeopleRoundTripAndDuplicates(t *testing.T) {
 	people := []domain.Person{
 		{ID: "maya-chen", Name: "Maya Chen", Email: "maya@example.com", Kind: domain.ActorHuman},

@@ -1,0 +1,42 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-008",
+  "productId": "contexta",
+  "itemId": "BR-005",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "maya-chen",
+  "reviewerReason": "Product Manager reviews product and business context",
+  "createdAt": "2026-10-20T09:46:00Z",
+  "updatedAt": "2026-10-20T09:47:00Z",
+  "submittedAt": "2026-10-20T09:47:00Z",
+  "item": {
+    "id": "BR-005",
+    "title": "Local-only products never leave this machine",
+    "summary": "A product marked local-only is never sent to an AI provider, and the server refuses to listen beyond this machine while one exists. Locally created products never go into the repository.",
+    "product": "contexta",
+    "capability": "",
+    "category": "business_rule",
+    "owner": {
+      "person": "maya-chen",
+      "role": "product-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Rule\n\n- A lead can mark a product **local-only** (`local_only: true` in `product.yaml`).\n- Generate, Fix and Update are refused for it, with the reason. The rules-engine views and exports work as with AI off.\n- The server refuses to start on a non-loopback address while a local-only product exists, and a product can't be made local-only while the server listens beyond this machine.\n- Products created locally live in the gitignored data directory. Their names and content, and the names of real people, never appear in the seed, tests, fixtures, docs or commit messages.\n\n## Status\n\nDecided on 2026-10-20 (docs/05, decisions 14 and 15); the flag and the startup check are built in M9.0.\n"
+  }
+}

@@ -96,6 +96,9 @@ func (s *Service) startRoleBatchLocked(ctx context.Context, dc draftContext, act
 	if s.ai == nil {
 		return &RoleInstructionsStart{Roles: []string{}, Reason: "AI generation is off, so no role instructions were generated."}, nil
 	}
+	if dc.snap.product.LocalOnly {
+		return &RoleInstructionsStart{Roles: []string{}, Reason: localOnlyReason + " No role instructions were generated."}, nil
+	}
 	roles := dc.rolesWithContext()
 	if len(roles) == 0 {
 		return &RoleInstructionsStart{Roles: []string{}, Reason: "No role has approved context yet, so there is nothing to generate."}, nil
@@ -231,6 +234,9 @@ func (s *Service) prepareRoleJobLocked(ctx context.Context, productID string) (j
 	snap, err := s.load(ctx, productID)
 	if err != nil {
 		return nil, false, err
+	}
+	if snap.product.LocalOnly {
+		return nil, false, nil // never sent to a provider
 	}
 	dc, err := s.draftContextLocked(ctx, snap)
 	if err != nil {
@@ -492,6 +498,9 @@ func (s *Service) RetryRoleInstructions(ctx context.Context, actorID, productID 
 	if s.ai == nil {
 		return RetryResult{}, ai.Disabled()
 	}
+	if snap.product.LocalOnly {
+		return RetryResult{}, localOnlyError(snap.product)
+	}
 	dc, err := s.draftContextLocked(ctx, snap)
 	if err != nil {
 		return RetryResult{}, err
@@ -557,6 +566,9 @@ func (s *Service) ResumeRoleInstructions(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range products {
+		if p.LocalOnly {
+			continue // never sent to a provider
+		}
 		snap, err := s.load(ctx, p.ID)
 		if err != nil {
 			return err

@@ -40,6 +40,7 @@ export const billDetail: ProductDetail = {
   productManager: { ...actors.maya!, roleId: 'product-manager', roleName: 'Product Manager' },
   supervisor: { ...actors.marcus!, roleName: 'Engineering Manager' },
   supervisorTitle: 'Engineering Manager',
+  localOnly: false,
   roles: [
     role('product-manager', 'Product Manager'),
     role('engineering-manager', 'Engineering Manager'),
@@ -61,11 +62,11 @@ export const billDetail: ProductDetail = {
   createdBy: actors.maya!,
 };
 
-export const rewardsDetail: ProductDetail = {
+export const walletDetail: ProductDetail = {
   ...billDetail,
-  id: 'rewards',
-  name: 'Rewards',
-  description: 'Earn points.',
+  id: 'wallet',
+  name: 'Wallet',
+  description: 'Keep cards in one place.',
   productManager: { ...actors.noah!, roleId: 'product-manager', roleName: 'Product Manager' },
   supervisor: { ...actors.daniel!, roleName: 'Tech Lead' },
   supervisorTitle: 'Tech Lead',
@@ -82,6 +83,7 @@ const summary = (p: ProductDetail, approvedItems: number, pendingReviews: number
   description: p.description,
   productManager: p.productManager,
   supervisor: p.supervisor,
+  localOnly: p.localOnly,
   memberCount: p.team.length,
   capabilityCount: p.capabilities.length,
   approvedItems,
@@ -91,7 +93,7 @@ const summary = (p: ProductDetail, approvedItems: number, pendingReviews: number
   health: { level: 'attention', headline: 'Needs attention', reasons: ['2 conflicting decisions'] },
 });
 
-export const productSummaries: ProductSummary[] = [summary(billDetail, 21, 1), summary(rewardsDetail, 2, 1)];
+export const productSummaries: ProductSummary[] = [summary(billDetail, 21, 1), summary(walletDetail, 2, 1)];
 
 export const people: Person[] = [
   {
@@ -106,7 +108,7 @@ export const people: Person[] = [
     ...actors.daniel!,
     products: [
       { productId: 'bill', productName: 'Bill', roles: [{ id: 'backend-developer', name: 'Backend Developer' }], isProductManager: false, isSupervisor: false },
-      { productId: 'rewards', productName: 'Rewards', roles: [{ id: 'tech-lead', name: 'Tech Lead' }], isProductManager: false, isSupervisor: true },
+      { productId: 'wallet', productName: 'Wallet', roles: [{ id: 'tech-lead', name: 'Tech Lead' }], isProductManager: false, isSupervisor: true },
     ],
   },
   {
@@ -115,7 +117,7 @@ export const people: Person[] = [
   },
   {
     ...actors.noah!,
-    products: [{ productId: 'rewards', productName: 'Rewards', roles: [{ id: 'product-manager', name: 'Product Manager' }], isProductManager: true, isSupervisor: false }],
+    products: [{ productId: 'wallet', productName: 'Wallet', roles: [{ id: 'product-manager', name: 'Product Manager' }], isProductManager: true, isSupervisor: false }],
   },
 ];
 
@@ -130,7 +132,7 @@ export function baseRoutes() {
     'GET /api/people': { people },
     'GET /api/products': { products: productSummaries },
     'GET /api/products/bill': billDetail,
-    'GET /api/products/rewards': rewardsDetail,
+    'GET /api/products/wallet': walletDetail,
     'GET /api/meta': meta,
   };
 }

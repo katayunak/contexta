@@ -1,0 +1,42 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-022",
+  "productId": "contexta",
+  "itemId": "QA-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "marcus-lee",
+  "reviewerReason": "Engineering Manager is the default reviewer",
+  "createdAt": "2026-10-20T10:14:00Z",
+  "updatedAt": "2026-10-20T10:15:00Z",
+  "submittedAt": "2026-10-20T10:15:00Z",
+  "item": {
+    "id": "QA-001",
+    "title": "Merge gate scenarios",
+    "summary": "Scenarios for REQ-001 and BR-001: approval leaves main unchanged, conflicts and undecided relationships block merges, Merge all is all-or-nothing, and only merged items reach the main context.",
+    "product": "contexta",
+    "capability": "contributions",
+    "category": "qa_scenario",
+    "owner": {
+      "person": "kenji-watanabe",
+      "role": "qa-engineer"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Scenarios\n\n1. **Approval doesn't change main.** Approve a new business rule. Expect \"Approved, awaiting merge\"; the main context, the graph and exports don't list it (BR-001).\n2. **Merge.** Merge it as the supervisor of its group (BR-002). Expect version 1, `mergedBy` and `mergedAt` set, and a new main-context revision with the trigger \"CTR-… merged\".\n3. **Outdated base.** Start two revisions of the same item; merge one, then try the other. Expect 409 and the conflict on the contribution.\n4. **Archived target.** Archive an item another contribution links to, then merge that contribution. Expect 409.\n5. **Undecided relationship.** Submit a contribution that mentions an approved item's ID; try to merge before a lead decides the proposal. Expect a refusal naming the relationship.\n6. **Merge all.** Two contributions awaiting merge, one conflicting. Expect nothing merged and both listed.\n\nCovers REQ-001 and BR-001. Once these items are merged, declare `validates` relationships to them.\n"
+  }
+}

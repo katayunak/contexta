@@ -73,6 +73,15 @@ func (h *handler) setLeadership(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, product, err)
 }
 
+func (h *handler) setLocalOnly(w http.ResponseWriter, r *http.Request) {
+	var in app.LocalOnlyInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	product, err := h.svc.SetLocalOnly(r.Context(), actor(r), r.PathValue("product"), in)
+	h.respond(w, r, http.StatusOK, product, err)
+}
+
 func (h *handler) createRole(w http.ResponseWriter, r *http.Request) {
 	var in app.RoleInput
 	if !h.decode(w, r, &in) {

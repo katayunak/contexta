@@ -151,26 +151,50 @@ func TestApprovingAndMergingTheSeededTimeoutChange(t *testing.T) {
 	}
 }
 
-func TestSeededRewardsProduct(t *testing.T) {
-	svc, _ := seededService(t)
-	c, err := svc.GetContribution(ctx, "noah-kim", "rewards", "CTR-001")
+func TestSeededContextaProduct(t *testing.T) {
+	svc, st := seededService(t)
+	ov, err := svc.Overview(ctx, "contexta")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Reviewer == nil || c.Reviewer.ID != "noah-kim" || !c.Permissions.CanReview {
-		t.Fatalf("Daniel supervises Rewards, so his technical contribution goes to the PM: %+v", c.ContributionSummary)
+	if ov.Counts.Approved != 0 || ov.Counts.PendingReview != 22 {
+		t.Fatalf("Contexta ships its context for review, with nothing approved: %+v", ov.Counts)
 	}
-	mc, err := svc.MainContext(ctx, "rewards")
+	cs, err := st.Contributions(ctx, "contexta")
 	if err != nil {
 		t.Fatal(err)
 	}
-	missing := 0
-	for _, s := range mc.Sections {
-		if s.Missing {
-			missing++
+	for _, c := range cs {
+		it := c.Item
+		if p := it.Provenance; p.Kind != domain.ActorAgent || p.Author != "claude-code" || p.OnBehalfOf != "maya-chen" || c.ContributorID != "maya-chen" {
+			t.Errorf("%s is written by Claude Code on behalf of the PM: %+v", it.ID, p)
+		}
+		reviewer := "marcus-lee"
+		if it.Category.Info().Domain == domain.DomainProduct {
+			reviewer = "maya-chen"
+		}
+		if c.Status != domain.StatusPendingReview || c.ReviewerID != reviewer {
+			t.Errorf("%s waits for %s's review: %s, %s", it.ID, reviewer, c.Status, c.ReviewerID)
+		}
+		candidate := it
+		candidate.Version = 1
+		candidate.Updated = domain.ChangeRecord{At: c.UpdatedAt, By: c.ContributorID}
+		if err := candidate.Validate(); err != nil {
+			t.Errorf("%s must pass the checks a merge runs: %v", it.ID, err)
 		}
 	}
-	if missing != 7 {
-		t.Fatalf("Rewards has approved context for purpose, business rules and capabilities only; %d sections missing", missing)
+
+	if _, err := svc.ReviewContribution(ctx, "marcus-lee", "contexta", "CTR-013", app.ReviewInput{Decision: domain.DecisionApprove}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.MergeContribution(ctx, "marcus-lee", "contexta", "CTR-013"); err != nil {
+		t.Fatal(err)
+	}
+	mc, err := svc.MainContext(ctx, "contexta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sourceIDs(mc); len(got) != 1 || got["ARCH-001"] != 1 {
+		t.Fatalf("only the merged ARCH-001 v1 reaches the main context: %v", got)
 	}
 }

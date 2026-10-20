@@ -15,17 +15,17 @@ var t0 = time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 
 func product() domain.Product {
 	return domain.Product{
-		ID: "recharge", Name: "Recharge", Description: "Top up prepaid phones.",
-		Brief:            domain.Brief{Problem: "Top-ups fail silently.", TargetUsers: "Prepaid customers.", Goals: []string{"Reliable top-ups"}},
+		ID: "bill", Name: "Bill", Description: "Pay household bills.",
+		Brief:            domain.Brief{Problem: "Payments fail silently.", TargetUsers: "Household bill payers.", Goals: []string{"Reliable payments"}},
 		ProductManagerID: "pm-person", SupervisorID: "em-person", SupervisorTitle: "Engineering Manager",
 		Roles:        domain.RoleTemplates(),
-		Capabilities: []domain.Capability{{ID: "top-up", Name: "Top-up"}},
+		Capabilities: []domain.Capability{{ID: "payments", Name: "Payments"}},
 	}
 }
 
 func testItem(id string, cat domain.Category, version int, facts ...domain.Fact) domain.Item {
 	return domain.Item{
-		ID: id, Product: "recharge", Capability: "top-up", Category: cat,
+		ID: id, Product: "bill", Capability: "payments", Category: cat,
 		Title: id + " title", Summary: id + " summary.", Body: id + " body text.",
 		Owner:     domain.Owner{PersonID: "owner-person-id", RoleID: "backend-developer"},
 		Epistemic: domain.EpistemicDecided, Lifecycle: domain.LifecycleActive, Version: version, Facts: facts,
@@ -41,10 +41,10 @@ func testItem(id string, cat domain.Category, version int, facts ...domain.Fact)
 func backendProduct() *domain.Catalog {
 	arch := testItem("ARCH-001", domain.CategoryArchitecture, 1, domain.Fact{Key: "provider.timeout_seconds", Value: "5"})
 	api := testItem("API-001", domain.CategoryAPIContract, 2, domain.Fact{Key: "provider.timeout_seconds", Value: "3"})
-	api.Body = "POST /top-ups with `idempotency_key`. Times out after 3 seconds."
+	api.Body = "POST /payments with `idempotency_key`. Times out after 3 seconds."
 	api.Relations = []domain.Relation{{Type: domain.RelationDependsOn, Target: "ARCH-001", PinnedVersion: 1}}
 	br := testItem("BR-001", domain.CategoryBusinessRule, 1)
-	br.OpenQuestions = []string{"Refund failed top-ups?"}
+	br.OpenQuestions = []string{"Refund failed payments?"}
 	br.Epistemic = domain.EpistemicUnresolved
 	dep := testItem("DEP-001", domain.CategoryDependencies, 4)
 	dep.Body = "DEPRECATED-BODY"
@@ -74,7 +74,7 @@ func TestMainContextRequestSendsOnlyApprovedActiveItems(t *testing.T) {
 	if req.Task != ai.MainContextPrompt || !strings.Contains(req.System, "Never pick a value in a listed conflict") {
 		t.Fatalf("the versioned prompt is the system instruction: %q", req.Task)
 	}
-	for _, want := range []string{"ARCH-001 body text.", "`idempotency_key`", "BR-001 body text.", "Refund failed top-ups?", "provider.timeout_seconds", "Top-ups fail silently.", `"pinnedVersion": 1`} {
+	for _, want := range []string{"ARCH-001 body text.", "`idempotency_key`", "BR-001 body text.", "Refund failed payments?", "provider.timeout_seconds", "Payments fail silently.", `"pinnedVersion": 1`} {
 		if !strings.Contains(req.Prompt, want) {
 			t.Errorf("the prompt must contain %q", want)
 		}
@@ -130,9 +130,9 @@ func TestNoTaskWithoutApprovedContext(t *testing.T) {
 }
 
 const validAnswer = `{
- "summary": [{"text": "Recharge tops up prepaid phones.", "sources": ["BR-001"]}],
+ "summary": [{"text": "Bill pays household bills.", "sources": ["BR-001"]}],
  "sections": [
-  {"id": "business_rules", "paragraphs": [{"text": "Whether failed top-ups are refunded is an open question.", "sources": ["BR-001"]}]},
+  {"id": "business_rules", "paragraphs": [{"text": "Whether failed payments are refunded is an open question.", "sources": ["BR-001"]}]},
   {"id": "backend", "paragraphs": [{"text": "API-001 depends on ARCH-001; they disagree on the timeout (3 and 5 seconds).", "sources": ["API-001", "ARCH-001"]}]}
  ]}`
 
@@ -212,14 +212,14 @@ func asError(err error, out **ai.Error) bool {
 
 func TestCheckOrdersSectionsAndWarns(t *testing.T) {
 	answer := `{
- "summary": [{"text": "Top-ups retry for 30 seconds.", "sources": ["API-001", "API-001"]}],
+ "summary": [{"text": "Payments retry for 30 seconds.", "sources": ["API-001", "API-001"]}],
  "sections": [
   {"id": "backend", "paragraphs": [
     {"text": "Calls time out after 5 seconds.", "sources": ["API-001", "ARCH-001"]},
     {"text": "Use the ` + "`retry_policy`" + ` setting and ` + "`idempotency_key`" + `.", "sources": ["API-001"]},
     {"text": "Refunds are undecided.", "sources": ["BR-001"]}
   ]},
-  {"id": "business_rules", "paragraphs": [{"text": "Top-ups are refunded.", "sources": ["ARCH-001"]}]}
+  {"id": "business_rules", "paragraphs": [{"text": "Payments are refunded.", "sources": ["ARCH-001"]}]}
  ]}`
 	tk := task(t, backendProduct())
 	a, warnings, err := tk.Check(json.RawMessage(answer))
@@ -254,7 +254,7 @@ func TestCheckOrdersSectionsAndWarns(t *testing.T) {
 		t.Fatalf("expected exactly 5 warnings, got %+v", warnings)
 	}
 
-	uncited := `{"summary":[{"text":"Recharge.","sources":["BR-001"]}],"sections":[
+	uncited := `{"summary":[{"text":"Bill.","sources":["BR-001"]}],"sections":[
 	 {"id":"business_rules","paragraphs":[{"text":"Refunds are an open question.","sources":["BR-001"]}]},
 	 {"id":"backend","paragraphs":[{"text":"There is an API.","sources":["API-001"]}]}]}`
 	_, warnings, err = tk.Check(json.RawMessage(uncited))

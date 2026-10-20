@@ -15,7 +15,7 @@ describe('product catalog', () => {
     expect(within(bill).getByText('Maya Chen')).toBeInTheDocument();
     expect(within(bill).getByText('Marcus Lee')).toBeInTheDocument();
     expect(within(bill).getByText('Needs attention')).toBeInTheDocument();
-    expect(within(list).getByRole('link', { name: /^Rewards/ })).toHaveAttribute('href', '/p/rewards/overview');
+    expect(within(list).getByRole('link', { name: /^Wallet/ })).toHaveAttribute('href', '/p/wallet/overview');
   });
 
   it('redirects the root to the catalog', async () => {

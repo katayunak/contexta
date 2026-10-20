@@ -42,10 +42,10 @@ describe('product navigation', () => {
     const { user } = renderApp('/p/bill/team');
     await screen.findByRole('heading', { name: 'Team & Roles' });
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Product' }), 'rewards');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Product' }), 'wallet');
 
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/p/rewards/team'));
-    expect(await screen.findByRole('navigation', { name: 'Rewards sections' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/p/wallet/team'));
+    expect(await screen.findByRole('navigation', { name: 'Wallet sections' })).toBeInTheDocument();
     expect(screen.getAllByText('Noah Kim').length).toBeGreaterThan(0);
   });
 

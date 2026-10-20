@@ -1,0 +1,45 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-021",
+  "productId": "contexta",
+  "itemId": "CLI-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "marcus-lee",
+  "reviewerReason": "Engineering Manager reviews technical context",
+  "createdAt": "2026-10-20T10:12:00Z",
+  "updatedAt": "2026-10-20T10:13:00Z",
+  "submittedAt": "2026-10-20T10:13:00Z",
+  "item": {
+    "id": "CLI-001",
+    "title": "Main-context panel on the Overview",
+    "summary": "The Overview's main-context panel shows the approved main context and the rules-engine view, the document's status with its reasons, Generate for the PM and the EM, and Copy and Download.",
+    "product": "contexta",
+    "capability": "main-context",
+    "category": "client_behavior",
+    "owner": {
+      "person": "sofia-rossi",
+      "role": "frontend-developer"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Behavior\n\n- **Two views:** \"Approved main context\" (badged \"AI-written · approved\") and the \"Rules-engine view\". The approved view is the default when an active version exists; people outside the product see the rules-engine view.\n- **Status:** the active version's label, such as \"Active · outdated\", with the reasons (DES-001). An open draft shows \"Waiting for approval\" with who approved and who is missing.\n- **Coverage:** \"2 of 10 sections covered\", only covered sections, and \"Not covered yet\" with Contribute links.\n- **Generate main context:** for the PM and the EM, with the data notice, progress and each error kind's message. When it is disabled, the reason is shown, for example a local-only product (BR-005).\n- **Copy** and **Download .md**.\n\nBuilt in M8. The fixes to selected parts and Update (BR-003) come with M10.\n",
+    "platforms": [
+      "frontend"
+    ]
+  }
+}

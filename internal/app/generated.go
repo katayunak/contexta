@@ -76,6 +76,9 @@ func (s *Service) startMainContext(ctx context.Context, actorID, productID strin
 	if s.ai == nil {
 		return nil, ai.Disabled()
 	}
+	if snap.product.LocalOnly {
+		return nil, localOnlyError(snap.product)
+	}
 	if s.generating[productID] {
 		return nil, fmt.Errorf("%w: a generation is already running for %s; wait for it to finish", domain.ErrConflict, snap.product.Name)
 	}
@@ -274,7 +277,7 @@ func (s *Service) draftContextWith(ctx context.Context, snap snapshot, mc domain
 	if err != nil {
 		return draftContext{}, err
 	}
-	dc := draftContext{snap: snap, mc: mc, drafts: drafts, batch: batch, aiEnabled: s.ai != nil, ai: s.AI(), running: s.roleWorkers[snap.product.ID]}
+	dc := draftContext{snap: snap, mc: mc, drafts: drafts, batch: batch, aiEnabled: s.ai != nil && !snap.product.LocalOnly, ai: s.AI(), running: s.roleWorkers[snap.product.ID]}
 	for _, r := range snap.product.Roles {
 		dc.scopes = append(dc.scopes, domain.ScopeRole(snap.main, mc, g, r))
 	}
@@ -539,6 +542,8 @@ func (s *Service) generateStatus(dc draftContext, actorID string) *GenerateStatu
 	switch {
 	case !st.Enabled:
 		g.Reason = "AI generation is off (see the README)."
+	case p.LocalOnly:
+		g.Reason = localOnlyReason
 	case !p.IsLead(actorID):
 		g.Reason = fmt.Sprintf("Only the Product Manager or the %s can generate the main context.", p.SupervisorTitle)
 	case dc.running:
@@ -552,6 +557,13 @@ func (s *Service) generateStatus(dc draftContext, actorID string) *GenerateStatu
 		g.Items = len(dc.mc.Sources)
 	}
 	return g
+}
+
+// localOnlyReason says why a local-only product can't be generated.
+const localOnlyReason = "This product is local-only: it is never sent to an AI provider."
+
+func localOnlyError(p domain.Product) error {
+	return fmt.Errorf("%w: %s is local-only: it is never sent to an AI provider", domain.ErrConflict, p.Name)
 }
 
 func approverTitle(p domain.Product, as domain.ApproverRole) string {

@@ -65,7 +65,7 @@ func TestRoleTemplatesIncludeProductManagerAndSupervisor(t *testing.T) {
 }
 
 func TestSlugify(t *testing.T) {
-	cases := map[string]string{"Bill": "bill", "  Payments Ops!  ": "payments-ops", "Tech Lead (Rewards)": "tech-lead-rewards", "!!!": ""}
+	cases := map[string]string{"Bill": "bill", "  Payments Ops!  ": "payments-ops", "Tech Lead (Wallet)": "tech-lead-wallet", "!!!": ""}
 	for in, want := range cases {
 		if got := domain.Slugify(in); got != want {
 			t.Errorf("Slugify(%q) = %q, want %q", in, got, want)

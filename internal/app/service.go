@@ -67,6 +67,7 @@ type Service struct {
 	roleWorkers   map[string]bool
 	roleCancel    map[string]context.CancelFunc // cancels the role generation in flight
 	idle          *sync.Cond                    // on mu: a generation ended, or shutdown started
+	nonLoopback   bool                          // the server listens beyond this machine
 
 	// Background work (role instructions) runs on bgCtx, which outlives
 	// requests and ends at Close.
@@ -98,6 +99,12 @@ func WithAIRetryDelay(d time.Duration) Option {
 // was rate limited (default and maximum: 120 s), for tests.
 func WithRateLimitWait(d time.Duration) Option {
 	return func(s *Service) { s.rateLimitWait = d }
+}
+
+// WithNonLoopbackListener tells the service that the server listens beyond
+// this machine, so no product may be made local-only.
+func WithNonLoopbackListener() Option {
+	return func(s *Service) { s.nonLoopback = true }
 }
 
 // WithLogger sets the logger for generation outcomes. It never receives

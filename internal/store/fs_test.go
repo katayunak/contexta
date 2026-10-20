@@ -33,8 +33,8 @@ func TestOpenSeedsAnEmptyDataDirectory(t *testing.T) {
 	for _, p := range products {
 		names = append(names, p.ID)
 	}
-	if len(products) != 2 || products[0].ID != "bill" || products[1].ID != "rewards" {
-		t.Fatalf("expected bill and rewards, got %v", names)
+	if len(products) != 2 || products[0].ID != "bill" || products[1].ID != "contexta" {
+		t.Fatalf("expected bill and contexta, got %v", names)
 	}
 }
 

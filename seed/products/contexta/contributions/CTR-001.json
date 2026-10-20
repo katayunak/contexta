@@ -1,0 +1,42 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-001",
+  "productId": "contexta",
+  "itemId": "GOAL-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "maya-chen",
+  "reviewerReason": "Product Manager reviews product and business context",
+  "createdAt": "2026-10-20T09:32:00Z",
+  "updatedAt": "2026-10-20T09:33:00Z",
+  "submittedAt": "2026-10-20T09:33:00Z",
+  "item": {
+    "id": "GOAL-001",
+    "title": "One approved source of product context for people and coding agents",
+    "summary": "Contexta gives each product one approved main context and, for every role, instructions an AI coding agent can follow, built only from reviewed and merged context.",
+    "product": "contexta",
+    "capability": "",
+    "category": "product_goal",
+    "owner": {
+      "person": "maya-chen",
+      "role": "product-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Goal\n\nEvery person on a product team, and every AI coding agent they direct, builds on the same approved knowledge of the product.\n\n## What Contexta produces\n\n1. **Approved context items:** one small Markdown file per decision, rule, contract or constraint, reviewed and merged (BR-001).\n2. **The main context:** one readable view of the whole product, built from merged items only. The rules engine builds it deterministically; an AI-written version needs the approval of the Product Manager and the Engineering Manager (BR-003).\n3. **Role instructions:** for each role, the part of the approved context that role needs, written as instructions for its coding agent.\n\n## Why it matters\n\nA coding agent that reads unapproved or contradictory context turns a guess into code that looks like a decision. Contexta shows what is decided, what is in conflict and what is missing, and never settles it silently (DEC-002).\n"
+  }
+}

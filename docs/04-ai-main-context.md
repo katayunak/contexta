@@ -1,6 +1,8 @@
 # Proposal: AI main context and role instructions (first version)
 
-Status: **approved; M6, M7 and M8 implemented and merged** (`main` at `6b1b6ca`). M9 implemented on `feature/role-instructions`, waiting for review; M10 not started.
+Status: **approved; M6, M7 and M8 implemented and merged** (`main` at `6b1b6ca`). M9 implemented on `feature/role-instructions`.
+
+> **Revised 2026-10-20 by [docs/05-one-draft-teams-role-scope.md](05-one-draft-teams-role-scope.md)** (approved): one draft per document, fixing selected parts, role instructions approved by the team's supervisor and generated only on request, the categories a role reads, product and tech teams, and local-only products. Where the two differ, docs/05 applies. The sections it changes say so at the top; M10 is replaced by docs/05's milestones.
 
 **Revision 2026-10-19 (approved 2026-10-19), M9 and M10:** role instructions are **generated automatically** for every role with approved context when a main context is approved and becomes active, and they need **no approval**: they are derived from a main context the PM and the supervisor already approved. They are outdated exactly when a newer main context becomes active, which also starts their regeneration. This replaces the earlier role-instruction approval, generate-on-demand and selective-freshness rules in sections 1–3, 6–12, 14 and 15. It needs the constitution amendment to v2.0.0 (Principles II, VI and VII).
 
@@ -63,6 +65,8 @@ Role instructions are **not** the M4 "agent instructions". Those tell an agent h
 | 15 | Audit events | Draft records are authoritative. Events are supplementary history and never decide state. |
 
 ## 3. Versions, approval, activity and freshness
+
+> Revised by docs/05: one draft per document, revisions, and the labels for role instructions (docs/05 section 4).
 
 A **document** is the main context, or the role instructions for one role. The definitions and labels below apply to the **main context**. Role instructions have no approvals; their statuses are listed at the end of this section and defined in section 6.
 
@@ -223,6 +227,8 @@ A main-context draft records:
 
 ## 6. Role instructions
 
+> Revised by docs/05: what a role reads, summaries for linked items, generation on request and approval by the team's supervisor (docs/05 sections 3 and 4).
+
 ### Role scope (deterministic)
 
 For role `r`, from approved, active items on main:
@@ -297,6 +303,8 @@ Role instructions are **current** when their recorded `mainContext.draft` **is t
 
 ## 7. Approval, identity and export
 
+> Revised by docs/05: who approves and who sees role instructions, Fix instead of Reject, and exports `format: 2` (docs/05 sections 4, 5 and 7).
+
 ### Who can do what
 
 | Action | Main context | Role instructions for role `r` |
@@ -340,7 +348,7 @@ Each file starts with frontmatter like this:
 ---
 contexta: role-instructions          # or main-context
 format: 1
-product: recharge
+product: bill
 role: backend-developer
 source: ai-generated                 # role instructions: ai-generated or rules-engine; main context: ai-approved or rules-engine
 draft: RID-002
@@ -424,6 +432,8 @@ Every change, whether a draft is created, approved or rejected, is a **single-fi
 
 ## 9. API
 
+> Revised by docs/05: new and removed endpoints (docs/05 section 7).
+
 | Method and path | Does |
 |---|---|
 | `GET /api/ai` | `{enabled, provider, model}`; never keys or URLs |
@@ -444,6 +454,8 @@ The main-context generate endpoint answers **201** with the draft, or with an er
 `POST …/main-context/regenerate` stays for compatibility. The UI no longer shows its button, because the rules-engine view is recalculated on every read.
 
 ## 10. UI
+
+> Revised by docs/05: the role-instructions pages, fixing selected parts and feature kinds (docs/05 section 8).
 
 Existing pieces are reused: the Markdown renderer, `ItemLink`, `Badge`, the callouts, the review actions with their feedback dialog, the Supervisor panel and My work.
 
@@ -494,6 +506,8 @@ Existing pieces are reused: the Markdown renderer, `ItemLink`, `Badge`, the call
 **AI off:** leads see "AI generation is off (see README)"; everything else works.
 
 ## 11. Failures, retries, concurrency, audit events and privacy
+
+> Revised by docs/05: no background generation; notes sent with a fix; local-only products (docs/05 sections 4 and 6).
 
 ### Provider failures and HTTP responses
 
@@ -585,6 +599,8 @@ The table above describes main-context requests. Role instructions are generated
 - With AI off, everything works as today, plus coverage and the rules-engine exports.
 
 ## 12. Test plan
+
+> Revised by docs/05: tests per milestone (docs/05 section 10).
 
 Go tests use the `fake` provider, which can be told to block, fail with any kind, or return a fixed answer. The Gemini client is tested against an `httptest` server that returns Google's response and error shapes. **No real key is needed.**
 
@@ -681,6 +697,8 @@ M6–M10 are for **local use on one machine**. Before Contexta is used by a team
 - The server logs a **warning at startup** when it listens on a non-loopback address: "No sign-in: identities are simulated and approvals are not verified."
 
 ## 14. Phases and acceptance criteria
+
+> Revised by docs/05: M10 is replaced by M9.0–M12 (docs/05 section 10).
 
 I'll stop for review after each phase. I'll run `go vet`, `npm run typecheck` and `npm run build`, and the test suites only with your approval. Nothing is committed or pushed without asking.
 

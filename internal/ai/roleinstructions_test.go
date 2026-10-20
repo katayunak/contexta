@@ -27,7 +27,7 @@ func roleProduct() (*domain.Catalog, domain.GeneratedDraft) {
 	arch.Facts = []domain.Fact{{Key: "provider.timeout_seconds", Value: "5"}}
 	api := ownedItem("API-001", domain.CategoryAPIContract, "backend-developer")
 	api.Version = 2
-	api.Body = "POST /top-ups with `idempotency_key`. Times out after 3 seconds."
+	api.Body = "POST /payments with `idempotency_key`. Times out after 3 seconds."
 	api.Facts = []domain.Fact{{Key: "provider.timeout_seconds", Value: "3"}}
 	api.Relations = []domain.Relation{{Type: domain.RelationDependsOn, Target: "ARCH-001", PinnedVersion: 1}}
 	qa := ownedItem("QA-001", domain.CategoryQAScenario, "qa-engineer")
@@ -41,7 +41,7 @@ func roleProduct() (*domain.Catalog, domain.GeneratedDraft) {
 	ops.Body = "OPS-BODY-TEXT"
 	c := domain.NewCatalog(p, []domain.Item{arch, api, qa, br, des, ops})
 
-	mc := domain.GeneratedDraft{ID: "MCD-004", ProductID: "recharge", Kind: domain.DraftMainContext, Status: domain.DraftApproved}
+	mc := domain.GeneratedDraft{ID: "MCD-004", ProductID: "bill", Kind: domain.DraftMainContext, Status: domain.DraftApproved}
 	mc.Answer = domain.DraftAnswer{
 		Summary: []domain.Paragraph{{Text: "SUMMARY-PARAGRAPH", Sources: []string{"ARCH-001"}}},
 		Sections: []domain.AnswerSection{
@@ -96,7 +96,7 @@ func TestRoleRequestSendsOnlyTheRolesInputs(t *testing.T) {
 	for _, want := range []string{
 		"ARCH-001 body text.", "`idempotency_key`", "QA-001 body text.", // R and D in full
 		"BACKEND-PARAGRAPH", "QA-PARAGRAPH", "Operations alert after 9 failures.", // S with citations
-		"provider.timeout_seconds", "Top-ups fail silently.", "Backend Developer", "role_scope", "Tests and acceptance criteria",
+		"provider.timeout_seconds", "Payments fail silently.", "Backend Developer", "role_scope", "Tests and acceptance criteria",
 		`"from": "QA-001"`, `"type": "validates"`,
 	} {
 		if !strings.Contains(req.Prompt, want) {
@@ -160,7 +160,7 @@ func roleAnswer(t *testing.T, entries map[string][]roleEntry) string {
 			es = []roleEntry{}
 		}
 		if s.ID == domain.RoleSectionScope && entries["role_scope"] == nil {
-			es = []roleEntry{{Text: "Build the top-up API.", Sources: []string{"API-001", "ARCH-001"}}}
+			es = []roleEntry{{Text: "Build the payments API.", Sources: []string{"API-001", "ARCH-001"}}}
 		}
 		a.Sections = append(a.Sections, section{ID: string(s.ID), Entries: es})
 	}
@@ -232,7 +232,7 @@ func TestRoleAnswerChecks(t *testing.T) {
 func TestRoleAnswerWarnings(t *testing.T) {
 	tk, _ := roleTask(t, "backend-developer")
 	answer := roleAnswer(t, map[string][]roleEntry{
-		"role_scope": {{Text: "Build the top-up API.", Sources: []string{"API-001"}}},
+		"role_scope": {{Text: "Build the payments API.", Sources: []string{"API-001"}}},
 		"requirements": {
 			{Text: "Time out after 7 seconds.", Sources: []string{"API-001"}},
 			{Text: "Send `retry_token` with every call.", Sources: []string{"API-001"}},

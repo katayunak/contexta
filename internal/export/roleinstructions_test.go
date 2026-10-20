@@ -28,7 +28,7 @@ func roleAnswer() domain.DraftAnswer {
 		sec := domain.AnswerSection{ID: s.ID, Paragraphs: []domain.Paragraph{}}
 		switch s.ID {
 		case domain.RoleSectionScope:
-			sec.Paragraphs = []domain.Paragraph{{Text: "Build the top-up API.", Sources: []string{"API-001"}}}
+			sec.Paragraphs = []domain.Paragraph{{Text: "Build the payments API.", Sources: []string{"API-001"}}}
 		case domain.RoleSectionDependencies:
 			sec.Paragraphs = []domain.Paragraph{{Text: "Ask before relying on the provider timeout: ARCH-001 and API-001 disagree.", Sources: []string{"ARCH-001", "API-001"}}}
 		}
@@ -72,9 +72,9 @@ func TestRoleInstructionsMarkdown(t *testing.T) {
 	api, _ := c.Item("API-001")
 	arch, _ := c.Item("ARCH-001")
 	requireContains(t, md,
-		"# Recharge: Backend Developer instructions\n\n",
+		"# Bill: Backend Developer instructions\n\n",
 		"> **AI-written from the approved main context MCD-004; not reviewed by a person.** gemini / gemini-2.5-flash-001 wrote the entries below with the prompt role-instructions-v1, from 3 approved, merged items selected for this role. Regenerated automatically when a new main context becomes active.",
-		"## Role and scope\n\n- Build the top-up API. [API-001 v2]\n\n",
+		"## Role and scope\n\n- Build the payments API. [API-001 v2]\n\n",
 		"## Requirements and decisions\n\nNothing in the approved context for this role.\n\n",
 		"## Dependencies and contracts\n\n- Ask before relying on the provider timeout: ARCH-001 and API-001 disagree. [ARCH-001 v1, API-001 v2]\n\n",
 		"## Tests and acceptance criteria\n\n",
@@ -109,7 +109,7 @@ func generatedRole(t *testing.T) domain.GeneratedDraft {
 	t.Helper()
 	md, sc, sources := renderRole(t)
 	d := domain.GeneratedDraft{
-		ID: "RID-002", ProductID: "recharge", Kind: domain.DraftRoleInstructions, Role: "backend-developer", Status: domain.DraftGenerated,
+		ID: "RID-002", ProductID: "bill", Kind: domain.DraftRoleInstructions, Role: "backend-developer", Status: domain.DraftGenerated,
 		Inputs: domain.DraftInputs{
 			MainContext:         &domain.MainContextRef{Draft: "MCD-004", ContentHash: "5be1", SourceFingerprint: "9f2c", PromptVersion: "main-context-v1"},
 			MainContextSections: []domain.SectionHash{{ID: domain.SectionBackend, Hash: "77d0"}},
@@ -132,7 +132,7 @@ func TestGeneratedRoleInstructionsExport(t *testing.T) {
 	}
 	fm, body := split(t, data)
 	for key, want := range map[string]any{
-		"contexta": "role-instructions", "format": 1, "product": "recharge", "role": "backend-developer", "source": "ai-generated",
+		"contexta": "role-instructions", "format": 1, "product": "bill", "role": "backend-developer", "source": "ai-generated",
 		"draft": "RID-002", "reviewed": false, "generated_from": "MCD-004", "freshness": "current", "main_context_freshness": "current",
 		"identity": "simulated", "content_hash": d.ContentHash, "written_by": "gemini / gemini-2.5-flash-001 / role-instructions-v1",
 	} {

@@ -1,0 +1,51 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-017",
+  "productId": "contexta",
+  "itemId": "API-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "marcus-lee",
+  "reviewerReason": "Engineering Manager reviews technical context",
+  "createdAt": "2026-10-20T10:04:00Z",
+  "updatedAt": "2026-10-20T10:05:00Z",
+  "submittedAt": "2026-10-20T10:05:00Z",
+  "item": {
+    "id": "API-001",
+    "title": "API conventions",
+    "summary": "JSON under /api with the acting person in X-Contexta-Actor; errors use {\"error\": {\"code\", \"message\"}} with 400, 401, 403, 404, 409, 413, 415, 422, 429, 5xx as described.",
+    "product": "contexta",
+    "capability": "",
+    "category": "api_contract",
+    "owner": {
+      "person": "daniel-okafor",
+      "role": "backend-developer"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Requests\n\n- Every route is under `/api` and speaks JSON. Product routes are `/api/products/{product}/…`.\n- The acting person is sent as `X-Contexta-Actor` (DEC-001); routes that need a person answer 401 without it.\n\n## Errors\n\n`{\"error\": {\"code\": \"…\", \"message\": \"…\"}}`, with:\n\n| Status | When |\n|---|---|\n| 400 / 422 | Malformed request / failed validation, with the fields |\n| 403 | Not allowed for the acting person |\n| 404 | Unknown product, item, contribution or draft |\n| 409 | A conflict with the current state, such as an outdated revision or a running generation |\n| 413, 429, 502, 503, 504 | AI failures, by error kind (INT-001) |\n\nMessages never carry keys, provider response bodies or configuration values (SEC-001).\n",
+    "platforms": [
+      "backend"
+    ],
+    "facts": [
+      {
+        "key": "api.actor_header",
+        "value": "X-Contexta-Actor"
+      }
+    ]
+  }
+}

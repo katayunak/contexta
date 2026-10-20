@@ -218,6 +218,7 @@ export const activityLabel: Record<ActivityKind, string> = {
   product_created: 'Product created',
   brief_updated: 'Brief updated',
   leadership_changed: 'Leadership changed',
+  local_only_changed: 'Local-only changed',
   member_added: 'Member added',
   member_updated: 'Roles changed',
   member_removed: 'Member removed',

@@ -41,6 +41,9 @@ func run() error {
 		return err
 	}
 	opts := []app.Option{app.WithLogger(logger)}
+	if !config.Loopback(cfg.Addr) {
+		opts = append(opts, app.WithNonLoopbackListener())
+	}
 	provider, err := aiProvider(cfg)
 	if err != nil {
 		return err
@@ -64,6 +67,9 @@ func run() error {
 
 	if err := svc.Check(ctx); err != nil {
 		return fmt.Errorf("load data from %s: %w", cfg.DataDir, err)
+	}
+	if err := svc.CheckListener(ctx); err != nil {
+		return fmt.Errorf("refusing to listen on %s: %w", cfg.Addr, err)
 	}
 
 	meta := httpapi.Meta{

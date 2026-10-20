@@ -1,0 +1,42 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-011",
+  "productId": "contexta",
+  "itemId": "REQ-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "maya-chen",
+  "reviewerReason": "Product Manager reviews product and business context",
+  "createdAt": "2026-10-20T09:52:00Z",
+  "updatedAt": "2026-10-20T09:53:00Z",
+  "submittedAt": "2026-10-20T09:53:00Z",
+  "item": {
+    "id": "REQ-001",
+    "title": "Merging a contribution into main",
+    "summary": "A contribution reaches main only through a merge: approval alone changes nothing, merges are refused on conflicts or undecided relationships, and each merge regenerates the main context.",
+    "product": "contexta",
+    "capability": "contributions",
+    "category": "acceptance_criteria",
+    "owner": {
+      "person": "maya-chen",
+      "role": "product-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Acceptance criteria\n\n- **Given** a contribution approved by its reviewer, **then** it is \"Approved, awaiting merge\" and main, the main context and exports are unchanged.\n- **Given** a revision whose base version is no longer current, or a relationship to an item archived since, **when** it is merged, **then** the merge is refused (409) and the conflict is shown.\n- **Given** relationships Contexta found that a lead hasn't decided, **when** it is merged, **then** the merge is refused and says why.\n- **Given** a successful merge, **then** a new item gets version 1, a revision the next version, the contribution records who merged it and when, and the main context is regenerated with the trigger \"CTR-… merged\".\n- **Given** Merge all, **when** any contribution conflicts, **then** nothing is merged and every conflict is listed.\n- Only the merging supervisor may merge (BR-002).\n\nQA-001 covers these criteria.\n"
+  }
+}

@@ -49,6 +49,7 @@ type ProductDetail struct {
 	ProductManager  ActorRef         `json:"productManager"`
 	Supervisor      ActorRef         `json:"supervisor"`
 	SupervisorTitle string           `json:"supervisorTitle"`
+	LocalOnly       bool             `json:"localOnly"`
 	Roles           []RoleView       `json:"roles"`
 	Capabilities    []CapabilityView `json:"capabilities"`
 	Team            []MemberView     `json:"team"`
@@ -62,6 +63,7 @@ type ProductSummary struct {
 	Description     string   `json:"description"`
 	ProductManager  ActorRef `json:"productManager"`
 	Supervisor      ActorRef `json:"supervisor"`
+	LocalOnly       bool     `json:"localOnly"`
 	MemberCount     int      `json:"memberCount"`
 	CapabilityCount int      `json:"capabilityCount"`
 	ApprovedItems   int      `json:"approvedItems"`
@@ -104,6 +106,7 @@ func (v views) productDetail() ProductDetail {
 		ProductManager:  v.personInRole(p.ProductManagerID, domain.RoleProductManager),
 		Supervisor:      v.person(p.SupervisorID),
 		SupervisorTitle: p.SupervisorTitle,
+		LocalOnly:       p.LocalOnly,
 		Roles:           []RoleView{},
 		Capabilities:    []CapabilityView{},
 		Team:            []MemberView{},
@@ -185,6 +188,7 @@ func (s *Service) ListProducts(ctx context.Context) ([]ProductSummary, error) {
 			Description:     p.Description,
 			ProductManager:  v.personInRole(p.ProductManagerID, domain.RoleProductManager),
 			Supervisor:      sup,
+			LocalOnly:       p.LocalOnly,
 			MemberCount:     len(p.Team),
 			CapabilityCount: len(p.Capabilities),
 			ApprovedItems:   counts.Approved,
@@ -404,6 +408,54 @@ func (s *Service) SetLeadership(ctx context.Context, actorID, productID string, 
 		return domain.ActivityLeadershipChanged,
 			fmt.Sprintf("Product Manager: %s. %s: %s.", people[p.ProductManagerID].Name, p.SupervisorTitle, people[p.SupervisorID].Name), "", nil
 	})
+}
+
+type LocalOnlyInput struct {
+	LocalOnly bool `json:"localOnly"`
+}
+
+// SetLocalOnly marks a product local-only, or clears the mark. A local-only
+// product is never sent to an AI provider, and the server refuses to listen
+// beyond this machine while one exists. Only product leads change it.
+func (s *Service) SetLocalOnly(ctx context.Context, actorID, productID string, in LocalOnlyInput) (ProductDetail, error) {
+	return s.mutateProduct(ctx, actorID, productID, func(p *domain.Product) (domain.ActivityKind, string, string, error) {
+		if err := requireLead(*p, actorID, "change whether the product is local-only"); err != nil {
+			return "", "", "", err
+		}
+		if in.LocalOnly && s.nonLoopback {
+			return "", "", "", fmt.Errorf("%w: the server listens beyond this machine; restart it on a loopback address before making %s local-only", domain.ErrConflict, p.Name)
+		}
+		if in.LocalOnly && (s.generating[p.ID] || s.roleWorkers[p.ID]) {
+			return "", "", "", fmt.Errorf("%w: a generation is running for %s; wait for it to finish", domain.ErrConflict, p.Name)
+		}
+		p.LocalOnly = in.LocalOnly
+		if in.LocalOnly {
+			return domain.ActivityLocalOnlyChanged, "Made the product local-only: it is never sent to an AI provider.", "", nil
+		}
+		return domain.ActivityLocalOnlyChanged, "The product is no longer local-only.", "", nil
+	})
+}
+
+// CheckListener refuses a server that listens beyond this machine while a
+// product is local-only. The server calls it at startup, after Check.
+func (s *Service) CheckListener(ctx context.Context) error {
+	if !s.nonLoopback {
+		return nil
+	}
+	products, err := s.store.Products(ctx)
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, p := range products {
+		if p.LocalOnly {
+			names = append(names, p.Name)
+		}
+	}
+	if len(names) > 0 {
+		return fmt.Errorf("%s must stay on this machine (local-only); use a loopback address such as 127.0.0.1:8080", strings.Join(names, ", "))
+	}
+	return nil
 }
 
 type MemberInput struct {

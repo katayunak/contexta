@@ -21,7 +21,7 @@ React + TypeScript (web/)  ──/api (JSON, X-Contexta-Actor)──▶  Go API 
 
 ```
 .contexta/people.yaml
-.contexta/products/<id>/product.yaml              brief, leadership, roles, team, capabilities
+.contexta/products/<id>/product.yaml              brief, leadership, roles, team, capabilities, local_only
 .contexta/products/<id>/guide.yaml                the product's context guide (a copy of the base guide, edited in Git)
 .contexta/products/<id>/items/<ITEM-ID>.md        official items: YAML frontmatter + Markdown
 .contexta/products/<id>/contributions/<CTR>.json  drafts, reviews, decisions; `feature` when it targets a feature branch; `relationProposals` found in it

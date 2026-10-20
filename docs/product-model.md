@@ -18,8 +18,8 @@ Product (Bill)
 
 ## People and roles
 
-- **People** live in one global directory (`people.yaml`). The same person can belong to several products with different roles. In the seed, Daniel is a Backend Developer in Bill and the Tech Lead (supervisor) in Rewards.
-- **Roles** are defined per product. New products start with templates (Product Manager, Engineering Manager, Backend/Frontend/iOS/Android Developer, QA Engineer, Product Designer, DevOps Engineer). Leads can add custom roles, such as Rewards' *Tech Lead*.
+- **People** live in one global directory (`people.yaml`). The same person can belong to several products with different roles. In the seed, Kenji Watanabe is an iOS Developer in Bill and the QA Engineer in Contexta.
+- **Roles** are defined per product. New products start with templates (Product Manager, Engineering Manager, Backend/Frontend/iOS/Android Developer, QA Engineer, Product Designer, DevOps Engineer). Leads can add custom roles, such as a *Tech Lead*.
 - Roles describe responsibilities. They **do not limit what someone can contribute**: any member can contribute any category.
 
 ## Leadership

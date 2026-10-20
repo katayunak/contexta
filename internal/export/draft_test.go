@@ -14,9 +14,9 @@ import (
 
 func draftAnswer() domain.DraftAnswer {
 	return domain.DraftAnswer{
-		Summary: []domain.Paragraph{{Text: "Recharge tops up prepaid phones.", Sources: []string{"API-001"}}},
+		Summary: []domain.Paragraph{{Text: "Bill pays household bills.", Sources: []string{"API-001"}}},
 		Sections: []domain.AnswerSection{{ID: domain.SectionBackend, Paragraphs: []domain.Paragraph{
-			{Text: "Top-ups are submitted through API-001, which stores them as DB-001 describes.", Sources: []string{"API-001", "DB-001"}},
+			{Text: "Payments are submitted through API-001, which stores them as DB-001 describes.", Sources: []string{"API-001", "DB-001"}},
 		}}},
 	}
 }
@@ -38,12 +38,12 @@ func TestMainContextDraftMarksWhatTheRulesEngineWrote(t *testing.T) {
 	}
 	api, _ := c.Item("API-001")
 	for _, want := range []string{
-		"# Recharge: main context\n\n> **AI-written.** gemini / gemini-2.5-flash-001 wrote the paragraphs below from 3 approved, merged items (rules-engine revision 3) with the prompt main-context-v1.",
+		"# Bill: main context\n\n> **AI-written.** gemini / gemini-2.5-flash-001 wrote the paragraphs below from 3 approved, merged items (rules-engine revision 3) with the prompt main-context-v1.",
 		"Parts marked **From the rules engine** were written by Contexta without AI.",
-		"## In short\n\nRecharge tops up prepaid phones. [API-001 v2]\n\n",
-		"## Backend\n\nTop-ups are submitted through API-001, which stores them as DB-001 describes. [API-001 v2, DB-001 v1]\n\n",
+		"## In short\n\nBill pays household bills. [API-001 v2]\n\n",
+		"## Backend\n\nPayments are submitted through API-001, which stores them as DB-001 describes. [API-001 v2, DB-001 v1]\n\n",
 		"## From the rules engine\n\nContexta wrote this part from the same approved items, without AI.",
-		"### Capabilities\n\n- **Top-up**: ",
+		"### Capabilities\n\n- **Payments**: ",
 		"### Key facts\n\n",
 		"- `provider.timeout_seconds` = 3 (API-001 v2 · conflict, see below)\n",
 		"- `provider.timeout_seconds` = 5 (ARCH-001 v1 · conflict, see below)\n",
@@ -74,7 +74,7 @@ func TestMainContextDraftMarksWhatTheRulesEngineWrote(t *testing.T) {
 func approvedDraft(md string) domain.GeneratedDraft {
 	approvedAt := time.Date(2026, 10, 21, 9, 30, 0, 0, time.UTC)
 	d := domain.GeneratedDraft{
-		ID: "MCD-004", ProductID: "recharge", Kind: domain.DraftMainContext, Status: domain.DraftApproved,
+		ID: "MCD-004", ProductID: "bill", Kind: domain.DraftMainContext, Status: domain.DraftApproved,
 		Inputs:     domain.DraftInputs{SourceFingerprint: "9f2c", SourceRevision: 3},
 		Sources:    []domain.DraftSource{{ItemID: "API-001", Version: 2, ContentHash: "aa"}, {ItemID: "DB-001", Version: 1, ContentHash: "bb"}},
 		Sections:   []domain.SectionHash{{ID: domain.SummarySection, Hash: "77d0"}, {ID: domain.SectionBackend, Hash: "0a3f"}},
@@ -99,7 +99,7 @@ func TestApprovedMainContextIsExportedExactlyAsApproved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	header := "---\ncontexta: main-context\nformat: 1\nproduct: recharge\nsource: ai-approved\ndraft: MCD-004\nactive: true\nfreshness: current\noutdated_reasons: []\n" +
+	header := "---\ncontexta: main-context\nformat: 1\nproduct: bill\nsource: ai-approved\ndraft: MCD-004\nactive: true\nfreshness: current\noutdated_reasons: []\n" +
 		"approved_by: [em (supervisor), pm (Product Manager)]\napproved_at: 2026-10-21T09:30:00Z\nidentity: simulated\nrevision: 3\nsource_fingerprint: 9f2c\n" +
 		"content_hash: " + d.ContentHash + "\nsections: [{id: summary, hash: 77d0}, {id: backend, hash: 0a3f}]\nsources: [API-001@2, DB-001@1]\n" +
 		"written_by: gemini / gemini-2.5-flash-001 / main-context-v1\nexported_at: 2026-10-22T08:00:00Z\n---\n\n"

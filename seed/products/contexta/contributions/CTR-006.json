@@ -1,0 +1,52 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-006",
+  "productId": "contexta",
+  "itemId": "BR-003",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "maya-chen",
+  "reviewerReason": "Product Manager reviews product and business context",
+  "createdAt": "2026-10-20T09:42:00Z",
+  "updatedAt": "2026-10-20T09:43:00Z",
+  "submittedAt": "2026-10-20T09:43:00Z",
+  "item": {
+    "id": "BR-003",
+    "title": "AI drafts, people approve",
+    "summary": "Every AI-written document is a draft until approved: the main context by the PM and the EM, a role's instructions by its team's supervisor. One draft per document; a wrong draft is fixed in place.",
+    "product": "contexta",
+    "capability": "main-context",
+    "category": "business_rule",
+    "owner": {
+      "person": "maya-chen",
+      "role": "product-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Rule\n\n- The **main context** is approved by the Product Manager and the Engineering Manager, two different people.\n- A role's **instructions** are approved by its team's supervisor: the Product Manager for the product team, the Engineering Manager for the tech team.\n- **One draft per document:** one open main-context draft, and one role-instructions draft per role per active main context.\n- **Fix, don't regenerate:** the reviewer selects the wrong entries, each with a note, or removes them. The AI rewrites only those entries; every other entry stays exactly as it was. The result is the next revision of the same draft, and earlier approvals are cleared.\n- AI runs only when an allowed person asks: Generate, Fix or Update. Nothing is generated automatically.\n- AI never changes an item, settles a conflict or fills a gap, and every AI-written paragraph cites its items.\n\n## Status\n\nThe two main-context approvals are built (M7–M8). One draft per document, fixes and role-instruction approval are decided (docs/05, 2026-10-20) and built in M9.3.\n",
+    "facts": [
+      {
+        "key": "main_context.approvals_required",
+        "value": "2"
+      },
+      {
+        "key": "role_instructions.approvals_required",
+        "value": "1"
+      }
+    ]
+  }
+}

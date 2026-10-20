@@ -9,6 +9,7 @@ const (
 	ActivityProductCreated        ActivityKind = "product_created"
 	ActivityBriefUpdated          ActivityKind = "brief_updated"
 	ActivityLeadershipChanged     ActivityKind = "leadership_changed"
+	ActivityLocalOnlyChanged      ActivityKind = "local_only_changed"
 	ActivityMemberAdded           ActivityKind = "member_added"
 	ActivityMemberUpdated         ActivityKind = "member_updated"
 	ActivityMemberRemoved         ActivityKind = "member_removed"

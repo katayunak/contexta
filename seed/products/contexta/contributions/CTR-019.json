@@ -1,0 +1,42 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-019",
+  "productId": "contexta",
+  "itemId": "SEC-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "marcus-lee",
+  "reviewerReason": "Engineering Manager reviews technical context",
+  "createdAt": "2026-10-20T10:08:00Z",
+  "updatedAt": "2026-10-20T10:09:00Z",
+  "submittedAt": "2026-10-20T10:09:00Z",
+  "item": {
+    "id": "SEC-001",
+    "title": "Secrets and what may reach an AI provider",
+    "summary": "Keys, request headers, prompts and model output are never logged; credentials never reach the frontend. Only approved, merged items, the brief and the findings are sent to a provider, never people.",
+    "product": "contexta",
+    "capability": "",
+    "category": "security",
+    "owner": {
+      "person": "marcus-lee",
+      "role": "engineering-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Rules\n\n- Secrets are never hardcoded. GitHub and AI credentials never reach the frontend.\n- Keys, request headers, prompts and model output are never logged. Client messages never carry provider response bodies, URLs with credentials or configuration values.\n- Sent to an AI provider: only approved, merged, active items, the product brief and the rules engine's findings, plus a reviewer's notes with a fix request (BR-003). Never drafts, pending, rejected or feature-branch work, reviews, activity, or people's names or emails. A note naming a product member is refused.\n- A local-only product is never sent (BR-005).\n- Generating shows a data notice first: provider, model, what is sent and its size, with the provider's data-use terms where they apply. On free tiers, a provider may use prompts to improve its products.\n"
+  }
+}

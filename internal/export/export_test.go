@@ -20,14 +20,14 @@ var (
 
 func product() domain.Product {
 	return domain.Product{
-		ID:               "recharge",
-		Name:             "Recharge",
-		Description:      "Top up prepaid phones.",
+		ID:               "bill",
+		Name:             "Bill",
+		Description:      "Pay household bills.",
 		ProductManagerID: "pm",
 		SupervisorID:     "em",
 		SupervisorTitle:  "Engineering Manager",
 		Roles:            domain.RoleTemplates(),
-		Capabilities:     []domain.Capability{{ID: "top-up", Name: "Top-up"}},
+		Capabilities:     []domain.Capability{{ID: "payments", Name: "Payments"}},
 		Team: []domain.Membership{
 			{PersonID: "pm", Roles: []string{domain.RoleProductManager}},
 			{PersonID: "em", Roles: []string{domain.RoleEngineeringManager}},
@@ -44,7 +44,7 @@ var people = map[string]domain.Person{
 
 func item(id string, cat domain.Category, version int, facts ...domain.Fact) domain.Item {
 	return domain.Item{
-		ID: id, Product: "recharge", Capability: "top-up", Category: cat, Platforms: []domain.Platform{domain.PlatformBackend},
+		ID: id, Product: "bill", Capability: "payments", Category: cat, Platforms: []domain.Platform{domain.PlatformBackend},
 		Title: id + " title", Summary: id + " summary.", Body: "## Body",
 		Owner:     domain.Owner{PersonID: "dev", RoleID: "backend-developer"},
 		Epistemic: domain.EpistemicDecided, Lifecycle: domain.LifecycleActive, Version: version, Facts: facts,
@@ -146,7 +146,7 @@ func TestMainContextExportIsTheLabelledRulesEngineView(t *testing.T) {
 
 	requireValue(t, fm, "contexta", "main-context")
 	requireValue(t, fm, "format", 1)
-	requireValue(t, fm, "product", "recharge")
+	requireValue(t, fm, "product", "bill")
 	requireValue(t, fm, "source", "rules-engine")
 	requireValue(t, fm, "freshness", "current")
 	requireValue(t, fm, "identity", "simulated")
@@ -167,15 +167,15 @@ func TestMainContextExportIsTheLabelledRulesEngineView(t *testing.T) {
 	}
 
 	requireContains(t, body,
-		"# Recharge: main context\n",
+		"# Bill: main context\n",
 		"Rules-engine view (not an approved AI document)",
 		"2 of 10 sections covered",
 		// Covered sections only, with their items.
-		"## Capabilities\n\n- **Top-up**: API-001, ARCH-001, DB-001\n",
+		"## Capabilities\n\n- **Payments**: API-001, ARCH-001, DB-001\n",
 		"## Backend\n\n### API-001",
-		"### ARCH-001 · ARCH-001 title (v1)\n\nARCH-001 summary.\n\n- Category: Architecture · Capability: Top-up · Platforms: shared by every platform\n",
+		"### ARCH-001 · ARCH-001 title (v1)\n\nARCH-001 summary.\n\n- Category: Architecture · Capability: Payments · Platforms: shared by every platform\n",
 		"### API-001 · API-001 title (v2)\n\nAPI-001 summary.\n",
-		"- Category: API contract · Capability: Top-up · Platforms: Backend\n",
+		"- Category: API contract · Capability: Payments · Platforms: Backend\n",
 		"  - `provider.timeout_seconds` = 3\n",
 		// Conflicts are listed, never resolved.
 		"## Conflicts\n\nApproved items state different values.",
@@ -215,7 +215,7 @@ func TestRoleViewListsContextDependenciesAndFindings(t *testing.T) {
 	fm, body := split(t, data)
 
 	requireValue(t, fm, "contexta", "role-instructions")
-	requireValue(t, fm, "product", "recharge")
+	requireValue(t, fm, "product", "bill")
 	requireValue(t, fm, "role", "backend-developer")
 	requireValue(t, fm, "source", "rules-engine")
 	requireValue(t, fm, "identity", "simulated")
@@ -229,7 +229,7 @@ func TestRoleViewListsContextDependenciesAndFindings(t *testing.T) {
 	}
 
 	requireContains(t, body,
-		"# Recharge: Backend Developer context\n",
+		"# Bill: Backend Developer context\n",
 		"Rules-engine view (not an approved AI document)",
 		"it is not a set of instructions written for the role",
 		"The Backend Developer guide selects: API contract, Database and migrations. Only items shared by every platform or specific to Backend are included.",
@@ -278,7 +278,7 @@ func TestManifestListsEveryDocumentAsNotApproved(t *testing.T) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		t.Fatalf("manifest is JSON: %v", err)
 	}
-	if m["contexta"] != "manifest" || m["product"] != "recharge" || m["identity"] != "simulated" || m["exported_at"] != "2026-10-22T08:00:00Z" {
+	if m["contexta"] != "manifest" || m["product"] != "bill" || m["identity"] != "simulated" || m["exported_at"] != "2026-10-22T08:00:00Z" {
 		t.Fatalf("manifest header: %v", m)
 	}
 	docs := m["documents"].([]any)
@@ -286,7 +286,7 @@ func TestManifestListsEveryDocumentAsNotApproved(t *testing.T) {
 		t.Fatalf("one document for the main context and one per role, got %d", len(docs))
 	}
 	main := docs[0].(map[string]any)
-	if main["kind"] != "main_context" || main["file"] != "recharge-main-context.md" || main["status"] != "none" ||
+	if main["kind"] != "main_context" || main["file"] != "bill-main-context.md" || main["status"] != "none" ||
 		main["source"] != "rules-engine" || main["active"] != nil || main["open_draft"] != nil || main["source_fingerprint"] != mc.Fingerprint {
 		t.Fatalf("main context entry: %v", main)
 	}
@@ -298,7 +298,7 @@ func TestManifestListsEveryDocumentAsNotApproved(t *testing.T) {
 		}
 		byRole[doc["role"].(string)] = doc
 	}
-	if be := byRole["backend-developer"]; be["has_context"] != true || be["file"] != "recharge-backend-developer-instructions.md" {
+	if be := byRole["backend-developer"]; be["has_context"] != true || be["file"] != "bill-backend-developer-instructions.md" {
 		t.Fatalf("backend developer entry: %v", be)
 	}
 	if byRole["designer"]["has_context"] != false {

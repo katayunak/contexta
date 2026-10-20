@@ -17,6 +17,7 @@ type productDoc struct {
 	ProductManager  string          `yaml:"product_manager"`
 	Supervisor      string          `yaml:"supervisor"`
 	SupervisorTitle string          `yaml:"supervisor_title"`
+	LocalOnly       bool            `yaml:"local_only,omitempty"`
 	Roles           []roleDoc       `yaml:"roles"`
 	Capabilities    []capabilityDoc `yaml:"capabilities,omitempty"`
 	Team            []memberDoc     `yaml:"team"`
@@ -81,6 +82,7 @@ func ParseProduct(data []byte) (domain.Product, error) {
 		ProductManagerID: doc.ProductManager,
 		SupervisorID:     doc.Supervisor,
 		SupervisorTitle:  doc.SupervisorTitle,
+		LocalOnly:        doc.LocalOnly,
 		CreatedAt:        doc.CreatedAt,
 		CreatedBy:        doc.CreatedBy,
 	}
@@ -115,6 +117,7 @@ func RenderProduct(p domain.Product) ([]byte, error) {
 		ProductManager:  p.ProductManagerID,
 		Supervisor:      p.SupervisorID,
 		SupervisorTitle: p.SupervisorTitle,
+		LocalOnly:       p.LocalOnly,
 		CreatedAt:       p.CreatedAt.UTC(),
 		CreatedBy:       p.CreatedBy,
 	}

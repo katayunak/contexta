@@ -31,9 +31,9 @@ The **base guide** is a YAML file embedded in the Go binary (`internal/guide/bas
 Each product has its own copy at `.contexta/products/<id>/guide.yaml`:
 
 - **Creating a product** writes the base guide into the new product. It is never empty.
-- **Seed products** (Bill, Rewards) get their `guide.yaml` at first start, like existing products.
-- **Existing products** without the file, such as your local *recharge*, get the base guide written once at startup. Existing files are never overwritten.
-- The product's file is plain YAML. Leads can change it in Git, for example to add questions or a guide for a custom role such as Rewards' *Tech Lead*. Entries missing from the file fall back to the base guide, so categories added to Contexta later still have a guide.
+- **Seed products** (Bill, Contexta) get their `guide.yaml` at first start, like existing products.
+- **Existing products** without the file get the base guide written once at startup. Existing files are never overwritten.
+- The product's file is plain YAML. Leads can change it in Git, for example to add questions or a guide for a custom role such as a *Tech Lead*. Entries missing from the file fall back to the base guide, so categories added to Contexta later still have a guide.
 - **Invalid files**: a file that fails validation is not used. The product falls back to the base guide, and the Guide page lists the problems.
 
 ```yaml

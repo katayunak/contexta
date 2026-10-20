@@ -38,11 +38,14 @@ type Product struct {
 	ProductManagerID string // owns product direction and reviews business context
 	SupervisorID     string // governs context and reviews technical context
 	SupervisorTitle  string // e.g. "Engineering Manager"
-	Roles            []RoleDef
-	Capabilities     []Capability
-	Team             []Membership
-	CreatedAt        time.Time
-	CreatedBy        string
+	// LocalOnly keeps the product on this machine: it is never sent to an
+	// AI provider, and the server refuses to listen beyond loopback.
+	LocalOnly    bool
+	Roles        []RoleDef
+	Capabilities []Capability
+	Team         []Membership
+	CreatedAt    time.Time
+	CreatedBy    string
 }
 
 func (p Product) Member(personID string) (Membership, bool) {

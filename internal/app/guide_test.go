@@ -34,23 +34,24 @@ func TestNewProductsStartWithTheBaseGuide(t *testing.T) {
 
 func TestStartupGivesExistingProductsTheBaseGuide(t *testing.T) {
 	svc, st := seededService(t)
-	for _, id := range []string{"bill", "rewards"} {
+	for _, id := range []string{"bill", "contexta"} {
 		if data, _ := st.ProductGuide(ctx, id); !bytes.Equal(data, guide.BaseFile) {
 			t.Fatalf("%s gets the base guide at startup", id)
 		}
 	}
 
+	addTechLead(t, svc)
 	own := []byte("categories: []\nroles:\n  - { role: tech-lead, categories: [technical_decision, architecture], start: [Record the decisions you make.] }\n")
-	if err := st.SaveProductGuide(ctx, "rewards", own); err != nil {
+	if err := st.SaveProductGuide(ctx, "bill", own); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if data, _ := st.ProductGuide(ctx, "rewards"); !bytes.Equal(data, own) {
+	if data, _ := st.ProductGuide(ctx, "bill"); !bytes.Equal(data, own) {
 		t.Fatal("existing guide files are never overwritten")
 	}
-	g, err := svc.Guide(ctx, "rewards")
+	g, err := svc.Guide(ctx, "bill")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,20 +62,33 @@ func TestStartupGivesExistingProductsTheBaseGuide(t *testing.T) {
 		t.Fatalf("roles the file leaves out come from the base guide: %+v", qa)
 	}
 
-	bill, _ := svc.Guide(ctx, "bill")
-	if bill.Source != app.GuideSourceProduct {
-		t.Fatalf("bill uses its copy: %s", bill.Source)
+	contexta, _ := svc.Guide(ctx, "contexta")
+	if contexta.Source != app.GuideSourceProduct {
+		t.Fatalf("contexta uses its copy: %s", contexta.Source)
+	}
+}
+
+// addTechLead adds a custom Tech Lead role to the seeded Bill and gives it
+// to Daniel, besides his Backend Developer role.
+func addTechLead(t *testing.T, svc *app.Service) {
+	t.Helper()
+	if _, err := svc.CreateRole(ctx, "maya-chen", "bill", app.RoleInput{Name: "Tech Lead", Description: "Leads Bill engineering."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetMember(ctx, "maya-chen", "bill", "daniel-okafor", app.MemberInput{Roles: []string{"backend-developer", "tech-lead"}}); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestCustomRolesWithoutAGuideUseTheGeneralGuide(t *testing.T) {
 	svc, _ := seededService(t)
-	g, err := svc.Guide(ctx, "rewards")
+	addTechLead(t, svc)
+	g, err := svc.Guide(ctx, "bill")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if lead := roleView(t, g, "tech-lead"); !lead.Fallback || len(lead.Start) == 0 {
-		t.Fatalf("Rewards' Tech Lead falls back to the general guide: %+v", lead)
+		t.Fatalf("a custom Tech Lead falls back to the general guide: %+v", lead)
 	}
 }
 
@@ -150,8 +164,9 @@ func TestRoleGuideBuildsAgentInstructions(t *testing.T) {
 	if err != nil || !strings.Contains(stranger.Instructions, "helping a Backend Developer on Bill") {
 		t.Fatalf("people outside the product are not named: %v", err)
 	}
-	lead, err := svc.RoleGuide(ctx, "daniel-okafor", "rewards", "tech-lead")
-	if err != nil || !lead.Fallback || !strings.HasPrefix(lead.Instructions, "# Write Tech Lead context for Rewards") {
+	addTechLead(t, svc)
+	lead, err := svc.RoleGuide(ctx, "daniel-okafor", "bill", "tech-lead")
+	if err != nil || !lead.Fallback || !strings.HasPrefix(lead.Instructions, "# Write Tech Lead context for Bill") {
 		t.Fatalf("custom roles get instructions from the general guide: %v %+v", err, lead.RoleGuideView)
 	}
 	_, err = svc.RoleGuide(ctx, "daniel-okafor", "bill", "astronaut")

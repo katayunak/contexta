@@ -118,7 +118,7 @@ Contexta doesn't replace your tools. It feeds them.
 
 ## Where we are today
 
-- **A working prototype** with two demo products, Bill and Rewards. Everything described above works today.
+- **A working prototype** with a demo product, Bill, and Contexta's own product context, waiting for review in Contexta itself. Everything described above works today.
 - **AI writing** works with Google Gemini, or in a demo mode that needs no AI account.
 - **Not ready for a whole team yet.** There is no sign-in: you pick who you are "acting as", which is fine for a demo but means approvals can't be verified. Sign-in and secure hosting come before any team pilot.
 

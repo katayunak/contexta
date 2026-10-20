@@ -1,0 +1,42 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-014",
+  "productId": "contexta",
+  "itemId": "CODE-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "marcus-lee",
+  "reviewerReason": "Engineering Manager reviews technical context",
+  "createdAt": "2026-10-20T09:58:00Z",
+  "updatedAt": "2026-10-20T09:59:00Z",
+  "submittedAt": "2026-10-20T09:59:00Z",
+  "item": {
+    "id": "CODE-001",
+    "title": "Code structure",
+    "summary": "Go code lives in cmd/contexta and internal/<package>; the web app in web/src, one folder per feature under web/src/features; docs/0N-*.md are the phase specs.",
+    "product": "contexta",
+    "capability": "",
+    "category": "code_structure",
+    "owner": {
+      "person": "marcus-lee",
+      "role": "engineering-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Layout\n\n| Path | Contains |\n|---|---|\n| `cmd/contexta` | The server's `main`: configuration, startup checks, HTTP server |\n| `internal/domain` | The model and every rule, with no I/O |\n| `internal/app` | `Service`: use cases, permissions and view models |\n| `internal/httpapi` | Routes and handlers |\n| `internal/store`, `internal/content` | Files on disk and their formats |\n| `internal/guide`, `internal/export`, `internal/ai` | The guide, exports and AI (ARCH-001) |\n| `web/src/features/*` | One folder per page or feature, with its tests |\n| `web/src/lib`, `web/src/api` | Shared helpers, labels, API types |\n| `seed/` | Demo data copied into an empty data directory |\n| `docs/` | Product model, lifecycle, architecture, testing, phase specs |\n\nThe category list lives in `internal/domain/category.go` and is mirrored in `web/src/lib/labels.ts`; a Go test keeps them in sync.\n"
+  }
+}

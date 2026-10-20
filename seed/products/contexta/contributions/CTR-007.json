@@ -1,0 +1,42 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-007",
+  "productId": "contexta",
+  "itemId": "BR-004",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "maya-chen",
+  "reviewerReason": "Product Manager reviews product and business context",
+  "createdAt": "2026-10-20T09:44:00Z",
+  "updatedAt": "2026-10-20T09:45:00Z",
+  "submittedAt": "2026-10-20T09:45:00Z",
+  "item": {
+    "id": "BR-004",
+    "title": "Feature branches are product features or technical features",
+    "summary": "A product feature may change any context and merges once every supervisor whose group it changed has confirmed. A technical feature can't hold product context and is merged by the EM.",
+    "product": "contexta",
+    "capability": "feature-branches",
+    "category": "business_rule",
+    "owner": {
+      "person": "maya-chen",
+      "role": "product-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Rule\n\nCreating a feature branch asks for its kind:\n\n- **Product feature:** may change any group. Merging needs the PM's confirmation when it changed product-group context and the EM's when it changed anything else. With one group changed, one confirmation merges it. The last confirmation merges the whole feature in one step. A new approved change clears the confirmations. The PM closes it.\n- **Technical feature:** product-group contributions are refused. The EM merges and closes it.\n\nA lead can turn a technical feature into a product feature at any time, and back only while it holds no product-group contributions. Features created before this rule count as product features.\n\nA feature branch is a line of context inside Contexta, not a Git branch. Its work never counts as official context until it is merged (BR-001).\n\n## Status\n\nDecided on 2026-10-20 (docs/05, decision 16); built in M9.1.\n"
+  }
+}
