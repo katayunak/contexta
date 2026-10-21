@@ -30,6 +30,7 @@ React + TypeScript (web/)  ──/api (JSON, X-Contexta-Actor)──▶  Go API 
 .contexta/products/<id>/main-context.json         latest generation: revision, trigger, sources
 .contexta/products/<id>/generated/MCD-001.json    AI-written main-context drafts: the current revision's inputs (with each section's input hash), sources (with their section), section hashes, answer and Markdown; every revision (who asked, what changed, the earlier text, the notes, the generation); approvals with their revision; never deleted
 .contexta/products/<id>/generated/RID-001.json    role instructions: the same, plus the main context and sections they were built from, role, reading and dependency fingerprints and sources with scope
+.contexta/products/<id>/ai-run.json               the running or latest AI run: what it does, who started it, its state, the tries it retried, the draft it saved or why it saved nothing; replaced by the next run
 ```
 
 A `role-instructions.json` left by earlier versions (the background batch) is ignored, and role instructions stored as `generated` read as `ready`.
@@ -70,11 +71,13 @@ The page lays the graph out with `radialLayout.ts`, a pure, deterministic functi
 
 ## AI-written main context
 
-Every AI request (`app.runGeneration`) runs in three steps:
+Every AI request is a **run** (`internal/app/airun.go`, docs/05 section 13) in three steps:
 
-1. **Under the lock:** check the actor, that AI is on, that the product isn't local-only and that no generation runs for the product (an in-memory flag, always cleared on return), then build the request.
-2. **Without the lock:** `ai.Runner` reads the model's token limits, counts the complete request and refuses it when it is too large (`input_too_large`; nothing is truncated), then generates with the output limit as the maximum, bounded by `CONTEXTA_AI_TIMEOUT`. Only an `unavailable` failure is retried, once, after 2 s. Every failure is an `*ai.Error` with a kind that `httpapi` maps to a status and an `ai_*` code.
-3. **Under the lock again:** the task's `Check` validates the answer independently of the schema, the document is rendered with `internal/export` (the AI text, then Contexta's "From the rules engine" part) and written as one file. The draft being revised must still be ready and at the revision the request was built from; otherwise nothing is saved (409). A merge during step 2 leaves the new revision outdated, not lost. Any failure saves nothing and appends `generation_failed`.
+1. **In the request, under the lock** (`app.startRun`): check the actor, that AI is on, that the product isn't local-only and that no run is running for the product, then build the request, store the run as `running` in `ai-run.json` and answer `202` with it. Refusals answer here, and nothing runs.
+2. **On the service's own context, without the lock** (`app.execute`): `ai.Runner` reads the model's token limits, counts the complete request and refuses it when it is too large (`input_too_large`; nothing is truncated), then generates with the output limit as the maximum. `CONTEXTA_AI_TIMEOUT` bounds each try. A call that fails as `unavailable` is tried again after 10 s, 30 s and 90 s, and a `rate_limited` one after its `Retry-After` when that is at most 120 s (30 s without one), three retries in all; before each wait the run stores the try and when it tries again. Every failure is an `*ai.Error` with a kind; `Kind.Code` gives the `ai_*` code that a refusal's HTTP error and a run's outcome carry.
+3. **Under the lock again:** the task's `Check` validates the answer independently of the schema, the document is rendered with `internal/export` (the AI text, then Contexta's "From the rules engine" part) and written as one file. The draft being revised must still be ready and at the revision the request was built from; otherwise nothing is saved and the run fails with `conflict`. A merge during step 2 leaves the new revision outdated, not lost. The run ends `done` (with the draft and revision it saved), `failed` (with the error), `canceled` or `interrupted`; anything but `done` saves nothing and appends `generation_failed`.
+
+`Service.runs` holds each product's run in memory: the lock for one run per product, its cancel function and its outcome. `POST …/ai-run/cancel` (`app.CancelRun`) cancels it for its starter or a lead. `Service.Close` (at shutdown) cancels running runs, which end `interrupted`, and waits for them within `CONTEXTA_SHUTDOWN_TIMEOUT`; `Service.Check` marks a run still stored as `running` after a crash as `interrupted` and starts nothing. While a fix or an update runs, its draft can't be approved (`checkNotBeingRevised`). `GET …/ai-run` and the `run` on the main context, a draft and the role-instructions list show it; `app.Await` waits for one in tests.
 
 The requests:
 
@@ -91,7 +94,7 @@ Approve (`app.ApproveDraft`) checks everything under the lock and writes one fil
 
 Role instructions are current exactly while `inputs.mainContext.draft` is the active main context (`domain.RoleInstructionsFreshness`); `domain.RoleInstructionsState` gives each role's status from its drafts. `GET …/role-instructions` (`app.RoleInstructions`) lists them for product members, limited to the roles `Product.CanSeeRoleInstructions` shows the acting person (the role's members and its team's supervisor); drafts, history, role exports and the manifest apply the same rule, and any other role answers 403.
 
-The handler extends the connection's read and write deadlines for the routes that wait for a generation only (`http.ResponseController`), and the server's base context is canceled when shutdown starts, which cancels running generations. The Gemini client sends the key only in `x-goog-api-key`; logs record the kind, the provider's HTTP status and status text, token counts and the duration, never keys, headers, prompts or model output.
+No request waits for a provider, so the server's read and write timeouts apply to every route. The Gemini client sends the key only in `x-goog-api-key`; logs record the kind, the provider's HTTP status and status text, token counts and the duration, never keys, headers, prompts or model output.
 
 ## Identity and security
 
@@ -103,7 +106,7 @@ The handler extends the connection's read and write deadlines for the routes tha
 
 React Router routes under `/p/:productId/…` keep every page scoped to the selected product. `ActorProvider` holds the acting person (stored in localStorage). Pages fetch with a small `useApi` hook; there is no global state library. Styling uses CSS modules and design tokens (`web/src/styles`).
 
-AI-written documents live in `web/src/features/generated`: the draft page (`/p/:productId/generated/:draftId`), `GeneratedDocument` (AI paragraphs with item links, warnings and section changes, then the stored "From the rules engine" Markdown), Generate with its data notice and error messages, approvals, and "Waiting for your approval". Labels and copy are in `documentText.ts`. The Overview's main-context panel (`features/overview`) switches between the approved main context and the rules-engine view. The UI never decides whether a draft is approvable: it shows the server's `approvable`, `permissions` and reasons.
+AI-written documents live in `web/src/features/generated`: the draft page (`/p/:productId/generated/:draftId`), `GeneratedDocument` (AI paragraphs with item links, warnings and section changes, then the stored "From the rules engine" Markdown), Generate with its data notice and error messages, the run (`AIRunStatus.tsx`: `useRun` asks for `GET …/ai-run` every 3 s while a run runs and the tab is visible, and `RunStatus` shows it, its waits, Cancel and how it ended), approvals, and "Waiting for your approval". Labels and copy are in `documentText.ts`. The Overview's main-context panel (`features/overview`) switches between the approved main context and the rules-engine view. The UI never decides whether a draft is approvable: it shows the server's `approvable`, `permissions` and reasons.
 
 ## Not implemented
 

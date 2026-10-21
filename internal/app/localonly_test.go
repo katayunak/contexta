@@ -28,7 +28,7 @@ func TestLocalOnlyProductsAreNeverSentToAProvider(t *testing.T) {
 		t.Fatal("the change is in the activity log")
 	}
 
-	_, err = f.svc.GenerateMainContext(ctx, "maya", "bill")
+	_, err = awaitRun(f.svc, "maya")(f.svc.GenerateMainContext(ctx, "maya", "bill"))
 	requireErr(t, err, domain.ErrConflict)
 	if g := mainContextFor(t, f.svc, "maya").Generate; g.Allowed || g.Reason != localOnlyReason {
 		t.Fatalf("leads see why they can't generate: %+v", g)
@@ -36,14 +36,14 @@ func TestLocalOnlyProductsAreNeverSentToAProvider(t *testing.T) {
 
 	// A main context generated before the change can be fixed only by
 	// removing entries, and its role instructions can't be generated.
-	_, err = f.svc.FixDraft(ctx, "maya", "bill", d.ID, app.FixInput{Revision: 1, Entries: []app.FixEntryInput{{Ref: "backend.1", Action: domain.EntryFix, Note: "Shorter."}}})
+	_, err = awaitFix(f.svc, "maya")(f.svc.FixDraft(ctx, "maya", "bill", d.ID, app.FixInput{Revision: 1, Entries: []app.FixEntryInput{{Ref: "backend.1", Action: domain.EntryFix, Note: "Shorter."}}}))
 	requireErr(t, err, domain.ErrConflict)
 	if p := mainContextFor(t, f.svc, "maya").OpenDraft.Permissions; !p.CanFix || !strings.Contains(p.AIReason, "local-only") {
 		t.Fatalf("leads see that they can only remove entries: %+v", p)
 	}
 	approve(t, f.svc, "maya", d.ID)
 	approve(t, f.svc, "marcus", d.ID)
-	_, err = f.svc.GenerateRoleInstructions(ctx, "daniel", "bill", "backend-developer")
+	_, err = awaitRun(f.svc, "daniel")(f.svc.GenerateRoleInstructions(ctx, "daniel", "bill", "backend-developer"))
 	requireErr(t, err, domain.ErrConflict)
 	if row := roleRow(t, instructionsView(t, f.svc, "daniel"), "backend-developer"); row.Generate.Allowed || !strings.Contains(row.Generate.Reason, "local-only") ||
 		row.Status != domain.RoleNone || !strings.Contains(row.Note, localOnlyReason) {

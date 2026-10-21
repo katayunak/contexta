@@ -83,8 +83,8 @@ func run() error {
 		},
 	}
 
-	// Requests run in a context that ends when shutdown starts, which
-	// cancels running AI generations instead of waiting for them.
+	// Requests run in a context that ends when shutdown starts. AI runs use
+	// the service's own context; svc.Close stops them.
 	baseCtx, cancelRequests := context.WithCancel(context.Background())
 	defer cancelRequests()
 	srv := &http.Server{
@@ -92,8 +92,8 @@ func run() error {
 		Handler:           httpapi.New(svc, meta, logger),
 		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second, // extended for generation requests
-		WriteTimeout:      30 * time.Second, // extended for generation requests
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 
@@ -117,6 +117,12 @@ func run() error {
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
+	}
+	// Running AI runs are canceled and record that the server stopped them;
+	// one that can't within the timeout is marked interrupted at the next
+	// start.
+	if err := svc.Close(shutdownCtx); err != nil {
+		return fmt.Errorf("stop AI runs: %w", err)
 	}
 	return nil
 }

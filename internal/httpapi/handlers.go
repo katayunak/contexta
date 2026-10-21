@@ -4,15 +4,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"contexta/internal/app"
 	"contexta/internal/domain"
 )
-
-// generationGrace is added to the generation timeout for the size check's
-// bookkeeping and writing the response.
-const generationGrace = 30 * time.Second
 
 func actor(r *http.Request) string {
 	return strings.TrimSpace(r.Header.Get(ActorHeader))
@@ -128,42 +123,45 @@ func (h *handler) mainContext(w http.ResponseWriter, r *http.Request) {
 
 // AI-written documents
 
-// extendDeadlines lets a request that waits for a generation take up to
-// CONTEXTA_AI_TIMEOUT: the server's read and write deadlines are extended
-// for this request only. Closing the page cancels the generation.
-func (h *handler) extendDeadlines(w http.ResponseWriter) {
-	if t := h.svc.GenerationTimeout(); t > 0 {
-		deadline := time.Now().Add(t + generationGrace)
-		rc := http.NewResponseController(w)
-		_ = rc.SetReadDeadline(deadline) // not supported by test recorders
-		_ = rc.SetWriteDeadline(deadline)
+// The generating routes check the request and answer 202 with the run
+// that calls the provider (docs/05 section 13); the run's outcome carries
+// any AI error. Location points to the product's run.
+
+func (h *handler) startedRun(w http.ResponseWriter, r *http.Request, run app.RunView, err error) {
+	if err != nil {
+		h.writeError(w, r, err)
+		return
 	}
+	w.Header().Set("Location", "/api/products/"+r.PathValue("product")+"/ai-run")
+	writeJSON(w, http.StatusAccepted, run)
 }
 
-// generateMainContext runs one generation synchronously.
 func (h *handler) generateMainContext(w http.ResponseWriter, r *http.Request) {
-	h.extendDeadlines(w)
-	d, err := h.svc.GenerateMainContext(r.Context(), actor(r), r.PathValue("product"))
-	h.respond(w, r, http.StatusCreated, d, err)
+	run, err := h.svc.GenerateMainContext(r.Context(), actor(r), r.PathValue("product"))
+	h.startedRun(w, r, run, err)
 }
 
-// generateRoleInstructions generates one role's instructions synchronously.
 func (h *handler) generateRoleInstructions(w http.ResponseWriter, r *http.Request) {
-	h.extendDeadlines(w)
-	d, err := h.svc.GenerateRoleInstructions(r.Context(), actor(r), r.PathValue("product"), r.PathValue("role"))
-	h.respond(w, r, http.StatusCreated, d, err)
+	run, err := h.svc.GenerateRoleInstructions(r.Context(), actor(r), r.PathValue("product"), r.PathValue("role"))
+	h.startedRun(w, r, run, err)
 }
 
-// fixDraft fixes or removes the selected entries; fixing waits for the
-// generation.
+// fixDraft fixes or removes the selected entries: removals alone answer
+// 200 with the next revision, fixes 202 with their run.
 func (h *handler) fixDraft(w http.ResponseWriter, r *http.Request) {
 	var in app.FixInput
 	if !h.decode(w, r, &in) {
 		return
 	}
-	h.extendDeadlines(w)
-	d, err := h.svc.FixDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"), in)
-	h.respond(w, r, http.StatusOK, d, err)
+	res, err := h.svc.FixDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"), in)
+	switch {
+	case err != nil:
+		h.writeError(w, r, err)
+	case res.Run != nil:
+		h.startedRun(w, r, *res.Run, nil)
+	default:
+		writeJSON(w, http.StatusOK, res.Draft)
+	}
 }
 
 // updateDraft rewrites the changed sections of an outdated open
@@ -173,9 +171,26 @@ func (h *handler) updateDraft(w http.ResponseWriter, r *http.Request) {
 	if !h.decodeOptional(w, r, &in) {
 		return
 	}
-	h.extendDeadlines(w)
-	d, err := h.svc.UpdateDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"), in)
-	h.respond(w, r, http.StatusOK, d, err)
+	run, err := h.svc.UpdateDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"), in)
+	h.startedRun(w, r, run, err)
+}
+
+// getRun answers {"run": …}, the product's running or latest run, null
+// when there was none.
+func (h *handler) getRun(w http.ResponseWriter, r *http.Request) {
+	run, err := h.svc.Run(r.Context(), actor(r), r.PathValue("product"))
+	h.respond(w, r, http.StatusOK, map[string]*app.RunView{"run": run}, err)
+}
+
+// cancelRun cancels the running run named in the body and answers once it
+// has stopped.
+func (h *handler) cancelRun(w http.ResponseWriter, r *http.Request) {
+	var in app.CancelRunInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	run, err := h.svc.CancelRun(r.Context(), actor(r), r.PathValue("product"), in)
+	h.respond(w, r, http.StatusOK, run, err)
 }
 
 func (h *handler) listDrafts(w http.ResponseWriter, r *http.Request) {

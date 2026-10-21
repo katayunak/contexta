@@ -11,10 +11,10 @@ import (
 
 // Role instructions are generated when one of the role's members or its
 // team's supervisor asks, for the active main context: one draft per role
-// per main context, generated in a request that waits for the answer, like
-// the main context. The team's supervisor fixes and approves the draft.
-// Nothing is generated in the background or automatically. See
-// docs/05-one-draft-teams-role-scope.md, section 4.
+// per main context, generated in a run like the main context (airun.go).
+// The team's supervisor fixes and approves the draft. Nothing is generated
+// automatically. See docs/05-one-draft-teams-role-scope.md, sections 4 and
+// 13.
 
 // scope returns the role's scope.
 func (dc draftContext) scope(roleID string) (domain.RoleScope, bool) {
@@ -44,9 +44,10 @@ func (dc draftContext) roleState(sc domain.RoleScope) domain.RoleState {
 // One of the role's members or its team's supervisor asks; the role needs a
 // team and approved context, and at most one draft exists per role per
 // active main context (fix it instead). The draft waits for the team
-// supervisor's approval. Any failure saves nothing.
-func (s *Service) GenerateRoleInstructions(ctx context.Context, actorID, productID, roleID string) (DraftView, error) {
-	return s.runGeneration(ctx, func() (*generation, error) {
+// supervisor's approval. The provider is called in a run. Any failure
+// saves nothing.
+func (s *Service) GenerateRoleInstructions(ctx context.Context, actorID, productID, roleID string) (RunView, error) {
+	return s.startRun(ctx, func() (*generation, error) {
 		dc, err := s.loadDrafts(ctx, actorID, productID)
 		if err != nil {
 			return nil, err
@@ -59,7 +60,7 @@ func (s *Service) GenerateRoleInstructions(ctx context.Context, actorID, product
 		if err := dc.checkRoleVisible(role.ID, actorID); err != nil {
 			return nil, err
 		}
-		if err := s.checkCanGenerateLocked(p); err != nil {
+		if err := s.checkCanGenerateLocked(dc.snap); err != nil {
 			return nil, err
 		}
 		active, err := dc.checkCanGenerateRole(role)
@@ -74,8 +75,8 @@ func (s *Service) GenerateRoleInstructions(ctx context.Context, actorID, product
 		if !ok {
 			return nil, fmt.Errorf("%w: the %s role has no approved context yet, so there is nothing to write", domain.ErrConflict, role.Name)
 		}
-		g := &generation{actorID: actorID, productID: productID, role: role.ID, request: task.Request,
-			what: fmt.Sprintf("Generating %s instructions from %s", role.Name, active.ID)}
+		g := &generation{actorID: actorID, productID: productID, document: domain.DraftRoleInstructions, action: domain.RunGenerate,
+			role: role.ID, request: task.Request, what: fmt.Sprintf("Generating %s instructions from %s", role.Name, active.ID)}
 		g.save = func(ctx context.Context, res ai.Result) (domain.GeneratedDraft, error) {
 			answer, warnings, err := task.Check(res.JSON)
 			if err != nil {

@@ -1,6 +1,6 @@
 # Proposal: one draft per document, fixing selected parts, role scope and teams
 
-Status: **approved 2026-10-20; M9.0 committed (`5e3d0f6`); M9.1 committed (`ccc6a99`); M9.2 committed (`da48731`); M9.3 implemented and tested (section 12 lists its choices).** It revises [docs/04-ai-main-context.md](04-ai-main-context.md) where they differ (sections 3, 6, 7, 9, 10, 11, 12 and 14), and each of those sections points here. The constitution was amended to v3.0.0 (section 9).
+Status: **approved 2026-10-20; M9.0 committed (`5e3d0f6`); M9.1 committed (`ccc6a99`); M9.2 committed (`da48731`); M9.3 committed (`c035c12`); M9.4 background generation implemented and tested (section 13).** It revises [docs/04-ai-main-context.md](04-ai-main-context.md) where they differ (sections 3, 6, 7, 9, 10, 11, 12 and 14), and each of those sections points here. The constitution was amended to v3.0.0 (section 9) and clarified in v3.0.1 (section 13).
 
 Goals, in the maintainer's words: no clutter in the context flow; each role gets the context it needs, including what reaches it through relationships, with as few tokens as possible; the AI proposes **one** draft, and when it isn't right, the supervisor selects the wrong parts and the AI fixes only those.
 
@@ -147,7 +147,7 @@ When a merge outdates the open draft, **Update** (PM or EM) rewrites only the ch
 
 - **Main context:** with no active version, a full generation (`MCD-001`). With an active version that is outdated, a new draft built from it, as decision 7 describes. Refused with 409 while an open draft exists ("fix or update MCD-…") or while the active version is current.
 - **Role instructions:** **Generate** for one role, for the active main context. Allowed for the role's members and its team supervisor. Refused with 409 when the role already has a draft for the active main context ("fix RID-…"). A failed generation saves nothing, so Generate is offered again with the error.
-- Every generation, fix and update is a request that waits for the answer, like the main context today. One generation runs per product at a time (the existing flag). The background worker is removed.
+- Every generation, fix and update is a request that waits for the answer, like the main context today. One generation runs per product at a time (the existing flag). The background worker is removed. *M9.4 replaces the waiting request with a run on the server (section 13).*
 
 ### Labels
 
@@ -211,7 +211,7 @@ Each document keeps every draft and every revision; nothing is deleted, so no hi
 | `POST …/features/{f}/merge` | Records the acting supervisor's confirmation; the last one merges and answers with the merge result, otherwise `202` with the confirmations still missing |
 | Removed | `POST …/generated/{d}/reject`, `POST …/role-instructions/retry` |
 
-Errors and their HTTP codes are those of docs/04 section 11.
+Errors and their HTTP codes are those of docs/04 section 11. M9.4 changes what the generating routes answer: `202` with a run, whose outcome carries the AI error (section 13).
 
 **Exports, `format: 2`.** Main context: adds `revision`. Role instructions: `source: ai-approved`, `approved_by: {person, as: engineering_manager | product_manager, at}`, `generated_from`, `revision`; `reviewed` is removed. The manifest lists only the roles the exporting person may see.
 
@@ -220,6 +220,7 @@ Errors and their HTTP codes are those of docs/04 section 11.
 - **New:** the Role instructions page (`/p/:id/instructions`) with the roles you may see, their labels, the notice and **Generate** next to **Export**, and Approve for the supervisor; the page for one role (`/p/:id/instructions/:role`) with the rendered draft, the selection for fixes, revisions and tokens.
 - **Changed:** the Overview's main-context panel (Generate disabled with the reason); the draft page (select entries, Fix or Remove with notes, Update, revisions; no Reject); "Waiting for your approval" in the Supervisor panel and My work adds role instructions for their supervisor; Team & Roles (team for custom roles, local-only); the new-feature dialog (Product feature or Technical feature) and the feature page (confirmations: "PM ✓ · EM: waiting"); the Guide page (each role's reads); the review reassign picker (no EM for product context).
 - **Untouched:** Explorer, Graph, Impact, Add context, Catalog. Activity only gets labels.
+- Generate, Fix and Update show their run as M9.4 does (section 13): the page never waits for the answer.
 
 ## 9. Constitution amendment, v3.0.0 (MAJOR)
 
@@ -244,6 +245,7 @@ Each stops for review. Tests run only with approval; nothing is committed or pus
 | **M9.1 Teams, review and merge** (backend) | Role teams and the Associate Product Manager template; the supervisor holds the EM role; the PM approves and merges product-group context, the EM everything else; Merge all per supervisor; feature kinds and merge confirmations (decision 16); reassign filter; role-instruction visibility | Routing, merge, feature and visibility tests pass; Bill's seed still loads cleanly |
 | **M9.2 Role scope and tokens** (backend) | `reads`, N, summaries for N and D, the size in the notice, shorter agent instructions | Scope tests show N and D without bodies and no text from unrelated sections |
 | **M9.3 One draft and fixes** (backend) | One open draft, Fix, Remove, Update, next main context from the active one, role approval by the supervisor, Generate per role; background batch removed; exports `format: 2` | Tests with `fake`: kept entries byte-identical, approvals cleared per revision, 409 on stale revisions and second drafts, notes naming a member refused |
+| **M9.4 Background generation** (backend, minimal web) | Section 13: Generate, Fix with AI and Update answer `202` and run on the server; `ai-run.json`; retries for an unavailable or rate-limited provider; Cancel; interrupted runs after a restart; the run on the Overview's main-context panel and the draft page | Tests with `fake`: ending the request changes nothing; one draft or revision per successful run; retries on schedule; nothing saved on failure, cancel or interruption; 409 for a second run and for approving a draft being revised; the web shows the run after a reload |
 | **M10 UI** | Section 8 | Every label in section 4 reachable; no Reject; only visible roles listed |
 | **M11** | Reference trees in the app and the exported Markdown; a higher limit than 10 cited items per entry | As specified then |
 | **M12** | "No approved context found" with Add context for the roles that write it | As specified then |
@@ -277,4 +279,130 @@ Where this proposal left a detail open, M9.3 decided as follows. Each can be rev
 - **Exports, `format: 2`.** The rules engine's revision is renamed `source_revision` everywhere (frontmatter and manifest), so `revision` always means the AI document's revision. Main-context `approved_by` keeps its list of "person (capacity)" for the current revision; role instructions have `approved_by: {person, as, at}`. The manifest gives each role's open draft with its revision, approvals and who is missing.
 - **Legacy data.** Drafts without revisions read as revision 1, approvals without one approve revision 1, role instructions stored as `generated` read as `ready` (so their team's supervisor can approve them), and `role-instructions.json` is ignored.
 - **Web.** M9.3 is a backend milestone. The web app only follows the API: Reject is gone from the draft page, approvals send the revision, outdated drafts say to update them, and the activity log names fixes and updates. Fixing, updating and role instructions get their UI in M10; until then they work through the API.
+
+## 13. Background generation (M9.4)
+
+Status: **approved, implemented and tested 2026-10-21.** Decided by the maintainer: M9.4 comes before M10, and a run retries an unavailable or rate-limited provider on its own. The choices made while implementing it are at the end of this section.
+
+### Why
+
+A generation is an HTTP request today. The page waits for up to `CONTEXTA_AI_TIMEOUT` (120 s) and says "Keep this page open". Closing the tab cancels the generation, and an unavailable provider gets one retry after 2 s. On 2026-10-21, generating Contexta's main context (22 items) failed four times within two and a half minutes as `unavailable`, each time with the page held open. Slow or flaky generations belong on the server, with their progress and outcome stored, not held by a browser tab.
+
+### Current state (baseline)
+
+Before M9.4 (M9.3, `c035c12`), generating worked like this:
+
+- **Flow.** `app.runGeneration` (`internal/app/generated.go`) has three steps:
+  1. Prepare under the lock: checks, snapshot, request.
+  2. Call the provider without the lock, on the **request's context**.
+  3. Save under the lock, re-checking that nothing changed meanwhile (`unchangedDraftLocked`, "was created while generating").
+
+  Generate, Fix with AI, Update and role-instruction Generate all use it.
+- **One generation per product.** The in-memory `Service.generating` flag allows one at a time. `GenerateStatusView.Running` and `RoleInstructionsView.Running` expose it, and a second request gets 409.
+- **Runner.** `ai.Runner` (`internal/ai/run.go`) bounds the model limits, the token count and the answer together with `CONTEXTA_AI_TIMEOUT`. `retryOnce` retries an `unavailable` call once after 2 s. When the request's context ends, the result is `canceled`.
+- **HTTP.** The four routes answer 201 or 200 with the draft only once the answer is saved, and `extendDeadlines` lifts the 30 s write timeout for them. Failures use the codes in docs/04 section 11.
+- **Failures.** Nothing is saved. A `generation_failed` event records the kind, and the server log line records the kind, HTTP status, status text, detail, tokens and duration. A result discarded because the draft changed meanwhile is only logged, and answered with 409.
+- **Web.** `GenerateMainContext.tsx` waits for the POST, counts the seconds, shows each error kind and waits for `Retry-After`. Fix, Update and role instructions have no UI yet (M10).
+- **Shutdown** cancels running generations at once (`CONTEXTA_SHUTDOWN_TIMEOUT`). M9 ran role instructions on the server's base context with restart recovery; M9.3 removed that worker.
+
+**What M9.4 does to each existing feature**
+
+| Feature | Effect |
+|---|---|
+| Generate (main context, one role), Fix with AI, Update | **Changed:** answer `202` with the run once the request is prepared; the provider is called on the server |
+| Fix with removals only, exports, freshness, history | Unchanged: removals still answer `200` at once |
+| Approve | **Changed:** refused with 409 while a run revises that draft |
+| One generation per product; re-check before saving; nothing saved on failure; data notice; privacy; local-only | Reused |
+| `ai.Runner` | **Changed:** a retry schedule replaces `retryOnce`; the time limit bounds each try |
+| Activity | **Extended:** `generation_failed` also records canceled and interrupted runs and discarded results |
+| Overview's main-context panel | **Changed:** shows the run as stored on the server, with Cancel |
+| Draft page | **Changed:** shows a run revising the draft; Approve disabled while it runs |
+| Fix, Update and role-instruction UI | Not in M9.4: M10 builds them on the run |
+| Configuration | **Changed:** `CONTEXTA_AI_TIMEOUT` bounds one try; its default goes from 120 s to 300 s |
+
+### The run
+
+A **run** is one generation a person asked for: Generate (the main context or one role), Fix with AI, or Update.
+
+- **Start.** The POST checks everything that needs no provider under the lock, as today: who may ask, AI off, local-only, one open draft, the revision, the notes, and whether there is anything to write about. It then builds the request, saves the run as `running`, and answers `202` with it. A request refused at this step answers as today (403, 404, 409, 422 or 503 `ai_disabled`), and nothing runs.
+- **On the server.** The provider is called on the server's context, not the request's. Closing or reloading the page, or opening another one, changes nothing. Saving is M9.3's step: re-check under the lock, and save nothing on failure.
+- **One per product.** A second POST while a run is running answers 409 and says what is running ("Updating MCD-002, started 13:36 by Maya Chen"). Reads, reviews and merges go on.
+- **Outcome:**
+  - `done`, with the draft and its revision.
+  - `failed`, with what the HTTP error carried until now: the kind, its message, the failed checks and `Retry-After`.
+  - `canceled`, with who canceled it and when.
+  - `interrupted`: the server stopped.
+
+  Every outcome other than `done` saves nothing and records a `generation_failed` event. A result discarded because the draft changed meanwhile is `failed` with `conflict` and the reason ("MCD-002 was approved while it was being updated"), instead of only a log line.
+- **Approving during a run.** Approving a draft that a running Fix or Update revises is refused with 409 ("MCD-002 is being updated; approve its next revision"), because the next revision clears approvals anyway.
+
+### Retries and time limits
+
+| Kind | Within the run |
+|---|---|
+| `unavailable` (network error, 5xx, 408) | Up to three more tries, after 10 s, 30 s and 90 s |
+| `rate_limited` | Wait `Retry-After` when it is at most 120 s (30 s without one), then try again. These tries count toward the same three |
+| Every other kind | No retry: the run fails with that kind |
+
+- A retry repeats the call that failed (model limits, token count or the answer) with the request the person agreed to send. Calls that succeeded aren't repeated. A run saves at most one draft or revision.
+- While it waits, the run says so: "Gemini is unavailable. Trying again at 13:39 (try 2 of 4)." The server log records every failed try with the kind, HTTP status, status text, detail and duration.
+- `CONTEXTA_AI_TIMEOUT` bounds one try. Its default rises from 120 s to 300 s; the maximum stays 30 min. A try that times out isn't retried.
+
+### Cancel, shutdown and restart
+
+- **Cancel** stops a running run. The person who started it, the PM and the EM may cancel. Nothing is saved, and the event names who canceled.
+- **Shutdown** cancels running runs, records them as `interrupted`, and waits for that record within `CONTEXTA_SHUTDOWN_TIMEOUT`.
+- **Restart.** `Service.Check` marks a run still stored as `running` (after a crash) as `interrupted`. Nothing starts again on its own: the panel says "The server stopped while generating. Nothing was saved." and offers Generate again.
+
+### Files and API
+
+**`products/<p>/ai-run.json`** holds the product's running or latest run, and the next run replaces it. Its fields, named like the other JSON files: `id` (`RUN-…`), `document` (`main_context` or `role_instructions`), `action` (`generate`, `fix` or `update`), `draft`, `role`, `revision`, `provider`, `model`, `by`, `startedAt`, `state`, `tries` (`[{at, kind, httpStatus}]`), `nextTryAt`, `endedAt`, `endedBy`, `result` (`{draft, revision}`) and `error` (`{code, message, checks, retryAfterSeconds}`). It is written atomically when the run starts, before each wait and when it ends. It never holds the prompt, the answer, a reviewer's notes or a provider's message; notes are stored on the draft's revision once it is saved, as today. The in-memory flag stays the lock, and the file is what people see and what survives a restart.
+
+| Method and path | Does |
+|---|---|
+| `POST …/main-context/drafts`, `POST …/role-instructions/{role}/drafts`, `POST …/generated/{d}/update`, `POST …/generated/{d}/fixes` with at least one `fix` | `202` with the run, and `Location: …/ai-run` |
+| `POST …/generated/{d}/fixes` with removals only | `200` with the next revision, as today |
+| `GET …/ai-run` | `{"run": …}`: the running or latest run, `null` when there was none. Members only. A role's run names the role only to those shown its instructions (section 5) |
+| `POST …/ai-run/cancel` | `{"id": "RUN-…"}` → the canceled run. 403 for others; 409 when that run isn't running |
+| `GET …/main-context`, `GET …/role-instructions`, `GET …/generated/{d}` | Add `run` when it concerns them, so a page shows it without another request |
+
+`extendDeadlines` is removed from these routes, since none of them waits for the provider any more.
+
+### Web in M9.4
+
+The minimal UI for using the main context with runs. M10 adds the rest.
+
+- **Overview's main-context panel.** After **Send and generate**, the panel shows the run as stored on the server, for example "Generating with gemini (gemini-3.8-flash) · 1 min 12 s · started by Maya Chen". It also shows any wait between tries, and **Cancel** for those allowed. The page can be left or closed, and anyone who opens the Overview sees the same state. When the run ends:
+  - `done` links to the draft ("MCD-003 is ready for review"), and opens it for the person who started it if they are still on the page.
+  - `failed` shows the error as today, with Generate offered again (after `Retry-After`).
+  - `canceled` and `interrupted` say so, and that nothing was saved.
+
+  The panel asks `GET …/ai-run` every 3 s while a run is running and the tab is visible, and reloads itself when the run ends.
+- **Draft page.** A running Fix or Update of this draft shows the same line, and Approve is disabled with the reason.
+- **No notifications** by email, push or the browser. A finished draft appears where drafts already appear: "Waiting for your approval" in the Supervisor panel and My work, and Activity.
+
+### Constitution
+
+The principles don't change. A run is the request a person asked for, its retries repeat that request, and nothing starts again after a restart. PATCH v3.0.1 adds the clarification to Principle II: "A run may retry an unavailable or rate-limited provider; it never starts again on its own after a restart."
+
+### Not in M9.4
+
+- **A queue.** One run per product, as today: a second request is refused with 409 while one runs.
+- **Server-sent events or WebSockets.** With one run per product, polling every 3 s is enough.
+- **Fix, Update and role-instruction UI** (M10).
+
+### Implementation choices
+
+Where this section left a detail open, M9.4 decided as follows. Each can be revisited in review.
+
+- **Run IDs** are `RUN-` and 16 random hex digits, like event IDs; a run is found by its product, so it needs no sequence.
+- **Where runs are shown.** `GET …/ai-run` returns the latest run, `done` included, and the page following a run reads it there. The main context, a draft and the role-instructions list show a run only when it concerns them and isn't `done`, since the draft then shows what it saved: the main context its latest main-context run, a draft a fix or update of itself, the list the latest role run of a role the person is shown. A failed, canceled or interrupted run stays shown until the next run replaces it.
+- **The run's view** adds `what` ("Updating MCD-002"), `try` (the current or last try), `maxTries`, `retries` (the tries retried, with their kind and HTTP status) and `canCancel`. For a role the person isn't shown, `what` says "Generating role instructions" and the role, draft and result are left out.
+- **Cancel** answers once the run has stopped, with the ended run. Canceling a run already being canceled waits for the same end. An answer that arrives after Cancel isn't saved.
+- **After shutdown starts**, a new run is refused with 409. Shutdown waits for the HTTP server, then for the runs to record `interrupted`; the event for an interrupted run is recorded by Contexta, and one for a canceled run by the person who canceled it. A result discarded because the draft changed meanwhile is now recorded as `generation_failed` too.
+- **The 409 while a run runs** says what runs, for which product and who started it ("Generating the main context is running for Bill, started by Maya Chen; wait for it to finish or cancel it"). Removing entries without AI is still refused while any run is running for the product.
+- **Logs.** Each failed try that is retried logs `ai generation try failed` with the kind, HTTP status, status text, detail and `retry_in`; a successful generation logs its `tries`. Never the key, prompt or answer.
+- **Error codes** come from one place, `ai.Kind.Code`, for HTTP refusals and run outcomes alike. Refusals keep their HTTP statuses; the canceled request's 499 is gone, since no request waits for a provider.
+- **Tests** don't wait: `app.WithAIRetryDelay(d)` replaces every wait with d (the run still records the scheduled time), and `app.Service.Await` waits for a run in the same process.
+- **Web.** The panel shows the run as stored on the server (`AIRunStatus.tsx`) and counts down a failed run's `retryAfterSeconds` before offering Generate again. The draft page shows a fix or update of that draft. The role-instructions UI follows in M10.
 

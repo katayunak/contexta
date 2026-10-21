@@ -28,14 +28,6 @@ func (s *Service) AI() AIStatus {
 	return AIStatus{Enabled: true, Provider: info.Provider, Model: info.Model}
 }
 
-// GenerationTimeout bounds one generation; zero while AI is off.
-func (s *Service) GenerationTimeout() time.Duration {
-	if s.ai == nil {
-		return 0
-	}
-	return s.ai.Timeout
-}
-
 // RevisionInput names the revision of a draft the person saw. Zero skips
 // the check.
 type RevisionInput struct {
@@ -55,104 +47,6 @@ type FixEntryInput struct {
 	Note   string             `json:"note"`
 }
 
-// generation is one AI request between its two locked phases: what was
-// checked and built under the lock, the request sent without it, and how
-// its answer is saved under the lock again.
-type generation struct {
-	actorID   string
-	productID string
-	what      string // e.g. "Fixing MCD-002", for the failure event
-	draftID   string // the draft revised, if any
-	role      string // the role whose instructions are generated or fixed, if any
-	request   ai.Request
-	// save checks the answer and saves the draft. Callers hold s.mu.
-	save func(ctx context.Context, res ai.Result) (domain.GeneratedDraft, error)
-}
-
-// runGeneration prepares a generation under the lock, sends its request
-// without the lock and saves the answer under the lock again. One
-// generation runs per product at a time. Any failure saves nothing.
-func (s *Service) runGeneration(ctx context.Context, prepare func() (*generation, error)) (DraftView, error) {
-	g, err := s.startGeneration(prepare)
-	if err != nil {
-		return DraftView{}, err
-	}
-	defer s.finishGeneration(g.productID)
-	res, genErr := s.ai.Generate(ctx, g.request)
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d, err := s.saveGeneration(ctx, g, res, genErr)
-	if err != nil {
-		return DraftView{}, err
-	}
-	// Freshness is computed against the state now: a merge during
-	// generation shows the new revision as outdated at once.
-	return s.draftViewLocked(ctx, g.actorID, g.productID, d.ID)
-}
-
-func (s *Service) startGeneration(prepare func() (*generation, error)) (*generation, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	g, err := prepare()
-	if err != nil {
-		return nil, err
-	}
-	s.generating[g.productID] = true
-	return g, nil
-}
-
-func (s *Service) finishGeneration(productID string) {
-	s.mu.Lock()
-	delete(s.generating, productID)
-	s.mu.Unlock()
-}
-
-// saveGeneration saves the answer, or records why nothing was saved: a
-// failed generation or answer is logged and recorded as a
-// generation_failed event; a draft that changed meanwhile is only logged.
-// Callers hold s.mu.
-func (s *Service) saveGeneration(ctx context.Context, g *generation, res ai.Result, genErr error) (domain.GeneratedDraft, error) {
-	err := genErr
-	var d domain.GeneratedDraft
-	if err == nil {
-		d, err = g.save(ctx, res)
-	}
-	switch {
-	case err == nil:
-	case genErr == nil && errors.Is(err, domain.ErrConflict):
-		s.log.Info("ai generation discarded", "product", g.productID, "task", g.request.Task, "draft", g.draftID, "reason", userText(err))
-		return d, err
-	default:
-		s.logFailure(g.productID, g.request.Task, res, err)
-		if e := s.recordEvent(ctx, domain.ActivityEvent{ProductID: g.productID, ActorID: g.actorID, Kind: domain.ActivityGenerationFailed,
-			DraftID: g.draftID, Role: g.role, Summary: fmt.Sprintf("%s failed (%s). Nothing was saved.", g.what, kindName(err))}); e != nil {
-			s.log.Error("append event", "product", g.productID, "kind", domain.ActivityGenerationFailed, "error", e)
-		}
-		return d, err
-	}
-	s.log.Info("ai generation", "product", g.productID, "task", g.request.Task, "role", g.role, "draft", d.ID, "revision", d.Revision,
-		"provider", d.Generation.Provider, "model", d.Generation.Model, "model_version", d.Generation.ModelVersion,
-		"input_tokens", res.InputTokens, "output_tokens", res.Usage.OutputTokens, "thinking_tokens", res.Usage.ThinkingTokens,
-		"warnings", len(d.Warnings), "duration", res.Duration.Round(time.Millisecond))
-	return d, nil
-}
-
-// checkCanGenerateLocked refuses a generation while AI is off, for a
-// local-only product, or while another generation runs for the product.
-// Callers hold s.mu.
-func (s *Service) checkCanGenerateLocked(p domain.Product) error {
-	switch {
-	case s.ai == nil:
-		return ai.Disabled()
-	case p.LocalOnly:
-		return localOnlyError(p)
-	case s.generating[p.ID]:
-		return fmt.Errorf("%w: a generation is already running for %s; wait for it to finish", domain.ErrConflict, p.Name)
-	}
-	return nil
-}
-
 func generationInfo(res ai.Result, prompt string) domain.GenerationInfo {
 	return domain.GenerationInfo{
 		Provider: res.Info.Provider, Model: res.Info.Model, ModelVersion: res.ModelVersion, PromptVersion: prompt,
@@ -167,10 +61,11 @@ func generationInfo(res ai.Result, prompt string) domain.GenerationInfo {
 // current. Without an active version the whole main context is written;
 // otherwise the new draft starts from the active version, whose sections
 // with unchanged inputs are copied exactly, and the AI writes "In short"
-// and the changed sections. Any failure saves nothing and leaves the
-// active version untouched.
-func (s *Service) GenerateMainContext(ctx context.Context, actorID, productID string) (DraftView, error) {
-	return s.runGeneration(ctx, func() (*generation, error) {
+// and the changed sections. The request is checked and built now; the
+// provider is called in a run (airun.go). Any failure saves nothing and
+// leaves the active version untouched.
+func (s *Service) GenerateMainContext(ctx context.Context, actorID, productID string) (RunView, error) {
+	return s.startRun(ctx, func() (*generation, error) {
 		if _, err := s.requirePerson(ctx, actorID); err != nil {
 			return nil, err
 		}
@@ -181,7 +76,7 @@ func (s *Service) GenerateMainContext(ctx context.Context, actorID, productID st
 		if err := requireLead(snap.product, actorID, "generate the main context"); err != nil {
 			return nil, err
 		}
-		if err := s.checkCanGenerateLocked(snap.product); err != nil {
+		if err := s.checkCanGenerateLocked(snap); err != nil {
 			return nil, err
 		}
 		dc, err := s.draftContextLocked(ctx, snap)
@@ -197,7 +92,8 @@ func (s *Service) GenerateMainContext(ctx context.Context, actorID, productID st
 		}
 		active, hasActive := dc.activeMainContext()
 		newest, _ := dc.mainHistory().Newest()
-		g := &generation{actorID: actorID, productID: productID, what: "Generating the main context", request: task.Request}
+		g := &generation{actorID: actorID, productID: productID, document: domain.DraftMainContext, action: domain.RunGenerate,
+			what: "Generating the main context", request: task.Request}
 		g.save = func(ctx context.Context, res ai.Result) (domain.GeneratedDraft, error) {
 			answer, warnings, err := task.Check(res.JSON)
 			if err != nil {
@@ -326,9 +222,9 @@ func (dc draftContext) setMainContextContent(d *domain.GeneratedDraft, task *ai.
 // whose inputs changed, those that became covered, and "In short". Other
 // sections are copied exactly and sections no longer covered are dropped.
 // The result is the draft's next revision; the approvals of earlier
-// revisions no longer count.
-func (s *Service) UpdateDraft(ctx context.Context, actorID, productID, draftID string, in RevisionInput) (DraftView, error) {
-	return s.runGeneration(ctx, func() (*generation, error) {
+// revisions no longer count. The provider is called in a run.
+func (s *Service) UpdateDraft(ctx context.Context, actorID, productID, draftID string, in RevisionInput) (RunView, error) {
+	return s.startRun(ctx, func() (*generation, error) {
 		dc, d, err := s.openDraftLocked(ctx, actorID, productID, draftID, in.Revision)
 		if err != nil {
 			return nil, err
@@ -342,14 +238,15 @@ func (s *Service) UpdateDraft(ctx context.Context, actorID, productID, draftID s
 		if dc.freshness(d).Current {
 			return nil, fmt.Errorf("%w: %s is current; there is nothing to update", domain.ErrConflict, d.ID)
 		}
-		if err := s.checkCanGenerateLocked(dc.snap.product); err != nil {
+		if err := s.checkCanGenerateLocked(dc.snap); err != nil {
 			return nil, err
 		}
 		task, plan, err := dc.mainContextTask(&d)
 		if err != nil {
 			return nil, err
 		}
-		g := &generation{actorID: actorID, productID: productID, what: "Updating " + d.ID, draftID: d.ID, request: task.Request}
+		g := &generation{actorID: actorID, productID: productID, document: d.Kind, action: domain.RunUpdate, what: "Updating " + d.ID,
+			draftID: d.ID, revision: d.Revision, request: task.Request}
 		g.save = func(ctx context.Context, res ai.Result) (domain.GeneratedDraft, error) {
 			answer, warnings, err := task.Check(res.JSON)
 			if err != nil {
@@ -440,9 +337,11 @@ func (s *Service) unchangedDraftLocked(ctx context.Context, d domain.GeneratedDr
 // Engineering Manager, role instructions by the role's team supervisor. A
 // note that names a member of the product is refused: notes are sent to
 // the AI provider. The approvals of earlier revisions no longer count.
-func (s *Service) FixDraft(ctx context.Context, actorID, productID, draftID string, in FixInput) (DraftView, error) {
+// Removals alone are saved at once (FixResult.Draft); fixes with AI run in
+// a run (FixResult.Run).
+func (s *Service) FixDraft(ctx context.Context, actorID, productID, draftID string, in FixInput) (FixResult, error) {
 	var view *DraftView
-	v, err := s.runGeneration(ctx, func() (*generation, error) {
+	run, err := s.startRun(ctx, func() (*generation, error) {
 		if in.Revision <= 0 {
 			return nil, &domain.ValidationError{Fields: []domain.FieldError{{Field: "revision", Message: "is required: the revision you reviewed"}}}
 		}
@@ -470,9 +369,9 @@ func (s *Service) FixDraft(ctx context.Context, actorID, productID, draftID stri
 		}
 		if len(domain.Fixes(changes)) == 0 {
 			// Removals only: no AI. The revision is built and saved now,
-			// unless a generation that could revise the draft is running.
-			if s.generating[productID] {
-				return nil, fmt.Errorf("%w: a generation is running for %s; wait for it to finish", domain.ErrConflict, dc.snap.product.Name)
+			// unless a run that could revise the draft is running.
+			if run, ok := s.runningLocked(productID); ok {
+				return nil, fmt.Errorf("%w: %s; wait for it to finish", domain.ErrConflict, runningText(dc.snap, run))
 			}
 			next, err := s.saveRemovalsLocked(ctx, dc, d, doc, changes, actorID)
 			if err != nil {
@@ -485,14 +384,15 @@ func (s *Service) FixDraft(ctx context.Context, actorID, productID, draftID stri
 			view = &out
 			return nil, errNoGeneration
 		}
-		if err := s.checkCanGenerateLocked(dc.snap.product); err != nil {
+		if err := s.checkCanGenerateLocked(dc.snap); err != nil {
 			return nil, err
 		}
 		task, err := doc.fixTask(d, changes)
 		if err != nil {
 			return nil, err
 		}
-		g := &generation{actorID: actorID, productID: productID, what: "Fixing " + d.ID, draftID: d.ID, role: d.Role, request: task.Request}
+		g := &generation{actorID: actorID, productID: productID, document: d.Kind, action: domain.RunFix, what: "Fixing " + d.ID,
+			draftID: d.ID, revision: d.Revision, role: d.Role, request: task.Request}
 		g.save = func(ctx context.Context, res ai.Result) (domain.GeneratedDraft, error) {
 			answer, warnings, err := task.Check(res.JSON)
 			if err != nil {
@@ -513,10 +413,20 @@ func (s *Service) FixDraft(ctx context.Context, actorID, productID, draftID stri
 		}
 		return g, nil
 	})
-	if errors.Is(err, errNoGeneration) {
-		return *view, nil
+	switch {
+	case errors.Is(err, errNoGeneration):
+		return FixResult{Draft: view}, nil
+	case err != nil:
+		return FixResult{}, err
 	}
-	return v, err
+	return FixResult{Run: &run}, nil
+}
+
+// FixResult is a fix's outcome: the next revision, saved at once, when it
+// only removes entries; otherwise the run that fixes them.
+type FixResult struct {
+	Draft *DraftView
+	Run   *RunView
 }
 
 // errNoGeneration ends a request that was completed without AI while the
@@ -814,7 +724,9 @@ type draftContext struct {
 	scopes    []domain.RoleScope // one per product role, in the product's order
 	aiEnabled bool               // AI is on and the product isn't local-only
 	ai        AIStatus
-	running   bool // a generation is running for the product
+	run       *domain.AIRun // the product's running or latest run
+	running   bool          // a run is running for the product
+	maxTries  int
 }
 
 // loadDrafts loads the product, refreshes the main context and reads every
@@ -852,7 +764,12 @@ func (s *Service) draftContextWith(ctx context.Context, snap snapshot, mc domain
 	if err != nil {
 		return draftContext{}, err
 	}
-	dc := draftContext{snap: snap, mc: mc, drafts: drafts, aiEnabled: s.ai != nil && !snap.product.LocalOnly, ai: s.AI(), running: s.generating[snap.product.ID]}
+	run, err := s.latestRunLocked(ctx, snap.product.ID)
+	if err != nil {
+		return draftContext{}, err
+	}
+	dc := draftContext{snap: snap, mc: mc, drafts: drafts, aiEnabled: s.ai != nil && !snap.product.LocalOnly, ai: s.AI(),
+		run: run, running: run != nil && run.Running(), maxTries: s.maxTries()}
 	for _, r := range snap.product.Roles {
 		dc.scopes = append(dc.scopes, domain.ScopeRole(snap.main, mc, g, r))
 	}
@@ -944,11 +861,17 @@ func (dc draftContext) approveCheck(d domain.GeneratedDraft, actorID string) (do
 			return "", err
 		}
 		as, _ := domain.RoleApprover(p, d.Role)
+		if err := dc.checkNotBeingRevised(d); err != nil {
+			return as, err
+		}
 		return as, domain.CheckRoleApprovable(d, dc.freshness(d))
 	}
 	as, ok := domain.MainContextApprover(p, actorID)
 	if !ok {
 		return "", fmt.Errorf("%w: only the Product Manager and the %s approve the main context", domain.ErrForbidden, p.SupervisorTitle)
+	}
+	if err := dc.checkNotBeingRevised(d); err != nil {
+		return "", err
 	}
 	if err := domain.CheckMainContextApprovable(dc.history(d), d, dc.freshness(d)); err != nil {
 		return "", err
@@ -957,6 +880,31 @@ func (dc draftContext) approveCheck(d domain.GeneratedDraft, actorID string) (do
 		return "", fmt.Errorf("%w: you already approved %s; it needs another person's approval", domain.ErrConflict, d.ID)
 	}
 	return as, nil
+}
+
+// checkNotBeingRevised refuses to approve a draft that a running fix or
+// update revises: its next revision clears approvals anyway.
+func (dc draftContext) checkNotBeingRevised(d domain.GeneratedDraft) error {
+	if r := dc.run; r != nil && r.Running() && r.Draft == d.ID {
+		verb := "fixed"
+		if r.Action == domain.RunUpdate {
+			verb = "updated"
+		}
+		return fmt.Errorf("%w: %s is being %s; approve its next revision", domain.ErrConflict, d.ID, verb)
+	}
+	return nil
+}
+
+// documentRun is the run shown with a document: the product's running or
+// latest run when match accepts it, unless it is done, since the draft
+// then shows what it saved.
+func (dc draftContext) documentRun(match func(domain.AIRun) bool, actorID string) *RunView {
+	r := dc.run
+	if r == nil || r.State == domain.RunDone || !match(*r) {
+		return nil
+	}
+	v := runViewFor(dc.snap, *r, actorID, dc.maxTries)
+	return &v
 }
 
 // ApproveDraft records the acting person's approval of a draft's current
@@ -1116,6 +1064,9 @@ func attachDocument(view *MainContextView, dc draftContext, actorID string) {
 		view.OpenDraft = dc.openDraftView(d, actorID)
 	}
 	view.Generate = dc.generateStatus(actorID)
+	if dc.snap.product.IsMember(actorID) { // runs are shown to members, like GET …/ai-run
+		view.Run = dc.documentRun(func(r domain.AIRun) bool { return r.Document == domain.DraftMainContext }, actorID)
+	}
 }
 
 func (dc draftContext) generateStatus(actorID string) *GenerateStatusView {
@@ -1130,7 +1081,7 @@ func (dc draftContext) generateStatus(actorID string) *GenerateStatusView {
 	case !p.IsLead(actorID):
 		g.Reason = fmt.Sprintf("Only the Product Manager or the %s can generate the main context.", p.SupervisorTitle)
 	case dc.running:
-		g.Reason = "A generation is already running."
+		g.Reason = runningText(dc.snap, *dc.run) + "."
 	case len(ai.WrittenSections(dc.mc)) == 0:
 		g.Reason = "No approved context yet."
 	default:

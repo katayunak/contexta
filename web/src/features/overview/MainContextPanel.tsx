@@ -32,6 +32,8 @@ interface MainContextPanelProps {
   mainContext: MainContext;
   /** Set to show a feature branch's context: main plus the feature's approved changes. */
   feature?: FeatureRef;
+  /** Reloads the main context, for example when a generation run ends. */
+  onChanged?: () => void;
 }
 
 /** States that the view comes from the rules engine, not from AI. */
@@ -51,7 +53,7 @@ const viewLabel: Record<View, string> = {
  * view. For a feature branch it shows only the rules engine's view of main
  * plus the feature.
  */
-export function MainContextPanel({ mainContext: mc, feature }: MainContextPanelProps) {
+export function MainContextPanel({ mainContext: mc, feature, onChanged }: MainContextPanelProps) {
   const { product, membership } = useShell();
   const [chosen, setChosen] = useState<View>();
   const titleId = feature ? 'feature-context-title' : 'main-context-title';
@@ -96,7 +98,7 @@ export function MainContextPanel({ mainContext: mc, feature }: MainContextPanelP
         )}
       </header>
 
-      {!feature && <DocumentStatus mainContext={mc} />}
+      {!feature && <DocumentStatus mainContext={mc} onChanged={onChanged} />}
 
       {active ? (
         <>

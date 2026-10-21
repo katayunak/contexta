@@ -43,7 +43,7 @@ type Config struct {
 	AIProvider   string // off, gemini or fake
 	GeminiAPIKey Secret
 	GeminiModel  string
-	AITimeout    time.Duration // one generation, including the size check
+	AITimeout    time.Duration // one try of a generation: the size check and the answer
 }
 
 // geminiModel accepts model names such as gemini-2.5-flash, optionally
@@ -97,9 +97,9 @@ func FromEnv(lookup func(string) (string, bool)) (Config, error) {
 	// environment does not turn it on by itself. Nothing here needs the
 	// network.
 	cfg.AIProvider = strings.ToLower(get("CONTEXTA_AI_PROVIDER", AIOff))
-	aiTimeout, err := time.ParseDuration(get("CONTEXTA_AI_TIMEOUT", "120s"))
+	aiTimeout, err := time.ParseDuration(get("CONTEXTA_AI_TIMEOUT", "300s"))
 	if err != nil || aiTimeout <= 0 || aiTimeout > 30*time.Minute {
-		return Config{}, fmt.Errorf("CONTEXTA_AI_TIMEOUT must be a positive duration of at most 30m, such as 120s")
+		return Config{}, fmt.Errorf("CONTEXTA_AI_TIMEOUT must be a positive duration of at most 30m, such as 300s")
 	}
 	cfg.AITimeout = aiTimeout
 	switch cfg.AIProvider {

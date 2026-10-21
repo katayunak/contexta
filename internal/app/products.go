@@ -429,8 +429,8 @@ func (s *Service) SetLocalOnly(ctx context.Context, actorID, productID string, i
 		if in.LocalOnly && s.nonLoopback {
 			return "", "", "", fmt.Errorf("%w: the server listens beyond this machine; restart it on a loopback address before making %s local-only", domain.ErrConflict, p.Name)
 		}
-		if in.LocalOnly && s.generating[p.ID] {
-			return "", "", "", fmt.Errorf("%w: a generation is running for %s; wait for it to finish", domain.ErrConflict, p.Name)
+		if _, running := s.runningLocked(p.ID); in.LocalOnly && running {
+			return "", "", "", fmt.Errorf("%w: a generation is running for %s; wait for it to finish or cancel it", domain.ErrConflict, p.Name)
 		}
 		p.LocalOnly = in.LocalOnly
 		if in.LocalOnly {

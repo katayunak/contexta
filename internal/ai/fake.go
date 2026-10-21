@@ -140,7 +140,7 @@ func Fail(kind Kind) *Error {
 	case KindTimeout:
 		return timedOut(DefaultTimeout)
 	case KindCanceled:
-		return canceled()
+		return Canceled()
 	case KindInputTooLarge:
 		return inputTooLarge(0, 0)
 	case KindDisabled:

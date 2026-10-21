@@ -18,9 +18,12 @@ type RoleInstructionsView struct {
 	ProductID   string                `json:"productId"`
 	MainContext *ActiveMainContextRef `json:"mainContext"` // the active main context; nil while none is approved
 	AI          AIStatus              `json:"ai"`
-	Running     bool                  `json:"running"` // a generation is running for the product
-	Roles       []RoleInstructionsRow `json:"roles"`
-	Identity    string                `json:"identity"`
+	Running     bool                  `json:"running"` // a run is running for the product
+	// Run is the product's running or latest role-instructions run, unless
+	// it is done, when the person is shown its role.
+	Run      *RunView              `json:"run,omitempty"`
+	Roles    []RoleInstructionsRow `json:"roles"`
+	Identity string                `json:"identity"`
 	// Visibility says that the roles listed are only those the acting
 	// person is shown, which isn't access control without sign-in.
 	Visibility string `json:"visibility"`
@@ -82,6 +85,9 @@ func (s *Service) RoleInstructions(ctx context.Context, actorID, productID strin
 	}
 	p := dc.snap.product
 	out := RoleInstructionsView{ProductID: p.ID, AI: dc.ai, Running: dc.running, Roles: []RoleInstructionsRow{}, Identity: export.IdentitySimulated, Visibility: VisibilityNote}
+	out.Run = dc.documentRun(func(r domain.AIRun) bool {
+		return r.Document == domain.DraftRoleInstructions && p.CanSeeRoleInstructions(actorID, r.Role)
+	}, actorID)
 	if active, ok := dc.activeMainContext(); ok {
 		out.MainContext = &ActiveMainContextRef{Draft: active.ID, ApprovedAt: *active.ApprovedAt, Freshness: freshnessView(dc.freshness(active))}
 	}

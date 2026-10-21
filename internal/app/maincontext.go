@@ -33,10 +33,13 @@ type MainContextView struct {
 
 	// The AI-written main context, on main only: its active version (null
 	// until one is approved), the newest draft when it isn't approved (null
-	// when there is none), and whether the acting person can generate.
+	// when there is none), whether the acting person can generate, and the
+	// product's running or latest main-context run unless it is done (its
+	// draft shows what it saved).
 	Active    *ActiveVersionView  `json:"active"`
 	OpenDraft *OpenDraftView      `json:"openDraft"`
 	Generate  *GenerateStatusView `json:"generate,omitempty"`
+	Run       *RunView            `json:"run,omitempty"`
 }
 
 // CoverageView counts the sections that have approved context and lists

@@ -63,11 +63,35 @@ func aiBill(t *testing.T) aiFixture {
 
 func generate(t *testing.T, svc *app.Service, actor string) app.DraftView {
 	t.Helper()
-	d, err := svc.GenerateMainContext(ctx, actor, "bill")
+	d, err := awaitRun(svc, actor)(svc.GenerateMainContext(ctx, actor, "bill"))
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
 	return d
+}
+
+// awaitRun returns the draft a started run saved, or why nothing was
+// saved: the error the request was refused with, or the run's.
+func awaitRun(svc *app.Service, actor string) func(app.RunView, error) (app.DraftView, error) {
+	return func(run app.RunView, err error) (app.DraftView, error) {
+		if err != nil {
+			return app.DraftView{}, err
+		}
+		return svc.Await(ctx, actor, "bill", run.ID)
+	}
+}
+
+// awaitFix is awaitRun for a fix: removals alone are saved at once.
+func awaitFix(svc *app.Service, actor string) func(app.FixResult, error) (app.DraftView, error) {
+	return func(res app.FixResult, err error) (app.DraftView, error) {
+		switch {
+		case err != nil:
+			return app.DraftView{}, err
+		case res.Draft != nil:
+			return *res.Draft, nil
+		}
+		return svc.Await(ctx, actor, "bill", res.Run.ID)
+	}
 }
 
 // approve records one approval of a draft's current revision.
@@ -92,7 +116,7 @@ func outdate(t *testing.T, svc *app.Service) string {
 
 func fix(t *testing.T, svc *app.Service, actor, id string, revision int, entries ...app.FixEntryInput) app.DraftView {
 	t.Helper()
-	d, err := svc.FixDraft(ctx, actor, "bill", id, app.FixInput{Revision: revision, Entries: entries})
+	d, err := awaitFix(svc, actor)(svc.FixDraft(ctx, actor, "bill", id, app.FixInput{Revision: revision, Entries: entries}))
 	if err != nil {
 		t.Fatalf("fix %s as %s: %v", id, actor, err)
 	}
@@ -139,7 +163,7 @@ func draftIDs(t *testing.T, st *store.FS, kind domain.DraftKind) []string {
 
 func TestGenerateNeedsAIALeadAndApprovedContext(t *testing.T) {
 	off := backendOnlyBill(t)
-	_, err := off.GenerateMainContext(ctx, "maya", "bill")
+	_, err := awaitRun(off, "maya")(off.GenerateMainContext(ctx, "maya", "bill"))
 	requireKind(t, err, ai.KindDisabled)
 	if st := off.AI(); st.Enabled || st.Provider != "off" {
 		t.Fatalf("AI is off by default: %+v", st)
@@ -149,11 +173,11 @@ func TestGenerateNeedsAIALeadAndApprovedContext(t *testing.T) {
 	}
 
 	f := aiBill(t)
-	_, err = f.svc.GenerateMainContext(ctx, "", "bill")
+	_, err = awaitRun(f.svc, "")(f.svc.GenerateMainContext(ctx, "", "bill"))
 	requireErr(t, err, domain.ErrUnauthenticated)
-	_, err = f.svc.GenerateMainContext(ctx, "daniel", "bill")
+	_, err = awaitRun(f.svc, "daniel")(f.svc.GenerateMainContext(ctx, "daniel", "bill"))
 	requireErr(t, err, domain.ErrForbidden)
-	_, err = f.svc.GenerateMainContext(ctx, "noah", "bill")
+	_, err = awaitRun(f.svc, "noah")(f.svc.GenerateMainContext(ctx, "noah", "bill"))
 	requireErr(t, err, domain.ErrForbidden)
 	if g := mainContextFor(t, f.svc, "daniel").Generate; g.Allowed || !strings.Contains(g.Reason, "Only the Product Manager or the Engineering Manager") {
 		t.Fatalf("members see why they can't generate: %+v", g)
@@ -164,7 +188,7 @@ func TestGenerateNeedsAIALeadAndApprovedContext(t *testing.T) {
 
 	empty, _ := newServiceWith(t, app.WithAI(ai.NewFake(), time.Second))
 	createBill(t, empty)
-	_, err = empty.GenerateMainContext(ctx, "maya", "bill")
+	_, err = awaitRun(empty, "maya")(empty.GenerateMainContext(ctx, "maya", "bill"))
 	requireErr(t, err, domain.ErrConflict)
 }
 
@@ -211,7 +235,7 @@ func TestMainContextDraftNeedsThePMAndTheSupervisor(t *testing.T) {
 		!strings.Contains(ov.MainContext.Generate.Reason, "MCD-001 waits for approval; fix it instead of generating a new draft") {
 		t.Fatalf("the Overview says what the acting person may do: %v %+v %+v", err, ov.MainContext.OpenDraft, ov.MainContext.Generate)
 	}
-	_, err = f.svc.GenerateMainContext(ctx, "marcus", "bill")
+	_, err = awaitRun(f.svc, "marcus")(f.svc.GenerateMainContext(ctx, "marcus", "bill"))
 	requireErr(t, err, domain.ErrConflict)
 	if ov, _ := f.svc.Overview(ctx, "bill"); ov.MainContext.OpenDraft.Permissions.CanApprove || ov.MainContext.Generate.Allowed {
 		t.Fatal("without an acting person, the Overview allows nothing")
@@ -323,14 +347,14 @@ func TestMergeDuringGenerationGivesAnOutdatedDraft(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		d, err := f.svc.GenerateMainContext(ctx, "maya", "bill")
+		d, err := awaitRun(f.svc, "maya")(f.svc.GenerateMainContext(ctx, "maya", "bill"))
 		done <- result{d, err}
 	}()
 	waitForCompletions(t, f.fake, 1)
 
 	// The lock is free while the provider works: a second generation is
 	// refused, and merging still works.
-	_, err := f.svc.GenerateMainContext(ctx, "marcus", "bill")
+	_, err := awaitRun(f.svc, "marcus")(f.svc.GenerateMainContext(ctx, "marcus", "bill"))
 	requireErr(t, err, domain.ErrConflict)
 	if g := mainContextFor(t, f.svc, "marcus").Generate; !g.Running || g.Allowed {
 		t.Fatalf("a running generation is shown: %+v", g)
@@ -373,11 +397,11 @@ func TestMergeBetweenApprovalsBlocksTheSecond(t *testing.T) {
 		t.Fatalf("nothing is approved; the draft is outdated: %+v", mc.OpenDraft)
 	}
 
-	_, err = f.svc.UpdateDraft(ctx, "daniel", "bill", "MCD-001", app.RevisionInput{})
+	_, err = awaitRun(f.svc, "daniel")(f.svc.UpdateDraft(ctx, "daniel", "bill", "MCD-001", app.RevisionInput{}))
 	requireErr(t, err, domain.ErrForbidden)
-	_, err = f.svc.UpdateDraft(ctx, "marcus", "bill", "MCD-001", app.RevisionInput{Revision: 2})
+	_, err = awaitRun(f.svc, "marcus")(f.svc.UpdateDraft(ctx, "marcus", "bill", "MCD-001", app.RevisionInput{Revision: 2}))
 	requireErr(t, err, domain.ErrConflict)
-	d, err := f.svc.UpdateDraft(ctx, "marcus", "bill", "MCD-001", app.RevisionInput{Revision: 1})
+	d, err := awaitRun(f.svc, "marcus")(f.svc.UpdateDraft(ctx, "marcus", "bill", "MCD-001", app.RevisionInput{Revision: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +415,7 @@ func TestMergeBetweenApprovalsBlocksTheSecond(t *testing.T) {
 	if !strings.Contains(d.Markdown, added) {
 		t.Fatalf("the updated draft covers %s", added)
 	}
-	_, err = f.svc.UpdateDraft(ctx, "marcus", "bill", "MCD-001", app.RevisionInput{})
+	_, err = awaitRun(f.svc, "marcus")(f.svc.UpdateDraft(ctx, "marcus", "bill", "MCD-001", app.RevisionInput{}))
 	requireErr(t, err, domain.ErrConflict) // current: nothing to update
 	approveBoth(t, f.svc, "MCD-001")
 	if mc := mainContextFor(t, f.svc, "maya"); mc.Active == nil || mc.Active.Draft != "MCD-001" || len(mc.Active.Approvals) != 2 {
@@ -409,14 +433,14 @@ func TestFailedGenerationSavesNothing(t *testing.T) {
 	outdate(t, f.svc)
 
 	for _, step := range []ai.Step{
-		{Err: ai.RateLimitedAfter(20 * time.Second)},
+		{Err: ai.RateLimitedAfter(3 * time.Minute)}, // longer than a run waits for: not retried
 		{Err: ai.Fail(ai.KindQuotaExhausted)},
 		{Err: ai.Fail(ai.KindBlocked)},
 		{JSON: `{"summary": []}`},
 		{JSON: `not json`},
 	} {
 		f.fake.Answer = ai.Script(step)
-		_, err := f.svc.GenerateMainContext(ctx, "maya", "bill")
+		_, err := awaitRun(f.svc, "maya")(f.svc.GenerateMainContext(ctx, "maya", "bill"))
 		if err == nil {
 			t.Fatalf("%+v: expected a failure", step)
 		}
@@ -428,9 +452,18 @@ func TestFailedGenerationSavesNothing(t *testing.T) {
 		t.Fatalf("the active version is untouched: %+v", mc.Active)
 	}
 
-	f.fake.Answer = ai.Script(ai.Step{Err: ai.Fail(ai.KindUnavailable)}, ai.Step{Err: ai.Fail(ai.KindUnavailable)})
-	_, err := f.svc.GenerateMainContext(ctx, "maya", "bill")
+	unavailable := ai.Step{Err: ai.Fail(ai.KindUnavailable)}
+	f.fake.Answer = ai.Script(unavailable, unavailable, unavailable, unavailable)
+	_, err := awaitRun(f.svc, "maya")(f.svc.GenerateMainContext(ctx, "maya", "bill"))
 	requireKind(t, err, ai.KindUnavailable)
+	run, err := f.svc.Run(ctx, "maya", "bill")
+	if err != nil || run.State != domain.RunFailed || run.Try != 4 || run.MaxTries != 4 || len(run.Retries) != 3 || run.Retries[0].Kind != ai.KindUnavailable ||
+		run.Error == nil || run.Error.Code != "ai_unavailable" || run.Result != nil {
+		t.Fatalf("the run tried four times and failed as unavailable: %+v, %v", run, err)
+	}
+	if mc := mainContextFor(t, f.svc, "maya"); mc.Run == nil || mc.Run.ID != run.ID || mc.Run.State != domain.RunFailed {
+		t.Fatalf("the main context shows the failed run: %+v", mc.Run)
+	}
 	f.fake.Answer = nil
 	if d := generate(t, f.svc, "maya"); d.ID != "MCD-002" {
 		t.Fatalf("a retry that succeeds is a new draft with a new ID: %s", d.ID)
@@ -486,7 +519,7 @@ func TestOneDraftAtATimeAndApprovedVersionsNeverChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.svc.GenerateMainContext(ctx, "maya", "bill")
+	_, err = awaitRun(f.svc, "maya")(f.svc.GenerateMainContext(ctx, "maya", "bill"))
 	requireErr(t, err, domain.ErrConflict) // the active version is current
 
 	added := outdate(t, f.svc)
@@ -519,7 +552,7 @@ func TestOneDraftAtATimeAndApprovedVersionsNeverChange(t *testing.T) {
 		t.Fatalf("drafts compare with the active version by section hash: %+v %v", next.Comparison, changes)
 	}
 
-	_, err = f.svc.GenerateMainContext(ctx, "marcus", "bill")
+	_, err = awaitRun(f.svc, "marcus")(f.svc.GenerateMainContext(ctx, "marcus", "bill"))
 	requireErr(t, err, domain.ErrConflict) // MCD-002 is open
 	_, err = f.svc.ApproveDraft(ctx, "maya", "bill", "MCD-001", app.RevisionInput{})
 	requireErr(t, err, domain.ErrConflict)
@@ -535,7 +568,7 @@ func TestOneDraftAtATimeAndApprovedVersionsNeverChange(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Fatal("an approved draft is byte-identical after newer approvals")
 	}
-	_, err = f.svc.FixDraft(ctx, "maya", "bill", "MCD-001", app.FixInput{Revision: 1, Entries: []app.FixEntryInput{{Ref: "summary.1", Action: domain.EntryRemove}}})
+	_, err = awaitFix(f.svc, "maya")(f.svc.FixDraft(ctx, "maya", "bill", "MCD-001", app.FixInput{Revision: 1, Entries: []app.FixEntryInput{{Ref: "summary.1", Action: domain.EntryRemove}}}))
 	requireErr(t, err, domain.ErrConflict)
 	history, err := f.svc.Drafts(ctx, "lena", "bill", app.DraftFilter{Kind: domain.DraftMainContext})
 	if err != nil {
@@ -568,7 +601,7 @@ func TestUpdateRewritesOnlyTheChangedSections(t *testing.T) {
 		t.Fatalf("the data notice shows the size of the update: %+v", d.Notice)
 	}
 	sent := len(f.fake.Completions())
-	d, err := f.svc.UpdateDraft(ctx, "maya", "bill", "MCD-001", app.RevisionInput{})
+	d, err := awaitRun(f.svc, "maya")(f.svc.UpdateDraft(ctx, "maya", "bill", "MCD-001", app.RevisionInput{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -607,18 +640,18 @@ func TestFixingSelectedEntries(t *testing.T) {
 		return app.FixEntryInput{Ref: ref, Action: action, Note: note}
 	}
 
-	_, err := f.svc.FixDraft(ctx, "daniel", "bill", "MCD-001", app.FixInput{Revision: 1, Entries: []app.FixEntryInput{entry("backend.1", domain.EntryFix, "x")}})
+	_, err := awaitFix(f.svc, "daniel")(f.svc.FixDraft(ctx, "daniel", "bill", "MCD-001", app.FixInput{Revision: 1, Entries: []app.FixEntryInput{entry("backend.1", domain.EntryFix, "x")}}))
 	requireErr(t, err, domain.ErrForbidden)
-	_, err = f.svc.FixDraft(ctx, "marcus", "bill", "MCD-001", app.FixInput{Entries: []app.FixEntryInput{entry("backend.1", domain.EntryFix, "x")}})
+	_, err = awaitFix(f.svc, "marcus")(f.svc.FixDraft(ctx, "marcus", "bill", "MCD-001", app.FixInput{Entries: []app.FixEntryInput{entry("backend.1", domain.EntryFix, "x")}}))
 	requireField(t, err, "revision")
-	_, err = f.svc.FixDraft(ctx, "marcus", "bill", "MCD-001", app.FixInput{Revision: 2, Entries: []app.FixEntryInput{entry("backend.1", domain.EntryFix, "x")}})
+	_, err = awaitFix(f.svc, "marcus")(f.svc.FixDraft(ctx, "marcus", "bill", "MCD-001", app.FixInput{Revision: 2, Entries: []app.FixEntryInput{entry("backend.1", domain.EntryFix, "x")}}))
 	requireErr(t, err, domain.ErrConflict)
-	_, err = f.svc.FixDraft(ctx, "marcus", "bill", "MCD-001", app.FixInput{Revision: 1, Entries: []app.FixEntryInput{entry("backend.1", domain.EntryFix, " ")}})
+	_, err = awaitFix(f.svc, "marcus")(f.svc.FixDraft(ctx, "marcus", "bill", "MCD-001", app.FixInput{Revision: 1, Entries: []app.FixEntryInput{entry("backend.1", domain.EntryFix, " ")}}))
 	requireField(t, err, "entries[0].note")
-	_, err = f.svc.FixDraft(ctx, "marcus", "bill", "MCD-001", app.FixInput{Revision: 1, Entries: []app.FixEntryInput{entry("backend.9", domain.EntryRemove, "")}})
+	_, err = awaitFix(f.svc, "marcus")(f.svc.FixDraft(ctx, "marcus", "bill", "MCD-001", app.FixInput{Revision: 1, Entries: []app.FixEntryInput{entry("backend.9", domain.EntryRemove, "")}}))
 	requireField(t, err, "entries[0].ref")
 	for _, note := range []string{"Daniel Okafor wrote this.", "Ask daniel.okafor@example.com.", "Okafor disagrees."} {
-		_, err = f.svc.FixDraft(ctx, "marcus", "bill", "MCD-001", app.FixInput{Revision: 1, Entries: []app.FixEntryInput{entry("backend.1", domain.EntryFix, note)}})
+		_, err = awaitFix(f.svc, "marcus")(f.svc.FixDraft(ctx, "marcus", "bill", "MCD-001", app.FixInput{Revision: 1, Entries: []app.FixEntryInput{entry("backend.1", domain.EntryFix, note)}}))
 		requireField(t, err, "entries[0].note")
 		if !strings.Contains(err.Error(), "names Daniel Okafor, a member of Bill") {
 			t.Fatalf("the 422 says whom the note names: %v", err)
@@ -662,7 +695,7 @@ func TestFixingSelectedEntries(t *testing.T) {
 
 	// Removals need no AI.
 	sent = len(f.fake.Completions())
-	_, err = f.svc.FixDraft(ctx, "maya", "bill", "MCD-001", app.FixInput{Revision: 2, Entries: []app.FixEntryInput{entry("summary.1", domain.EntryRemove, "")}})
+	_, err = awaitFix(f.svc, "maya")(f.svc.FixDraft(ctx, "maya", "bill", "MCD-001", app.FixInput{Revision: 2, Entries: []app.FixEntryInput{entry("summary.1", domain.EntryRemove, "")}}))
 	requireField(t, err, "entries")
 	if !strings.Contains(err.Error(), "In short has no paragraphs") {
 		t.Fatalf("In short can't be emptied: %v", err)

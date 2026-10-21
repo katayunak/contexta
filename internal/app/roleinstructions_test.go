@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"contexta/internal/ai"
 	"contexta/internal/app"
@@ -118,7 +119,7 @@ func activate(t *testing.T, svc *app.Service) app.DraftView {
 
 func generateRole(t *testing.T, svc *app.Service, actor, role string) app.DraftView {
 	t.Helper()
-	d, err := svc.GenerateRoleInstructions(ctx, actor, "bill", role)
+	d, err := awaitRun(svc, actor)(svc.GenerateRoleInstructions(ctx, actor, "bill", role))
 	if err != nil {
 		t.Fatalf("generate %s as %s: %v", role, actor, err)
 	}
@@ -138,7 +139,7 @@ func TestRoleInstructionsAreGeneratedOnRequestAndApprovedByTheTeamsSupervisor(t 
 	if row.Status != domain.RoleNone || row.Generate.Allowed || !strings.Contains(row.Generate.Reason, "No main context is active yet") {
 		t.Fatalf("nothing to build from before a main context is approved: %+v %+v", row, row.Generate)
 	}
-	_, err := f.svc.GenerateRoleInstructions(ctx, "daniel", "bill", "backend-developer")
+	_, err := awaitRun(f.svc, "daniel")(f.svc.GenerateRoleInstructions(ctx, "daniel", "bill", "backend-developer"))
 	requireErr(t, err, domain.ErrConflict)
 
 	mc := activate(t, f.svc)
@@ -160,13 +161,13 @@ func TestRoleInstructionsAreGeneratedOnRequestAndApprovedByTheTeamsSupervisor(t 
 		t.Fatalf("the export is the rules-engine view, saying why:\n%s", body)
 	}
 
-	_, err = f.svc.GenerateRoleInstructions(ctx, "lena", "bill", "backend-developer")
+	_, err = awaitRun(f.svc, "lena")(f.svc.GenerateRoleInstructions(ctx, "lena", "bill", "backend-developer"))
 	requireErr(t, err, domain.ErrForbidden) // the designer isn't shown the backend developer's instructions
-	_, err = f.svc.GenerateRoleInstructions(ctx, "noah", "bill", "backend-developer")
+	_, err = awaitRun(f.svc, "noah")(f.svc.GenerateRoleInstructions(ctx, "noah", "bill", "backend-developer"))
 	requireErr(t, err, domain.ErrForbidden)
-	_, err = f.svc.GenerateRoleInstructions(ctx, "daniel", "bill", "poet")
+	_, err = awaitRun(f.svc, "daniel")(f.svc.GenerateRoleInstructions(ctx, "daniel", "bill", "poet"))
 	requireErr(t, err, domain.ErrNotFound)
-	_, err = f.svc.GenerateRoleInstructions(ctx, "marcus", "bill", "qa-engineer")
+	_, err = awaitRun(f.svc, "marcus")(f.svc.GenerateRoleInstructions(ctx, "marcus", "bill", "qa-engineer"))
 	requireErr(t, err, domain.ErrConflict) // no approved context
 
 	rd := generateRole(t, f.svc, "daniel", "backend-developer")
@@ -183,7 +184,7 @@ func TestRoleInstructionsAreGeneratedOnRequestAndApprovedByTheTeamsSupervisor(t 
 		!strings.Contains(rd.Markdown, "approved by the Engineering Manager before it is exported") || rd.RulesEngine == "" {
 		t.Fatalf("the instructions: %+v", rd.Answer.Sections)
 	}
-	_, err = f.svc.GenerateRoleInstructions(ctx, "marcus", "bill", "backend-developer")
+	_, err = awaitRun(f.svc, "marcus")(f.svc.GenerateRoleInstructions(ctx, "marcus", "bill", "backend-developer"))
 	requireErr(t, err, domain.ErrConflict)
 	if !strings.Contains(err.Error(), "RID-001 already holds the Backend Developer instructions for MCD-001; fix it instead") {
 		t.Fatalf("one draft per role per main context: %v", err)
@@ -304,7 +305,7 @@ func TestANewMainContextOutdatesApprovedRoleInstructions(t *testing.T) {
 	if fm["draft"] != "RID-001" || fm["freshness"] != "outdated" || !strings.Contains(body, "> **Outdated.** Built from MCD-001; MCD-002 is now the active main context.") {
 		t.Fatalf("an earlier version on request, labelled outdated: %v", fm)
 	}
-	_, err = f.svc.FixDraft(ctx, "marcus", "bill", "RID-001", app.FixInput{Revision: 1, Entries: []app.FixEntryInput{{Ref: "role_scope.1", Action: domain.EntryRemove}}})
+	_, err = awaitFix(f.svc, "marcus")(f.svc.FixDraft(ctx, "marcus", "bill", "RID-001", app.FixInput{Revision: 1, Entries: []app.FixEntryInput{{Ref: "role_scope.1", Action: domain.EntryRemove}}}))
 	requireErr(t, err, domain.ErrConflict)
 
 	next := generateRole(t, f.svc, "marcus", "backend-developer")
@@ -335,11 +336,11 @@ func TestFixingRoleInstructions(t *testing.T) {
 	rd := generateRole(t, f.svc, "daniel", "backend-developer")
 	fixScope := app.FixEntryInput{Ref: "role_scope.1", Action: domain.EntryFix, Note: "Say which service this is."}
 
-	_, err := f.svc.FixDraft(ctx, "daniel", "bill", rd.ID, app.FixInput{Revision: 1, Entries: []app.FixEntryInput{fixScope}})
+	_, err := awaitFix(f.svc, "daniel")(f.svc.FixDraft(ctx, "daniel", "bill", rd.ID, app.FixInput{Revision: 1, Entries: []app.FixEntryInput{fixScope}}))
 	requireErr(t, err, domain.ErrForbidden) // only the team's supervisor fixes
-	_, err = f.svc.FixDraft(ctx, "maya", "bill", rd.ID, app.FixInput{Revision: 1, Entries: []app.FixEntryInput{fixScope}})
+	_, err = awaitFix(f.svc, "maya")(f.svc.FixDraft(ctx, "maya", "bill", rd.ID, app.FixInput{Revision: 1, Entries: []app.FixEntryInput{fixScope}}))
 	requireErr(t, err, domain.ErrForbidden)
-	_, err = f.svc.FixDraft(ctx, "marcus", "bill", rd.ID, app.FixInput{Revision: 1, Entries: []app.FixEntryInput{{Ref: "role_scope.1", Action: domain.EntryFix, Note: "Lena Park disagrees."}}})
+	_, err = awaitFix(f.svc, "marcus")(f.svc.FixDraft(ctx, "marcus", "bill", rd.ID, app.FixInput{Revision: 1, Entries: []app.FixEntryInput{{Ref: "role_scope.1", Action: domain.EntryFix, Note: "Lena Park disagrees."}}}))
 	requireField(t, err, "entries[0].note")
 	if p := rd.Permissions; p.CanFix || p.FixReason == "" {
 		t.Fatalf("a member can't fix, and sees why: %+v", p)
@@ -350,7 +351,7 @@ func TestFixingRoleInstructions(t *testing.T) {
 
 	approve(t, f.svc, "marcus", rd.ID)
 	// An approved draft is never fixed; fixes happen before approval.
-	_, err = f.svc.FixDraft(ctx, "marcus", "bill", rd.ID, app.FixInput{Revision: 1, Entries: []app.FixEntryInput{fixScope}})
+	_, err = awaitFix(f.svc, "marcus")(f.svc.FixDraft(ctx, "marcus", "bill", rd.ID, app.FixInput{Revision: 1, Entries: []app.FixEntryInput{fixScope}}))
 	requireErr(t, err, domain.ErrConflict)
 
 	designer := generateRole(t, f.svc, "lena", "designer")
@@ -382,7 +383,7 @@ func TestFixingRoleInstructions(t *testing.T) {
 	activate(t, f2.svc)
 	rd = generateRole(t, f2.svc, "daniel", "backend-developer")
 	approveNew(t, f2.svc, "daniel", fields(domain.CategoryAPIContract, "Refund payment"))
-	_, err = f2.svc.FixDraft(ctx, "marcus", "bill", rd.ID, app.FixInput{Revision: 1, Entries: []app.FixEntryInput{fixScope}})
+	_, err = awaitFix(f2.svc, "marcus")(f2.svc.FixDraft(ctx, "marcus", "bill", rd.ID, app.FixInput{Revision: 1, Entries: []app.FixEntryInput{fixScope}}))
 	requireErr(t, err, domain.ErrConflict)
 	if !strings.Contains(err.Error(), "changed since") || !strings.Contains(err.Error(), "added") {
 		t.Fatalf("the 409 says what changed: %v", err)
@@ -395,10 +396,11 @@ func TestFixingRoleInstructions(t *testing.T) {
 func TestRoleGenerationFailuresSaveNothing(t *testing.T) {
 	f := aiBill(t)
 	activate(t, f.svc)
-	f.fake.Answer = ai.Script(ai.Step{Err: ai.Fail(ai.KindRateLimited)}, ai.Step{JSON: `{"sections": []}`})
-	_, err := f.svc.GenerateRoleInstructions(ctx, "daniel", "bill", "backend-developer")
+	// A wait longer than a run waits for: not retried.
+	f.fake.Answer = ai.Script(ai.Step{Err: ai.RateLimitedAfter(3 * time.Minute)}, ai.Step{JSON: `{"sections": []}`})
+	_, err := awaitRun(f.svc, "daniel")(f.svc.GenerateRoleInstructions(ctx, "daniel", "bill", "backend-developer"))
 	requireKind(t, err, ai.KindRateLimited)
-	_, err = f.svc.GenerateRoleInstructions(ctx, "daniel", "bill", "backend-developer")
+	_, err = awaitRun(f.svc, "daniel")(f.svc.GenerateRoleInstructions(ctx, "daniel", "bill", "backend-developer"))
 	requireKind(t, err, ai.KindInvalidOutput)
 	if ids := draftIDs(t, f.st, domain.DraftRoleInstructions); len(ids) != 0 {
 		t.Fatalf("nothing is saved: %v", ids)
@@ -421,7 +423,7 @@ func TestRoleInstructionsWithAIOff(t *testing.T) {
 	if row.Status != domain.RoleNone || row.Generate.Enabled || row.Generate.Allowed || row.Generate.Reason != "AI generation is off (see the README)." {
 		t.Fatalf("AI off: the rules-engine view and why Generate is off: %+v %+v", row, row.Generate)
 	}
-	_, err := svc.GenerateRoleInstructions(ctx, "daniel", "bill", "backend-developer")
+	_, err := awaitRun(svc, "daniel")(svc.GenerateRoleInstructions(ctx, "daniel", "bill", "backend-developer"))
 	requireKind(t, err, ai.KindDisabled)
 	file, err := svc.ExportRole(ctx, "daniel", "bill", "backend-developer", "")
 	if err != nil || frontmatterOf(t, file.Data)["source"] != "rules-engine" {

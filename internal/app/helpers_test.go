@@ -51,6 +51,7 @@ func newServiceWith(t *testing.T, opts ...app.Option) (*app.Service, *store.FS) 
 		t.Fatal(err)
 	}
 	svc := app.NewService(st, append([]app.Option{app.WithClock(newClock().now)}, opts...)...)
+	t.Cleanup(func() { _ = svc.Close(ctx) }) // before the data directory is removed
 	return svc, st
 }
 

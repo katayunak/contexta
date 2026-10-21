@@ -43,15 +43,18 @@ type Store interface {
 	GeneratedDrafts(ctx context.Context, productID string) ([]domain.GeneratedDraft, error)
 	GeneratedDraft(ctx context.Context, productID, id string) (domain.GeneratedDraft, error)
 	SaveGeneratedDraft(ctx context.Context, d domain.GeneratedDraft) error // refuses to overwrite approved or rejected drafts
+	AIRun(ctx context.Context, productID string) (*domain.AIRun, error)    // the running or latest run; nil when none
+	SaveAIRun(ctx context.Context, run domain.AIRun) error
 }
 
 // Service exposes Contexta's workflows. All writes are serialized through
 // one mutex so multi-file updates (item + contribution + event + main
 // context record) never interleave. AI calls happen outside the mutex,
-// between a snapshot and a re-check. Per product, one generation runs at a
-// time (generating): a main-context generation, update or fix, or the
-// generation or fix of one role's instructions. Nothing is generated in the
-// background.
+// between a snapshot and a re-check, in runs on the service's own context
+// (airun.go): the request that starts a run ends at once. Per product, one
+// run at a time: a main-context generation, update or fix, or the
+// generation or fix of one role's instructions. Nothing is generated unless
+// a person asks.
 type Service struct {
 	store Store
 	gen   domain.MainContextGenerator
@@ -59,10 +62,14 @@ type Service struct {
 	mu    sync.Mutex
 	log   *slog.Logger
 
-	ai           *ai.Runner // nil while AI is off
-	aiRetryDelay *time.Duration
-	generating   map[string]bool
-	nonLoopback  bool // the server listens beyond this machine
+	ai          *ai.Runner // nil while AI is off
+	aiWait      *time.Duration
+	nonLoopback bool // the server listens beyond this machine
+
+	runs    map[string]*activeRun // per product: the run started last, running or ended
+	base    context.Context       // runs use it; Close cancels it
+	stop    context.CancelFunc
+	running sync.WaitGroup
 }
 
 type Option func(*Service)
@@ -72,16 +79,16 @@ func WithClock(now func() time.Time) Option {
 	return func(s *Service) { s.now = now }
 }
 
-// WithAI turns on AI generation with the provider. Each generation,
-// including the size check, is bounded by timeout.
+// WithAI turns on AI generation with the provider. Each try of a
+// generation (the size check and the answer) is bounded by timeout.
 func WithAI(p ai.Provider, timeout time.Duration) Option {
 	return func(s *Service) { s.ai = ai.NewRunner(p, timeout) }
 }
 
-// WithAIRetryDelay changes the wait before retrying an unavailable
-// provider, for tests.
+// WithAIRetryDelay makes every wait before a retry last d instead of its
+// scheduled delay, for tests. Runs still record the scheduled time.
 func WithAIRetryDelay(d time.Duration) Option {
-	return func(s *Service) { s.aiRetryDelay = &d }
+	return func(s *Service) { s.aiWait = &d }
 }
 
 // WithNonLoopbackListener tells the service that the server listens beyond
@@ -98,16 +105,27 @@ func WithLogger(l *slog.Logger) Option {
 
 func NewService(store Store, opts ...Option) *Service {
 	s := &Service{
-		store:      store,
-		now:        func() time.Time { return time.Now().UTC() },
-		log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
-		generating: map[string]bool{},
+		store: store,
+		now:   func() time.Time { return time.Now().UTC() },
+		log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		runs:  map[string]*activeRun{},
 	}
+	s.base, s.stop = context.WithCancel(context.Background())
 	for _, opt := range opts {
 		opt(s)
 	}
-	if s.ai != nil && s.aiRetryDelay != nil {
-		s.ai.RetryDelay = *s.aiRetryDelay
+	if s.ai != nil && s.aiWait != nil {
+		d := *s.aiWait
+		s.ai.Sleep = func(ctx context.Context, _ time.Duration) bool {
+			t := time.NewTimer(d)
+			defer t.Stop()
+			select {
+			case <-ctx.Done():
+				return false
+			case <-t.C:
+				return true
+			}
+		}
 	}
 	return s
 }
@@ -117,8 +135,8 @@ const SystemActor = "contexta"
 
 // Check loads every product and its drafts once so data errors surface at
 // startup, gives products without a guide file a
-// copy of the base guide, and brings each main context up to date with its
-// approved items.
+// copy of the base guide, brings each main context up to date with its
+// approved items, and marks a run the server stopped during as interrupted.
 func (s *Service) Check(ctx context.Context) error {
 	if _, err := s.store.People(ctx); err != nil {
 		return err
@@ -138,6 +156,9 @@ func (s *Service) Check(ctx context.Context) error {
 			return err
 		}
 		if _, err := s.store.GeneratedDrafts(ctx, p.ID); err != nil {
+			return err
+		}
+		if err := s.interruptStoredRunLocked(ctx, snap); err != nil {
 			return err
 		}
 		if _, err := s.refreshMainContextLocked(ctx, snap.catalog, SystemActor, ""); err != nil {

@@ -507,6 +507,8 @@ export interface MainContext {
   openDraft?: OpenDraft | null;
   /** Whether the acting person can generate a new main-context draft now. */
   generate?: GenerateStatus;
+  /** The running or latest main-context run, unless it is done (its draft shows what it saved). */
+  run?: AIRun;
 }
 
 // AI-written documents (docs/04-ai-main-context.md)
@@ -635,6 +637,43 @@ export interface GenerateStatus {
   rewrite?: { id: DraftSectionId; title: string }[];
 }
 
+export type RunState = 'running' | 'done' | 'failed' | 'canceled' | 'interrupted';
+
+/**
+ * A generation a person asked for (Generate, Fix with AI or Update). It runs on the server, so the
+ * page that started it can be closed (docs/05 section 13).
+ */
+export interface AIRun {
+  id: string;
+  document: DraftKind;
+  action: 'generate' | 'fix' | 'update';
+  /** What the run does, e.g. "Updating MCD-002". */
+  what: string;
+  draft?: string;
+  role?: string;
+  revision?: number;
+  provider: string;
+  model?: string;
+  by: ActorRef;
+  startedAt: string;
+  state: RunState;
+  /** The current or last try, from 1, and the most a run makes. */
+  try: number;
+  maxTries: number;
+  /** The failed tries that were tried again. */
+  retries: { at: string; kind: string; httpStatus?: number }[];
+  /** While the run waits to try again. */
+  nextTryAt?: string;
+  endedAt?: string;
+  /** Who canceled it. */
+  endedBy?: ActorRef;
+  /** What a done run saved. */
+  result?: { draft: string; revision: number };
+  /** Why a failed run saved nothing, shaped like the API's error body. */
+  error?: { code: string; message: string; checks?: string[]; retryAfterSeconds?: number };
+  canCancel: boolean;
+}
+
 /** A request's size before it is sent: what Contexta can compute without the provider. */
 export interface RequestSize {
   /** Items sent in full. */
@@ -734,6 +773,8 @@ export interface DraftView extends DraftSummary {
   permissions: DraftPermissions;
   /** The data notice for Fix and Update, when the acting person may do either with AI. */
   notice?: DataNotice;
+  /** A fix or an update of this draft, running or ended without saving. */
+  run?: AIRun;
   /** Oldest first. */
   revisions: DraftRevision[];
   identity: 'simulated';

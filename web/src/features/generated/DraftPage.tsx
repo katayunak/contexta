@@ -17,6 +17,7 @@ import { saveTextFile } from '../../lib/download';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { plural } from '../../lib/labels';
 import { exportFiles } from '../overview/MainContextExports';
+import { RunStatus, useRun } from './AIRunStatus';
 import { DraftApprovals } from './DraftApprovals';
 import {
   aiDocumentCopy,
@@ -59,6 +60,11 @@ export function DraftPage() {
   const history = useApi<{ drafts: DraftSummary[] }>(draft ? `${base}?kind=${draft.kind}` : null, actorId);
   const against = draft?.comparison?.against;
   const active = useApi<DraftView>(against ? `${base}/${encodeURIComponent(against)}` : null, actorId);
+  // A fix or an update of this draft runs on the server; the page reloads when it ends.
+  const [run, setRun] = useRun(product.id, draft?.run, () => {
+    draftResult.refresh();
+    history.refresh();
+  });
 
   if (draftResult.loading) return <LoadingState label={`Loading ${draftId}…`} />;
   if (draftResult.error) {
@@ -116,6 +122,16 @@ export function DraftPage() {
           <CircleCheck size={16} aria-hidden="true" />
           {notice}
         </p>
+      )}
+      {run && run.state !== 'done' && run.draft === draft.id && (
+        <RunStatus
+          run={run}
+          productId={product.id}
+          onCanceled={(canceled) => {
+            setRun(canceled);
+            draftResult.refresh();
+          }}
+        />
       )}
       {!draft.freshness.current && (
         <p className={styles.banner} data-tone="warn">

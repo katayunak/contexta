@@ -1,11 +1,12 @@
-import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DraftView, MainContext } from '../../api/types';
 import { saveTextFile } from '../../lib/download';
 import {
   activeDraft,
   activeVersion,
   actors,
+  aiRun,
   approvals,
   baseRoutes,
   draftSummary,
@@ -19,6 +20,7 @@ import {
 import { mockApi } from '../../test/mockApi';
 import { renderApp } from '../../test/renderApp';
 import { rulesEngineCopy } from '../overview/MainContextPanel';
+import { runPollMs } from './AIRunStatus';
 import { aiDocumentCopy, aiErrorTitle, identityNote } from './documentText';
 
 vi.mock('../../lib/download', () => ({ saveTextFile: vi.fn() }));
@@ -178,12 +180,24 @@ describe('main context: approved AI document and rules-engine view', () => {
   });
 });
 
+/** Lets the page check its run once more. */
+async function nextRunCheck() {
+  await act(() => vi.advanceTimersByTimeAsync(runPollMs));
+}
+
 describe('generate main context', () => {
-  it('shows what will be sent where before sending anything, then opens the new draft', async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows what will be sent where before sending anything, then follows the run and opens the new draft', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let run = aiRun();
     const api = mockApi({
       ...draftRoutes(),
       ...overviewWith({ active: null, openDraft: null, generate: generateStatus() }),
-      'POST /api/products/bill/main-context/drafts': () => ({ status: 201, body: draftView() }),
+      'POST /api/products/bill/main-context/drafts': () => ({ status: 202, body: run }),
+      'GET /api/products/bill/ai-run': () => ({ body: { run } }),
     });
     const { user } = renderApp('/p/bill/overview', 'maya-chen');
 
@@ -198,9 +212,67 @@ describe('generate main context', () => {
     expect(api.callsTo('POST', '/api/products/bill/main-context/drafts')).toHaveLength(0);
 
     await user.click(within(notice).getByRole('button', { name: 'Send and generate' }));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/p/bill/generated/MCD-002'));
     expect(api.callsTo('POST', '/api/products/bill/main-context/drafts')[0]!.actor).toBe('maya-chen');
+    const status = await screen.findByText(/Generating the main context with gemini \(gemini-2\.5-flash\) · 1 min 1\d s · started by Maya Chen/);
+    expect(status).toHaveAttribute('role', 'status');
+    expect(screen.getByText(/The run continues on the server: you can leave this page/)).toBeInTheDocument();
+    expect(screen.queryByText(/Keep this page open/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Generate main context' })).toBeDisabled();
+
+    // Waiting to try again.
+    run = aiRun({ try: 2, retries: [{ at: run.startedAt, kind: 'unavailable', httpStatus: 503 }], nextTryAt: new Date(Date.now() + 60_000).toISOString() });
+    await nextRunCheck();
+    expect(await screen.findByText(/The AI provider is unavailable\. Trying again at .* \(try 2 of 4\)\./)).toBeInTheDocument();
+
+    run = aiRun({ state: 'done', try: 2, endedAt: new Date().toISOString(), result: { draft: 'MCD-002', revision: 1 } });
+    await nextRunCheck();
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/p/bill/generated/MCD-002'));
     expect(await screen.findByRole('heading', { level: 1, name: 'Main-context draft MCD-002' })).toBeInTheDocument();
+  });
+
+  it('shows a run started elsewhere, which leads may cancel', async () => {
+    const running = aiRun({ by: actors.marcus!, canCancel: true });
+    const api = mockApi({
+      ...baseRoutes(),
+      ...overviewWith({ active: null, openDraft: null, generate: generateStatus({ allowed: false, running: true, reason: 'Generating the main context is running for Bill, started by Marcus Lee.' }), run: running }),
+      'POST /api/products/bill/ai-run/cancel': () => ({ body: { ...running, state: 'canceled', canCancel: false, endedAt: new Date().toISOString(), endedBy: actors.maya } }),
+    });
+    const { user } = renderApp('/p/bill/overview', 'maya-chen');
+    const panel = await findPanel();
+    expect(within(panel).getByText(/Generating the main context with gemini .* started by Marcus Lee/)).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Generate main context' })).toBeDisabled();
+
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    expect(api.callsTo('POST', '/api/products/bill/ai-run/cancel')[0]!.body).toEqual({ id: running.id });
+    expect(await within(panel).findByText(/Generating the main context was canceled by Maya Chen .*\. Nothing was saved\./)).toBeInTheDocument();
+  });
+
+  it('shows why the latest run failed, and waits as long as the provider asked', async () => {
+    const failed = aiRun({
+      state: 'failed',
+      try: 1,
+      endedAt: new Date().toISOString(),
+      error: { code: 'ai_rate_limited', message: 'The AI provider\'s per-minute limit was reached. Try again in 180 seconds.', retryAfterSeconds: 180 },
+    });
+    mockApi({ ...baseRoutes(), ...overviewWith({ active: null, openDraft: null, generate: generateStatus(), run: failed }) });
+    renderApp('/p/bill/overview', 'maya-chen');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(aiErrorTitle.ai_rate_limited!);
+    expect(alert).toHaveTextContent('Try again in 180 seconds.');
+    expect(alert).toHaveTextContent('Generating the main context failed just now, after 1 try.');
+    expect(alert).toHaveTextContent('Nothing was saved, and the approved main context is unchanged.');
+    expect(screen.getByText(/Try again in 1[78]\d s\./, { selector: '[role="status"]' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Generate main context' })).toBeDisabled();
+  });
+
+  it('says that a run the server stopped saved nothing', async () => {
+    mockApi({
+      ...baseRoutes(),
+      ...overviewWith({ active: null, openDraft: null, generate: generateStatus(), run: aiRun({ state: 'interrupted', canCancel: false, endedAt: new Date().toISOString() }) }),
+    });
+    renderApp('/p/bill/overview', 'marcus-lee');
+    expect(await screen.findByText(/Generating the main context was interrupted: the server stopped .*\. Nothing was saved\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Generate main context' })).toBeEnabled();
   });
 
   it('can be canceled at the data notice', async () => {
@@ -229,52 +301,72 @@ describe('generate main context', () => {
     expect(within(panel).getByRole('region', { name: 'Export' })).toBeInTheDocument();
   });
 
-  it.each([
-    ['ai_disabled', 503, 'AI generation is off. An administrator can turn it on with CONTEXTA_AI_PROVIDER (see the README).'],
-    ['ai_misconfigured', 503, "The AI provider refused Contexta's configuration (key, model, region or project)."],
-    ['ai_unavailable', 503, 'The AI provider is unavailable right now. Try again later.'],
-    ['ai_quota_exhausted', 429, "The AI provider's quota is used up. Try again after it resets, or ask an administrator to change the plan."],
-    ['ai_input_too_large', 413, 'The approved context is too large for the model: 2000000 tokens, the model accepts 1048576.'],
-    ['ai_timeout', 504, 'The AI provider did not answer within 2m0s. Try again.'],
-    ['ai_blocked', 502, "The AI provider's safety filters blocked the request or the answer. Trying again will likely give the same result."],
-    ['ai_output_truncated', 502, "The answer was cut off at the model's output limit, so nothing was saved. Try again."],
-  ])('explains %s', async (code, status, message) => {
-    mockApi({
-      ...baseRoutes(),
-      ...overviewWith({ active: null, openDraft: null, generate: generateStatus() }),
-      'POST /api/products/bill/main-context/drafts': () => ({ status, body: { error: { code, message } } }),
-    });
-    const { user } = renderApp('/p/bill/overview', 'maya-chen');
-    await user.click(await screen.findByRole('button', { name: 'Generate main context' }));
-    await user.click(screen.getByRole('button', { name: 'Send and generate' }));
-
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(aiErrorTitle[code]!);
-    expect(alert).toHaveTextContent(message);
-    expect(alert).toHaveTextContent('No draft was saved, and the approved main context is unchanged.');
-    expect(screen.getByTestId('location')).toHaveTextContent('/p/bill/overview');
-    expect(screen.getByRole('button', { name: 'Generate main context' })).toBeEnabled();
-  });
-
-  it('lists the checks an invalid answer failed', async () => {
+  it('explains why the request was refused', async () => {
     mockApi({
       ...baseRoutes(),
       ...overviewWith({ active: null, openDraft: null, generate: generateStatus() }),
       'POST /api/products/bill/main-context/drafts': () => ({
-        status: 502,
-        body: {
-          error: {
-            code: 'ai_output_invalid',
-            message: "The AI answer failed Contexta's checks, so nothing was saved. Generating again may help.",
-            checks: ['backend.2: cites BR-999, which is not an approved item', 'section qa_acceptance is missing'],
-          },
-        },
+        status: 503,
+        body: { error: { code: 'ai_disabled', message: 'AI generation is off. An administrator can turn it on with CONTEXTA_AI_PROVIDER (see the README).' } },
       }),
     });
     const { user } = renderApp('/p/bill/overview', 'maya-chen');
     await user.click(await screen.findByRole('button', { name: 'Generate main context' }));
     await user.click(screen.getByRole('button', { name: 'Send and generate' }));
 
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(aiErrorTitle.ai_disabled!);
+    expect(alert).toHaveTextContent('AI generation is off. An administrator can turn it on with CONTEXTA_AI_PROVIDER (see the README).');
+    expect(alert).toHaveTextContent('Nothing was saved, and the approved main context is unchanged.');
+    expect(screen.getByTestId('location')).toHaveTextContent('/p/bill/overview');
+    expect(screen.getByRole('button', { name: 'Generate main context' })).toBeEnabled();
+  });
+
+  it.each([
+    ['ai_misconfigured', "The AI provider refused Contexta's configuration (key, model, region or project)."],
+    ['ai_unavailable', 'The AI provider is unavailable right now. Try again later.'],
+    ['ai_quota_exhausted', "The AI provider's quota is used up. Try again after it resets, or ask an administrator to change the plan."],
+    ['ai_input_too_large', 'The approved context is too large for the model: 2000000 tokens, the model accepts 1048576.'],
+    ['ai_timeout', 'The AI provider did not answer within 5m0s. Try again.'],
+    ['ai_blocked', "The AI provider's safety filters blocked the request or the answer. Trying again will likely give the same result."],
+    ['ai_output_truncated', "The answer was cut off at the model's output limit, so nothing was saved. Try again."],
+  ])('explains a run that failed with %s', async (code, message) => {
+    mockApi({
+      ...baseRoutes(),
+      ...overviewWith({
+        active: null,
+        openDraft: null,
+        generate: generateStatus(),
+        run: aiRun({ state: 'failed', try: code === 'ai_unavailable' ? 4 : 1, endedAt: new Date().toISOString(), error: { code, message } }),
+      }),
+    });
+    renderApp('/p/bill/overview', 'maya-chen');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(aiErrorTitle[code]!);
+    expect(alert).toHaveTextContent(message);
+    expect(alert).toHaveTextContent(code === 'ai_unavailable' ? 'after 4 tries' : 'after 1 try');
+    expect(screen.getByRole('button', { name: 'Generate main context' })).toBeEnabled();
+  });
+
+  it('lists the checks an invalid answer failed', async () => {
+    mockApi({
+      ...baseRoutes(),
+      ...overviewWith({
+        active: null,
+        openDraft: null,
+        generate: generateStatus(),
+        run: aiRun({
+          state: 'failed',
+          endedAt: new Date().toISOString(),
+          error: {
+            code: 'ai_output_invalid',
+            message: "The AI answer failed Contexta's checks, so nothing was saved. Generating again may help.",
+            checks: ['backend.2: cites BR-999, which is not an approved item', 'section qa_acceptance is missing'],
+          },
+        }),
+      }),
+    });
+    renderApp('/p/bill/overview', 'maya-chen');
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent("The answer failed Contexta's checks");
     expect(within(alert).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
@@ -283,31 +375,13 @@ describe('generate main context', () => {
     ]);
   });
 
-  it('waits as long as the provider asks after a rate limit', async () => {
-    mockApi({
-      ...baseRoutes(),
-      ...overviewWith({ active: null, openDraft: null, generate: generateStatus() }),
-      'POST /api/products/bill/main-context/drafts': () => ({
-        status: 429,
-        body: { error: { code: 'ai_rate_limited', message: 'The AI provider is rate-limiting requests. Try again in 30 s.', retryAfterSeconds: 30 } },
-      }),
-    });
-    const { user } = renderApp('/p/bill/overview', 'maya-chen');
-    await user.click(await screen.findByRole('button', { name: 'Generate main context' }));
-    await user.click(screen.getByRole('button', { name: 'Send and generate' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(aiErrorTitle.ai_rate_limited!);
-    expect(screen.getByText(/Try again in 30 s\./, { selector: '[role="status"]' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Generate main context' })).toBeDisabled();
-  });
-
   it('shows a precondition failure as it is', async () => {
     mockApi({
       ...baseRoutes(),
       ...overviewWith({ active: null, openDraft: null, generate: generateStatus() }),
       'POST /api/products/bill/main-context/drafts': () => ({
         status: 409,
-        body: { error: { code: 'conflict', message: 'A generation is already running for Bill; wait for it to finish.' } },
+        body: { error: { code: 'conflict', message: 'Generating the main context is running for Bill, started by Marcus Lee; wait for it to finish or cancel it.' } },
       }),
     });
     const { user } = renderApp('/p/bill/overview', 'maya-chen');
@@ -315,11 +389,29 @@ describe('generate main context', () => {
     await user.click(screen.getByRole('button', { name: 'Send and generate' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Generation failed');
-    expect(alert).toHaveTextContent('A generation is already running for Bill; wait for it to finish.');
+    expect(alert).toHaveTextContent('Generating the main context is running for Bill, started by Marcus Lee; wait for it to finish or cancel it.');
   });
 });
 
 describe('draft page', () => {
+  it('shows a fix running on the draft, and approval waits for it', async () => {
+    const fixing = aiRun({ action: 'fix', what: 'Fixing MCD-002', draft: 'MCD-002', revision: 1, by: actors.marcus!, canCancel: false });
+    mockApi(
+      draftRoutes(
+        draftView({
+          run: fixing,
+          canApprove: false,
+          permissions: { canApprove: false, canFix: true, canUpdate: false, reason: 'MCD-002 is being fixed; approve its next revision.' },
+        }),
+      ),
+    );
+    renderApp('/p/bill/generated/MCD-002', 'maya-chen');
+    expect(await screen.findByText(/Fixing MCD-002 with gemini \(gemini-2\.5-flash\) · .* · started by Marcus Lee/)).toBeInTheDocument();
+    expect(screen.getByText('MCD-002 is being fixed; approve its next revision.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+
   it('shows the draft with its citations, warnings, changes, findings and history', async () => {
     mockApi(draftRoutes());
     const { user } = renderApp('/p/bill/generated/MCD-002', 'marcus-lee');

@@ -206,10 +206,13 @@ type DraftView struct {
 	Permissions DraftPermissions `json:"permissions"`
 	// Notice is the data notice for Fix and Update, when the person may
 	// do either with AI.
-	Notice       *DataNoticeView `json:"notice,omitempty"`
-	Revisions    []RevisionView  `json:"revisions"` // oldest first
-	Identity     string          `json:"identity"`
-	IdentityNote string          `json:"identityNote"`
+	Notice *DataNoticeView `json:"notice,omitempty"`
+	// Run is a fix or an update of this draft, running or ended without
+	// saving.
+	Run          *RunView       `json:"run,omitempty"`
+	Revisions    []RevisionView `json:"revisions"` // oldest first
+	Identity     string         `json:"identity"`
+	IdentityNote string         `json:"identityNote"`
 
 	// Role instructions only: what they were built from, the active main
 	// context's own freshness and the note saying who approves them.
@@ -430,7 +433,7 @@ func (dc draftContext) aiCheck() error {
 	case dc.snap.product.LocalOnly:
 		return localOnlyError(dc.snap.product)
 	case dc.running:
-		return fmt.Errorf("%w: a generation is already running for %s; wait for it to finish", domain.ErrConflict, dc.snap.product.Name)
+		return fmt.Errorf("%w: %s; wait for it to finish", domain.ErrConflict, runningText(dc.snap, *dc.run))
 	}
 	return nil
 }
@@ -610,6 +613,7 @@ func (dc draftContext) draftView(d domain.GeneratedDraft, actorID string) DraftV
 		IdentityNote: IdentityNote,
 	}
 	out.Notice = dc.notice(d, out.Permissions)
+	out.Run = dc.documentRun(func(r domain.AIRun) bool { return r.Draft == d.ID }, actorID)
 	var approvable error
 	if d.Kind == domain.DraftMainContext {
 		approvable = domain.CheckMainContextApprovable(dc.history(d), d, dc.freshness(d))

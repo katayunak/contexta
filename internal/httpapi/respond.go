@@ -150,48 +150,37 @@ func (h *handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	}
 }
 
-// aiErrors maps each kind of generation failure to its HTTP status and
-// error code.
-var aiErrors = map[ai.Kind]struct {
-	status int
-	code   string
-}{
-	ai.KindDisabled:       {http.StatusServiceUnavailable, "ai_disabled"},
-	ai.KindMisconfigured:  {http.StatusServiceUnavailable, "ai_misconfigured"},
-	ai.KindUnavailable:    {http.StatusServiceUnavailable, "ai_unavailable"},
-	ai.KindRateLimited:    {http.StatusTooManyRequests, "ai_rate_limited"},
-	ai.KindQuotaExhausted: {http.StatusTooManyRequests, "ai_quota_exhausted"},
-	ai.KindInputTooLarge:  {http.StatusRequestEntityTooLarge, "ai_input_too_large"},
-	ai.KindTimeout:        {http.StatusGatewayTimeout, "ai_timeout"},
-	ai.KindBlocked:        {http.StatusBadGateway, "ai_blocked"},
-	ai.KindTruncated:      {http.StatusBadGateway, "ai_output_truncated"},
-	ai.KindInvalidOutput:  {http.StatusBadGateway, "ai_output_invalid"},
+// aiStatus maps each kind of generation failure to its HTTP status; the
+// error code is the kind's (ai.Kind.Code), as in a run's outcome.
+var aiStatus = map[ai.Kind]int{
+	ai.KindDisabled:       http.StatusServiceUnavailable,
+	ai.KindMisconfigured:  http.StatusServiceUnavailable,
+	ai.KindUnavailable:    http.StatusServiceUnavailable,
+	ai.KindRateLimited:    http.StatusTooManyRequests,
+	ai.KindQuotaExhausted: http.StatusTooManyRequests,
+	ai.KindInputTooLarge:  http.StatusRequestEntityTooLarge,
+	ai.KindTimeout:        http.StatusGatewayTimeout,
+	ai.KindBlocked:        http.StatusBadGateway,
+	ai.KindTruncated:      http.StatusBadGateway,
+	ai.KindInvalidOutput:  http.StatusBadGateway,
 }
 
-// statusClientClosed is recorded for a canceled generation (nginx's 499).
-const statusClientClosed = 499
-
-// writeAIError reports a generation failure. Its message and checks are
-// safe for clients by construction; internal errors are reported without
-// detail, and a canceled request gets no body because nobody is waiting
-// for it.
+// writeAIError reports an AI error found before a run starts, such as
+// ai_disabled. Its message and checks are safe for clients by
+// construction; internal errors are reported without detail.
 func (h *handler) writeAIError(w http.ResponseWriter, r *http.Request, e *ai.Error) {
-	if e.Kind == ai.KindCanceled {
-		w.WriteHeader(statusClientClosed)
-		return
-	}
-	m, ok := aiErrors[e.Kind]
+	status, ok := aiStatus[e.Kind]
 	if !ok {
 		writeErrorBody(w, http.StatusInternalServerError, "internal", "Something went wrong on the server. Check the server log for details.", nil)
 		return
 	}
-	body := errorBody{Code: m.code, Message: e.Message, Checks: e.Checks}
+	body := errorBody{Code: e.Kind.Code(), Message: e.Message, Checks: e.Checks}
 	if e.Kind == ai.KindRateLimited && e.RetryAfter > 0 {
 		secs := int((e.RetryAfter + time.Second - 1) / time.Second)
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
 		body.RetryAfterSeconds = secs
 	}
-	writeJSON(w, m.status, errorEnvelope{Error: body})
+	writeJSON(w, status, errorEnvelope{Error: body})
 }
 
 // userMessage strips the sentinel prefix ("forbidden: ") from a wrapped error.

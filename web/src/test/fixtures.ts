@@ -1,6 +1,7 @@
 import type {
   ActiveVersion,
   ActorRef,
+  AIRun,
   Approval,
   ContextGraph,
   ContributionDetail,
@@ -517,6 +518,26 @@ export function openDraft(partial: Partial<OpenDraft> = {}): OpenDraft {
 /** Gemini is on and the acting lead may generate from Bill's three approved items. */
 export function generateStatus(partial: Partial<GenerateStatus> = {}): GenerateStatus {
   return { enabled: true, provider: 'gemini', model: 'gemini-2.5-flash', allowed: true, running: false, items: 3, ...partial };
+}
+
+/** Maya generating Bill's main context on the server, at its first try. */
+export function aiRun(partial: Partial<AIRun> = {}): AIRun {
+  return {
+    id: 'RUN-1a2b3c',
+    document: 'main_context',
+    action: 'generate',
+    what: 'Generating the main context',
+    provider: 'gemini',
+    model: 'gemini-2.5-flash',
+    by: actors.maya!,
+    startedAt: new Date(Date.now() - 72_000).toISOString(),
+    state: 'running',
+    try: 1,
+    maxTries: 4,
+    retries: [],
+    canCancel: true,
+    ...partial,
+  };
 }
 
 const rulesEngine =

@@ -146,7 +146,7 @@ Every failure comes back as one error type with a **kind**. The kinds are mapped
 | `CONTEXTA_AI_PROVIDER` | `off` | `off`, `gemini` or `fake`. A `GEMINI_API_KEY` in the environment does not turn AI on by itself. |
 | `GEMINI_API_KEY` | | Required for `gemini`. |
 | `GEMINI_MODEL` | | Required for `gemini`. Pick a model that the official [rate-limits page](https://ai.google.dev/gemini-api/docs/rate-limits) lists for the free tier, preferably a Flash model. The alias `gemini-flash-latest` moves to newer models; pin a version for stable output. The version that answered is recorded either way. |
-| `CONTEXTA_AI_TIMEOUT` | `120s` | One generation, including the size check. |
+| `CONTEXTA_AI_TIMEOUT` | `300s` | One try of a generation, including the size check (docs/05 section 13; it was `120s` for the whole generation). |
 
 - **Startup.** The server refuses to start when `gemini` is selected without a key or model, like other configuration errors. It never needs the network to start.
 - **The key** is sent only in the `x-goog-api-key` header. It is never logged, never in a URL, and never in a response.
@@ -509,7 +509,7 @@ Existing pieces are reused: the Markdown renderer, `ItemLink`, `Badge`, the call
 
 ## 11. Failures, retries, concurrency, audit events and privacy
 
-> Revised by docs/05: no background generation; notes sent with a fix; local-only products (docs/05 sections 4 and 6).
+> Revised by docs/05: no background generation; notes sent with a fix; local-only products (docs/05 sections 4 and 6). Every generation runs on the server, with retries for an unavailable or rate-limited provider, Cancel, and runs a shutdown or crash interrupts (docs/05 section 13): the failures below reach people in the run's outcome; only refusals are HTTP errors.
 
 ### Provider failures and HTTP responses
 

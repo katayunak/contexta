@@ -50,7 +50,8 @@ is decided and current. One leak of unapproved content breaks that trust everywh
   save a failing one. Warnings for suspect content are kept with the document.
 - AI runs only when an allowed person asks for it: Generate, Fix or Update. Nothing is
   generated automatically, on approval, on merges or on any other change; freshness is
-  derived on every read and shown with its reasons.
+  derived on every read and shown with its reasons. A run may retry an unavailable or
+  rate-limited provider; it never starts again on its own after a restart.
 - Role instructions are current only while they were built from the active main context.
   When a newer main context becomes active, each role shows a notice and can generate
   instructions for it.
@@ -229,4 +230,4 @@ decision.
   after design. Every review checks the change against these principles. A deviation needs a
   written justification in the plan's Complexity Tracking, or an amendment first.
 
-**Version**: 3.0.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-20
+**Version**: 3.0.1 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-21

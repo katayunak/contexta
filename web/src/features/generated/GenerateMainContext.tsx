@@ -1,8 +1,7 @@
-import { LoaderCircle, OctagonAlert, Sparkles } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { OctagonAlert, Sparkles } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { apiSend, toApiError, type ApiError } from '../../api/client';
-import type { DraftView, GenerateStatus } from '../../api/types';
+import type { AIRun, GenerateStatus } from '../../api/types';
 import { useShell } from '../../components/layout/shellContext';
 import { Button } from '../../components/ui/Button';
 import { plural } from '../../lib/labels';
@@ -15,7 +14,7 @@ const geminiTerms = 'https://ai.google.dev/gemini-api/terms';
  * The current time, updated every second while `active`. Callers set it when
  * they start timing, so a countdown never begins from an older time.
  */
-function useTicker(active: boolean): [number, (now: number) => void] {
+export function useTicker(active: boolean): [number, (now: number) => void] {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
@@ -27,52 +26,45 @@ function useTicker(active: boolean): [number, (now: number) => void] {
 
 /**
  * Generate main context, for the Product Manager and the supervisor. It
- * shows what will be sent where before anything is sent, the progress of
- * the (synchronous) generation, and why a generation failed. A new draft
- * opens for review; nothing is approved automatically.
+ * shows what will be sent where before anything is sent, starts a run on
+ * the server (onStarted gets it; the panel follows it), and says why a
+ * request was refused. A new draft opens for review; nothing is approved
+ * automatically.
  */
-export function GenerateMainContext({ status }: { status: GenerateStatus }) {
+export function GenerateMainContext({
+  status,
+  running,
+  retryAfter,
+  onStarted,
+}: {
+  status: GenerateStatus;
+  /** A run is running for the product. */
+  running: boolean;
+  /** When the provider said to try again after a failed run, as a time in ms. */
+  retryAfter?: number;
+  onStarted: (run: AIRun) => void;
+}) {
   const { product } = useShell();
-  const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
-  const [startedAt, setStartedAt] = useState<number>();
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState<ApiError>();
-  const [retryAt, setRetryAt] = useState<number>();
-  const [now, setNow] = useTicker(startedAt !== undefined || retryAt !== undefined);
-  // Leaving the page doesn't cancel a generation; its draft then waits on the Overview.
-  const mounted = useRef(true);
+  const [now, setNow] = useTicker(retryAfter !== undefined && retryAfter > Date.now());
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+    if (retryAfter) setNow(Date.now()); // count down from now, not from an older tick
+  }, [retryAfter, setNow]);
 
-  const waitSeconds = retryAt ? Math.max(0, Math.ceil((retryAt - now) / 1000)) : 0;
-  const running = startedAt !== undefined;
-  useEffect(() => {
-    if (retryAt && waitSeconds === 0) setRetryAt(undefined);
-  }, [retryAt, waitSeconds]);
+  const waitSeconds = retryAfter ? Math.max(0, Math.ceil((retryAfter - now) / 1000)) : 0;
 
   const generate = async () => {
     setConfirming(false);
     setError(undefined);
-    const start = Date.now();
-    setNow(start);
-    setStartedAt(start);
+    setStarting(true);
     try {
-      const draft = await apiSend<DraftView>('POST', `/api/products/${product.id}/main-context/drafts`);
-      if (mounted.current) navigate(`/p/${product.id}/generated/${encodeURIComponent(draft.id)}`);
+      onStarted(await apiSend<AIRun>('POST', `/api/products/${product.id}/main-context/drafts`));
     } catch (err) {
-      const e = toApiError(err);
-      setError(e);
-      if (e.code === 'ai_rate_limited' && e.retryAfterSeconds) {
-        const failedAt = Date.now();
-        setNow(failedAt);
-        setRetryAt(failedAt + e.retryAfterSeconds * 1000);
-      }
+      setError(toApiError(err));
     } finally {
-      setStartedAt(undefined);
+      setStarting(false);
     }
   };
 
@@ -85,12 +77,12 @@ export function GenerateMainContext({ status }: { status: GenerateStatus }) {
           size="sm"
           icon={Sparkles}
           onClick={() => setConfirming(true)}
-          disabled={!status.allowed || waitSeconds > 0 || confirming}
-          busy={running}
+          disabled={!status.allowed || running || waitSeconds > 0 || confirming}
+          busy={starting}
         >
           Generate main context
         </Button>
-        {!status.allowed && status.reason && <p className={styles.reason}>{status.reason}</p>}
+        {!status.allowed && !running && status.reason && <p className={styles.reason}>{status.reason}</p>}
         {waitSeconds > 0 && (
           <p className={styles.reason} role="status">
             The provider asked Contexta to wait. Try again in {waitSeconds} s.
@@ -140,22 +132,17 @@ export function GenerateMainContext({ status }: { status: GenerateStatus }) {
         </section>
       )}
 
-      {startedAt !== undefined && (
-        <p className={styles.progress} role="status">
-          <LoaderCircle size={14} className={styles.spin} aria-hidden="true" />
-          Generating with {status.provider}
-          {model} · {Math.max(0, Math.floor((now - startedAt) / 1000))} s. Keep this page open: closing it cancels the generation, and
-          nothing is saved.
-        </p>
-      )}
-
-      {error && !running && <GenerationError error={error} />}
+      {error && <GenerationError error={error} />}
     </div>
   );
 }
 
-/** Why a generation failed. Nothing was saved, and the approved main context is unchanged. */
-export function GenerationError({ error }: { error: ApiError }) {
+/**
+ * Why a generation failed or was refused. Nothing was saved, and the
+ * approved main context is unchanged. context says when and after how many
+ * tries, for a run.
+ */
+export function GenerationError({ error, context }: { error: ApiError; context?: ReactNode }) {
   const title = aiErrorTitle[error.code];
   return (
     <div className={styles.error} role="alert">
@@ -164,6 +151,7 @@ export function GenerationError({ error }: { error: ApiError }) {
         {title ?? 'Generation failed'}
       </p>
       <p>{error.message}</p>
+      {context && <p className={styles.unchanged}>{context}</p>}
       {error.checks.length > 0 && (
         <>
           <p className={styles.checksIntro}>Checks that failed:</p>
@@ -174,7 +162,7 @@ export function GenerationError({ error }: { error: ApiError }) {
           </ul>
         </>
       )}
-      {title && <p className={styles.unchanged}>No draft was saved, and the approved main context is unchanged.</p>}
+      {(title || context) && <p className={styles.unchanged}>Nothing was saved, and the approved main context is unchanged.</p>}
     </div>
   );
 }
