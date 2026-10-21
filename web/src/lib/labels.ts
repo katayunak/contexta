@@ -247,10 +247,12 @@ export const activityLabel: Record<ActivityKind, string> = {
   generated_draft_created: 'AI draft generated',
   generation_failed: 'AI generation failed',
   generated_draft_approved: 'AI draft approved',
-  generated_draft_rejected: 'AI draft rejected',
+  generated_draft_fixed: 'AI draft fixed',
+  generated_draft_updated: 'AI draft updated',
   generated_document_approved: 'AI document approved',
-  role_instructions_started: 'Role instructions started',
   role_instructions_generated: 'Role instructions generated',
+  generated_draft_rejected: 'AI draft rejected',
+  role_instructions_started: 'Role instructions started',
 };
 
 export const featureStatusLabel: Record<FeatureStatus, string> = {

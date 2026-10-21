@@ -379,6 +379,8 @@ Exports are downloads only. The README suggests committing them, for example und
 
 ## 8. Data model
 
+> Revised by docs/05: revisions, approvals per revision and no batch record (docs/05 sections 7 and 12).
+
 Still files, no database:
 
 ```
@@ -428,7 +430,7 @@ Every change, whether a draft is created, approved or rejected, is a **single-fi
 - `role_instructions_started` (the activation, the main-context draft ID and the number of roles)
 - `role_instructions_generated` (one per role, with the `RID`)
 
-**Prompts** are embedded and versioned: `internal/ai/prompts/main-context-v1.md` and `role-instructions-v2.md` (v1 until role scope gained `reads`, docs/05 section 3). The prompt version is recorded in every draft.
+**Prompts** are embedded and versioned: `internal/ai/prompts/main-context-v2.md` (v2 keeps sections, docs/05 section 4), `role-instructions-v3.md` (v2 added `reads`, v3 the supervisor's review), `main-context-fix-v1.md` and `role-instructions-fix-v1.md`. The prompt version is recorded in every revision.
 
 ## 9. API
 

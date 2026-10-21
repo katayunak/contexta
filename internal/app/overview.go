@@ -49,8 +49,8 @@ func (s *Service) Overview(ctx context.Context, productID string) (Overview, err
 }
 
 // OverviewFor returns the product's home, with what the acting person may
-// do with the AI-written main context: generate it, or approve or reject
-// its open draft.
+// do with the AI-written main context: generate it, or approve, fix or
+// update its open draft.
 func (s *Service) OverviewFor(ctx context.Context, actorID, productID string) (Overview, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -62,7 +62,7 @@ func (s *Service) OverviewFor(ctx context.Context, actorID, productID string) (O
 	if err != nil {
 		return Overview{}, err
 	}
-	drafts, err := s.store.GeneratedDrafts(ctx, productID)
+	dc, err := s.draftContextWith(ctx, snap, mc)
 	if err != nil {
 		return Overview{}, err
 	}
@@ -77,7 +77,7 @@ func (s *Service) OverviewFor(ctx context.Context, actorID, productID string) (O
 		Issues:         []IssueView{},
 		RecentActivity: []ActivityView{},
 	}
-	s.attachDocument(&ov.MainContext, draftContext{snap: snap, mc: mc, drafts: drafts}, actorID)
+	attachDocument(&ov.MainContext, dc, actorID)
 	for _, ct := range snap.contributions {
 		if ct.Status == domain.StatusPendingReview {
 			ov.PendingReviews = append(ov.PendingReviews, v.contributionSummary(ct))

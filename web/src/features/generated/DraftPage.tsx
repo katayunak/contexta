@@ -122,9 +122,11 @@ export function DraftPage() {
           <TriangleAlert size={16} aria-hidden="true" />
           <span>
             <strong>Outdated:</strong> {draft.freshness.reasons.join('; ')}.{' '}
-            {draft.status === 'ready'
-              ? 'Generate a new draft from the current context.'
-              : 'Approved context changed after this version was generated.'}
+            {draft.status !== 'ready'
+              ? 'Approved context changed after this version was generated.'
+              : draft.kind === 'main_context'
+                ? `The Product Manager or the ${product.supervisorTitle} can update it from the current context.`
+                : 'Generate instructions for the active main context instead.'}
           </span>
         </p>
       )}

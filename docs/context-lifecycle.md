@@ -113,15 +113,16 @@ Members can export the main context, one role's view and a manifest as Markdown 
 
 ## AI-written main context
 
-AI drafts, people approve ([docs/04-ai-main-context.md](04-ai-main-context.md)). The rules engine above stays the source of every finding; an AI provider only writes readable text on top of it.
+AI drafts, people approve ([docs/04-ai-main-context.md](04-ai-main-context.md), revised by [docs/05](05-one-draft-teams-role-scope.md)). The rules engine above stays the source of every finding; an AI provider only writes readable text on top of it.
 
-1. The PM or the supervisor generates a draft (`POST …/main-context/drafts`). Only approved, merged, active items of the covered sections are sent, with the product brief and the rules engine's findings. No people, drafts, reviews or activity.
+1. The PM or the supervisor generates a draft (`POST …/main-context/drafts`). There is at most one open draft, and Generate is refused while the active version is current. With an active version that is outdated, the new draft starts from it: sections whose items didn't change are copied exactly. Only approved, merged, active items of the covered sections are sent, with the product brief and the rules engine's findings. No people, drafts, reviews or activity.
 2. The answer is checked: every section once, every paragraph cited, only items that were sent, nothing too long. A failing answer is never saved. Warnings (an uncited item, a number or code span no cited item contains, one side of a conflict, citations from other sections only) are kept with the draft.
 3. The draft (`MCD-001`, …) is saved as **ready** with its sources, the rules engine's fingerprint, a hash per AI-written section and of its Markdown. Contexta adds the deterministic parts itself under **From the rules engine**: capabilities, key facts, conflicts, assumptions, open questions, missing information, uncovered sections and sources.
-4. The **Product Manager and the supervisor** approve it: two different people, each once. Either may reject it with feedback. Only a draft that is ready, not superseded by a newer draft and **current** can be approved.
-5. The newest approved draft is the **active** version. Older approved versions are **superseded** and stay readable and exportable.
+4. A draft that isn't right is **fixed in place**: the PM or the supervisor selects entries and asks the AI to fix each one, with a note, or removes it; every other entry is kept exactly. A draft outdated by a merge is **updated**: only the sections whose items changed, and "In short", are rewritten. Each fix or update is the draft's next revision.
+5. The **Product Manager and the supervisor** approve its current revision: two different people, each once. A new revision clears the approvals of the earlier one. Only a draft that is ready and **current** can be approved. There is no Reject; drafts rejected before stay readable in the history.
+6. The newest approved draft is the **active** version. Older approved versions are **superseded** and stay readable and exportable.
 
-**Freshness** is computed on every read, never stored. A draft or version is current while the rules engine's fingerprint equals the one it recorded; otherwise it is outdated, with reasons such as "DB-001 v1 → v2", "API-007 added" or "BR-002 archived". Merging never regenerates AI text: the status changes at once, and a lead generates a new draft when needed. An outdated active version stays the active version and says so; Contexta never falls back to an older one.
+**Freshness** is computed on every read, never stored. A draft or version is current while the rules engine's fingerprint equals the one it recorded; otherwise it is outdated, with reasons such as "DB-001 v1 → v2", "API-007 added" or "BR-002 archived". Merging never regenerates AI text: the status changes at once, and a lead updates the open draft or generates the next main context when needed. An outdated active version stays the active version and says so; Contexta never falls back to an older one.
 
 Approvals are recorded for the "acting as" person. Without sign-in, Contexta can't verify that two different people approved; drafts, exports and the manifest say `identity: simulated`.
 

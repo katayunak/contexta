@@ -42,17 +42,16 @@ type Store interface {
 	SaveProductGuide(ctx context.Context, productID string, data []byte) error
 	GeneratedDrafts(ctx context.Context, productID string) ([]domain.GeneratedDraft, error)
 	GeneratedDraft(ctx context.Context, productID, id string) (domain.GeneratedDraft, error)
-	SaveGeneratedDraft(ctx context.Context, d domain.GeneratedDraft) error      // refuses to overwrite approved or generated drafts
-	RoleBatch(ctx context.Context, productID string) (*domain.RoleBatch, error) // nil before the first batch
-	SaveRoleBatch(ctx context.Context, productID string, b domain.RoleBatch) error
+	SaveGeneratedDraft(ctx context.Context, d domain.GeneratedDraft) error // refuses to overwrite approved or rejected drafts
 }
 
 // Service exposes Contexta's workflows. All writes are serialized through
 // one mutex so multi-file updates (item + contribution + event + main
 // context record) never interleave. AI calls happen outside the mutex,
 // between a snapshot and a re-check. Per product, one generation runs at a
-// time: generating marks a main-context generation in progress, roleWorkers
-// a role-instruction batch being worked on in the background.
+// time (generating): a main-context generation, update or fix, or the
+// generation or fix of one role's instructions. Nothing is generated in the
+// background.
 type Service struct {
 	store Store
 	gen   domain.MainContextGenerator
@@ -60,20 +59,10 @@ type Service struct {
 	mu    sync.Mutex
 	log   *slog.Logger
 
-	ai            *ai.Runner // nil while AI is off
-	aiRetryDelay  *time.Duration
-	rateLimitWait time.Duration // the longest wait before retrying a rate-limited role
-	generating    map[string]bool
-	roleWorkers   map[string]bool
-	roleCancel    map[string]context.CancelFunc // cancels the role generation in flight
-	idle          *sync.Cond                    // on mu: a generation ended, or shutdown started
-	nonLoopback   bool                          // the server listens beyond this machine
-
-	// Background work (role instructions) runs on bgCtx, which outlives
-	// requests and ends at Close.
-	bgCtx  context.Context
-	stopBg context.CancelFunc
-	bg     sync.WaitGroup
+	ai           *ai.Runner // nil while AI is off
+	aiRetryDelay *time.Duration
+	generating   map[string]bool
+	nonLoopback  bool // the server listens beyond this machine
 }
 
 type Option func(*Service)
@@ -95,12 +84,6 @@ func WithAIRetryDelay(d time.Duration) Option {
 	return func(s *Service) { s.aiRetryDelay = &d }
 }
 
-// WithRateLimitWait caps the wait before retrying a role whose generation
-// was rate limited (default and maximum: 120 s), for tests.
-func WithRateLimitWait(d time.Duration) Option {
-	return func(s *Service) { s.rateLimitWait = d }
-}
-
 // WithNonLoopbackListener tells the service that the server listens beyond
 // this machine, so no product may be made local-only.
 func WithNonLoopbackListener() Option {
@@ -115,49 +98,25 @@ func WithLogger(l *slog.Logger) Option {
 
 func NewService(store Store, opts ...Option) *Service {
 	s := &Service{
-		store:         store,
-		now:           func() time.Time { return time.Now().UTC() },
-		log:           slog.New(slog.NewTextHandler(io.Discard, nil)),
-		rateLimitWait: maxRateLimitWait,
-		generating:    map[string]bool{},
-		roleWorkers:   map[string]bool{},
-		roleCancel:    map[string]context.CancelFunc{},
+		store:      store,
+		now:        func() time.Time { return time.Now().UTC() },
+		log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+		generating: map[string]bool{},
 	}
-	s.idle = sync.NewCond(&s.mu)
-	s.bgCtx, s.stopBg = context.WithCancel(context.Background())
 	for _, opt := range opts {
 		opt(s)
 	}
 	if s.ai != nil && s.aiRetryDelay != nil {
 		s.ai.RetryDelay = *s.aiRetryDelay
 	}
-	if s.rateLimitWait > maxRateLimitWait {
-		s.rateLimitWait = maxRateLimitWait
-	}
 	return s
 }
-
-// Close stops background work: running role-instruction generations are
-// canceled, nothing partial is saved, and the roles they were working on
-// are generated again after a restart (see ResumeRoleInstructions). It
-// waits for the background goroutines to return.
-func (s *Service) Close() {
-	s.mu.Lock()
-	s.stopBg()
-	s.idle.Broadcast()
-	s.mu.Unlock()
-	s.bg.Wait()
-}
-
-// WaitForBackground waits until no role-instruction batch is being worked
-// on, for tests.
-func (s *Service) WaitForBackground() { s.bg.Wait() }
 
 // SystemActor is recorded for events Contexta performs on its own.
 const SystemActor = "contexta"
 
-// Check loads every product, its drafts and its role-instruction batch once
-// so data errors surface at startup, gives products without a guide file a
+// Check loads every product and its drafts once so data errors surface at
+// startup, gives products without a guide file a
 // copy of the base guide, and brings each main context up to date with its
 // approved items.
 func (s *Service) Check(ctx context.Context) error {
@@ -179,9 +138,6 @@ func (s *Service) Check(ctx context.Context) error {
 			return err
 		}
 		if _, err := s.store.GeneratedDrafts(ctx, p.ID); err != nil {
-			return err
-		}
-		if _, err := s.store.RoleBatch(ctx, p.ID); err != nil {
 			return err
 		}
 		if _, err := s.refreshMainContextLocked(ctx, snap.catalog, SystemActor, ""); err != nil {

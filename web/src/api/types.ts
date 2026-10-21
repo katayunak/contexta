@@ -118,10 +118,13 @@ export type ActivityKind =
   | 'generated_draft_created'
   | 'generation_failed'
   | 'generated_draft_approved'
-  | 'generated_draft_rejected'
+  | 'generated_draft_fixed'
+  | 'generated_draft_updated'
   | 'generated_document_approved'
-  | 'role_instructions_started'
-  | 'role_instructions_generated';
+  | 'role_instructions_generated'
+  // Recorded before fixes replaced Reject and role instructions were generated on request.
+  | 'generated_draft_rejected'
+  | 'role_instructions_started';
 
 export interface ActorRef {
   id: string;
@@ -515,10 +518,11 @@ export interface AIStatus {
 }
 
 export type DraftKind = 'main_context' | 'role_instructions';
+/** "rejected" only for drafts rejected before fixes replaced Reject. */
 export type DraftStatus = 'ready' | 'approved' | 'rejected';
-/** What people see for a draft (section 3 of the proposal). */
-export type DraftLabel = 'active' | 'superseded' | 'waiting_for_approval' | 'draft_outdated' | 'rejected';
-export type ApproverRole = 'product_manager' | 'supervisor' | 'role_member';
+/** What people see for a draft (docs/05, section 4); current and outdated are for role instructions. */
+export type DraftLabel = 'active' | 'superseded' | 'waiting_for_approval' | 'draft_outdated' | 'rejected' | 'current' | 'outdated';
+export type ApproverRole = 'product_manager' | 'supervisor';
 export type WarningKind = 'uncited_item' | 'unsupported_number' | 'unsupported_code' | 'conflict_side' | 'out_of_scope_citation';
 /** A main-context section ID, or "summary" for "In short". */
 export type DraftSectionId = SectionId | 'summary';
@@ -552,9 +556,45 @@ export interface Rejection {
 
 export interface DraftPermissions {
   canApprove: boolean;
-  canReject: boolean;
   /** Why the acting person can't approve, when they can't. */
   reason?: string;
+  /** The acting person may select entries to fix or remove. */
+  canFix: boolean;
+  fixReason?: string;
+  /** The acting person may update an outdated open main-context draft. */
+  canUpdate: boolean;
+  updateReason?: string;
+  /** Why entries can be removed but not fixed now (AI off, local-only, a generation running). */
+  aiReason?: string;
+  /** The acting person's approval would make the draft the active main context. */
+  activates?: boolean;
+}
+
+/** The data notice for Fix and Update: what would be sent, and its size. */
+export interface DataNotice {
+  provider: string;
+  model?: string;
+  update?: RequestSize;
+  /** A fix that keeps every entry; a real fix sends less. */
+  fix?: RequestSize;
+}
+
+export type RevisionKind = 'generated' | 'fix' | 'update';
+
+/** One revision of a draft: how it came about, what it changed and the approvals given to it. */
+export interface DraftRevision {
+  revision: number;
+  kind: RevisionKind;
+  at: string;
+  by: ActorRef;
+  /** The active version a new main context was built from. */
+  basedOn?: string;
+  sections: { id: DraftSectionId; title: string }[];
+  dropped: { id: DraftSectionId; title: string }[];
+  entries: { ref: string; action: 'fix' | 'remove' | 'rewrite'; note?: string; before: DraftParagraph }[];
+  generation?: DraftView['generation'];
+  approvals: Approval[];
+  current: boolean;
 }
 
 export interface ActiveVersion {
@@ -568,11 +608,12 @@ export interface ActiveVersion {
 
 export interface OpenDraft {
   draft: string;
+  revision: number;
   label: DraftLabel;
   freshness: Freshness;
+  /** Of the current revision. */
   approvals: Approval[];
   missing: MissingApprover[];
-  rejection?: Rejection;
   permissions: DraftPermissions;
 }
 
@@ -588,6 +629,10 @@ export interface GenerateStatus {
   items?: number;
   /** The size of the request Generate would send, for the data notice. */
   request?: RequestSize;
+  /** A new main context starts from the active version: what it keeps exactly and what the AI rewrites. */
+  basedOn?: string;
+  keep?: { id: DraftSectionId; title: string }[];
+  rewrite?: { id: DraftSectionId; title: string }[];
 }
 
 /** A request's size before it is sent: what Contexta can compute without the provider. */
@@ -617,6 +662,7 @@ export interface DraftSummary {
   id: string;
   kind: DraftKind;
   role?: string;
+  revision: number;
   status: DraftStatus;
   label: DraftLabel;
   active: boolean;
@@ -686,8 +732,14 @@ export interface DraftView extends DraftSummary {
   /** The part of markdown that Contexta wrote without AI. */
   rulesEngine: string;
   permissions: DraftPermissions;
+  /** The data notice for Fix and Update, when the acting person may do either with AI. */
+  notice?: DataNotice;
+  /** Oldest first. */
+  revisions: DraftRevision[];
   identity: 'simulated';
   identityNote: string;
+  /** Role instructions: what they are and who approves them. */
+  roleNote?: string;
 }
 
 export interface ActivityEvent {

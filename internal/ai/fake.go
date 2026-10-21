@@ -153,15 +153,21 @@ func Fail(kind Kind) *Error {
 func RateLimitedAfter(d time.Duration) *Error { return rateLimited(d, 429, "RESOURCE_EXHAUSTED") }
 
 // Echo answers a request without a model. For the main context, "In short"
-// says that no model wrote the draft, and each section repeats its items'
-// titles and summaries, citing them. For role instructions, see echoRole.
-// It reads the JSON document in the prompt.
+// says that no model wrote the draft, and each section to write repeats its
+// items' titles and summaries, citing them; kept sections are not written.
+// For role instructions, see echoRole. A fix repeats each entry to fix after
+// "Fixed by Contexta's fake provider:", with the same citations. It reads
+// the JSON document in the prompt.
 func Echo(req Request) (json.RawMessage, error) {
 	switch req.Task {
 	case MainContextPrompt:
 		return echoMainContext(req)
 	case RoleInstructionsPrompt:
 		return echoRole(req)
+	case MainContextFixPrompt:
+		return echoFix(req, maxParagraphChars)
+	case RoleInstructionsFixPrompt:
+		return echoFix(req, maxRoleEntryChars)
 	}
 	return nil, Internal("the fake provider has no answer for task " + req.Task)
 }
@@ -175,12 +181,25 @@ func echoMainContext(req Request) (json.RawMessage, error) {
 	if err := json.NewDecoder(strings.NewReader(doc)).Decode(&in); err != nil {
 		return nil, Internal("read the input document: " + err.Error())
 	}
-	var a answerJSON
+	type sectionJSON struct {
+		ID         string          `json:"id"`
+		Paragraphs []paragraphJSON `json:"paragraphs"`
+	}
+	var a struct {
+		Summary  []paragraphJSON `json:"summary"`
+		Sections []sectionJSON   `json:"sections,omitempty"`
+	}
 	for _, s := range in.Sections {
-		sec := struct {
-			ID         string          `json:"id"`
-			Paragraphs []paragraphJSON `json:"paragraphs"`
-		}{ID: s.ID}
+		if len(a.Summary) == 0 && len(s.Items) > 0 {
+			a.Summary = append(a.Summary, paragraphJSON{
+				Text:    "Written by Contexta's fake provider: each section repeats its items' titles and summaries. No model wrote this draft.",
+				Sources: []string{s.Items[0].ID},
+			})
+		}
+		if len(s.Keep) > 0 {
+			continue // already written
+		}
+		sec := sectionJSON{ID: s.ID}
 		for i, it := range s.Items {
 			text := fmt.Sprintf("%s (%s): %s", it.Title, it.ID, it.Summary)
 			if i < maxSectionParagraphs-1 || len(s.Items) <= maxSectionParagraphs {
@@ -198,15 +217,55 @@ func echoMainContext(req Request) (json.RawMessage, error) {
 			}
 		}
 		a.Sections = append(a.Sections, sec)
-		if len(a.Summary) == 0 && len(s.Items) > 0 {
-			a.Summary = append(a.Summary, paragraphJSON{
-				Text:    "Written by Contexta's fake provider: each section repeats its items' titles and summaries. No model wrote this draft.",
-				Sources: []string{s.Items[0].ID},
-			})
-		}
 	}
 	if len(a.Summary) == 0 {
 		return nil, Internal("the input document has no items")
+	}
+	data, err := json.Marshal(a)
+	if err != nil {
+		return nil, Internal("encode the echo answer: " + err.Error())
+	}
+	return data, nil
+}
+
+// echoFix answers a fix without a model: each entry to fix repeated after
+// "Fixed by Contexta's fake provider:", shortened to max, citing what it
+// cited. The reviewer's notes are not repeated.
+func echoFix(req Request, max int) (json.RawMessage, error) {
+	_, doc, ok := strings.Cut(req.Prompt, inputMarker)
+	if !ok {
+		return nil, Internal("the prompt has no input document")
+	}
+	var in struct {
+		Document fixDocument  `json:"document"`
+		Fix      []fixRequest `json:"fix"`
+	}
+	if err := json.NewDecoder(strings.NewReader(doc)).Decode(&in); err != nil {
+		return nil, Internal("read the input document: " + err.Error())
+	}
+	entries := map[string]fixEntry{}
+	for _, e := range in.Document.Summary {
+		entries[e.Ref] = e
+	}
+	for _, s := range in.Document.Sections {
+		for _, e := range s.Entries {
+			entries[e.Ref] = e
+		}
+	}
+	type entryJSON struct {
+		Ref     string   `json:"ref"`
+		Text    string   `json:"text"`
+		Sources []string `json:"sources"`
+	}
+	a := struct {
+		Entries []entryJSON `json:"entries"`
+	}{Entries: []entryJSON{}}
+	for _, f := range in.Fix {
+		e, ok := entries[f.Ref]
+		if !ok {
+			return nil, Internal("the document has no entry " + f.Ref)
+		}
+		a.Entries = append(a.Entries, entryJSON{Ref: f.Ref, Text: shorten("Fixed by Contexta's fake provider: "+e.Text, max), Sources: e.Sources})
 	}
 	data, err := json.Marshal(a)
 	if err != nil {

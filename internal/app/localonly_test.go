@@ -34,19 +34,21 @@ func TestLocalOnlyProductsAreNeverSentToAProvider(t *testing.T) {
 		t.Fatalf("leads see why they can't generate: %+v", g)
 	}
 
-	// Approving a main context generated before the change starts no role
-	// instructions.
-	approve(t, f.svc, "maya", d.ID)
-	active := approve(t, f.svc, "marcus", d.ID)
-	if ri := active.RoleInstructions; ri == nil || ri.Started || !strings.Contains(ri.Reason, localOnlyReason) {
-		t.Fatalf("no role instructions for a local-only product: %+v", ri)
-	}
-	_, err = f.svc.RetryRoleInstructions(ctx, "maya", "bill")
+	// A main context generated before the change can be fixed only by
+	// removing entries, and its role instructions can't be generated.
+	_, err = f.svc.FixDraft(ctx, "maya", "bill", d.ID, app.FixInput{Revision: 1, Entries: []app.FixEntryInput{{Ref: "backend.1", Action: domain.EntryFix, Note: "Shorter."}}})
 	requireErr(t, err, domain.ErrConflict)
-	if err := f.svc.ResumeRoleInstructions(ctx); err != nil {
-		t.Fatal(err)
+	if p := mainContextFor(t, f.svc, "maya").OpenDraft.Permissions; !p.CanFix || !strings.Contains(p.AIReason, "local-only") {
+		t.Fatalf("leads see that they can only remove entries: %+v", p)
 	}
-	f.svc.WaitForBackground()
+	approve(t, f.svc, "maya", d.ID)
+	approve(t, f.svc, "marcus", d.ID)
+	_, err = f.svc.GenerateRoleInstructions(ctx, "daniel", "bill", "backend-developer")
+	requireErr(t, err, domain.ErrConflict)
+	if row := roleRow(t, instructionsView(t, f.svc, "daniel"), "backend-developer"); row.Generate.Allowed || !strings.Contains(row.Generate.Reason, "local-only") ||
+		row.Status != domain.RoleNone || !strings.Contains(row.Note, localOnlyReason) {
+		t.Fatalf("no role instructions for a local-only product: %+v", row)
+	}
 	if got := len(f.fake.Completions()); got != sent {
 		t.Fatalf("nothing is sent to the provider once the product is local-only: %d requests, want %d", got, sent)
 	}

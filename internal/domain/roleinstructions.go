@@ -2,15 +2,16 @@ package domain
 
 import (
 	"fmt"
-	"time"
+	"strings"
 )
 
 // Role instructions are a short instruction file for a coding agent working
 // for one role. They are derived from the active main context and the
-// role's scope (see RoleScope), generated automatically when a main context
-// becomes active, and published without approval. They are current exactly
-// while the main context they were built from is the active one. See
-// docs/04-ai-main-context.md, section 6.
+// role's scope (see RoleScope), generated when a role's member or its
+// team's supervisor asks, one draft per role per active main context, and
+// approved by the team's supervisor. They are current exactly while the
+// main context they were built from is the active one. See
+// docs/05-one-draft-teams-role-scope.md, sections 4 and 5.
 
 // The sections of role instructions that the AI writes. A role-instructions
 // answer is a DraftAnswer without "In short" whose sections use these IDs.
@@ -114,13 +115,30 @@ func RoleInstructionsFreshness(d GeneratedDraft, active *GeneratedDraft) Freshne
 	return Freshness{Reasons: []string{fmt.Sprintf("Built from %s; %s is now the active main context", built, active.ID)}}
 }
 
-// RoleInstructionsLabel labels a role-instructions draft: current or
-// outdated.
-func RoleInstructionsLabel(f Freshness) DraftLabel {
-	if f.Current {
+// RoleDraftLabel labels a role-instructions draft: an approved draft is
+// current while built from the active main context and outdated
+// otherwise; a ready draft waits for approval while it is current, and is
+// outdated (it can never be approved) otherwise.
+func RoleDraftLabel(d GeneratedDraft, f Freshness) DraftLabel {
+	switch {
+	case !f.Current:
+		return LabelOutdated
+	case d.Status == DraftApproved:
 		return LabelCurrent
 	}
-	return LabelOutdated
+	return LabelWaitingForApproval
+}
+
+// CheckRoleApprovable returns why role instructions cannot be approved now,
+// or nil: they must be ready and built from the active main context.
+func CheckRoleApprovable(d GeneratedDraft, f Freshness) error {
+	switch {
+	case d.Status == DraftApproved:
+		return conflict("%s is already approved", d.ID)
+	case !f.Current:
+		return conflict("%s is outdated (%s); generate instructions for the active main context instead", d.ID, strings.Join(f.Reasons, "; "))
+	}
+	return nil
 }
 
 // BuiltFrom returns the main-context draft the role instructions were built
@@ -132,146 +150,74 @@ func (d GeneratedDraft) BuiltFrom() string {
 	return d.Inputs.MainContext.Draft
 }
 
-// RoleBatchStatus is one role's state in the latest role-instruction batch.
-type RoleBatchStatus string
-
-const (
-	RoleBatchPending   RoleBatchStatus = "pending"
-	RoleBatchGenerated RoleBatchStatus = "generated"
-	RoleBatchFailed    RoleBatchStatus = "failed"
-)
-
-func (s RoleBatchStatus) Valid() bool {
-	return s == RoleBatchPending || s == RoleBatchGenerated || s == RoleBatchFailed
-}
-
-// RoleBatchEntry is one role of a batch: pending until it is generated or
-// fails. Kind is the failure kind; Draft the generated RID.
-type RoleBatchEntry struct {
-	Role   string
-	Status RoleBatchStatus
-	Kind   string
-	Draft  string
-	At     *time.Time
-}
-
-// RoleBatch is the latest role-instruction generation of a product: the
-// main context whose activation (or a retry) started it and each role's
-// state. It is authoritative for "Generating…" and "Failed"; the RID files
-// are authoritative for content.
-type RoleBatch struct {
-	MainContextDraft string
-	StartedAt        time.Time
-	StartedBy        string
-	Roles            []RoleBatchEntry
-}
-
-// Entry returns the role's entry.
-func (b RoleBatch) Entry(role string) (RoleBatchEntry, bool) {
-	for _, e := range b.Roles {
-		if e.Role == role {
-			return e, true
-		}
-	}
-	return RoleBatchEntry{}, false
-}
-
-// Set replaces the role's entry, or adds it.
-func (b *RoleBatch) Set(e RoleBatchEntry) {
-	for i := range b.Roles {
-		if b.Roles[i].Role == e.Role {
-			b.Roles[i] = e
-			return
-		}
-	}
-	b.Roles = append(b.Roles, e)
-}
-
-// Pending lists the roles still to generate, in batch order.
-func (b RoleBatch) Pending() []string {
-	var out []string
-	for _, e := range b.Roles {
-		if e.Status == RoleBatchPending {
-			out = append(out, e.Role)
-		}
-	}
-	return out
-}
-
-// Count returns how many roles have the status.
-func (b RoleBatch) Count(st RoleBatchStatus) int {
-	n := 0
-	for _, e := range b.Roles {
-		if e.Status == st {
-			n++
-		}
-	}
-	return n
-}
-
-// Validate checks a stored batch.
-func (b RoleBatch) Validate() error {
-	var errs ValidationError
-	if !ValidItemID(b.MainContextDraft) {
-		errs.Add("mainContextDraft", "must be a main-context draft ID")
-	}
-	seen := map[string]bool{}
-	for i, e := range b.Roles {
-		field := fmt.Sprintf("roles[%d]", i)
-		switch {
-		case !ValidSlug(e.Role) || seen[e.Role]:
-			errs.Addf(field, "role %q is invalid or repeated", e.Role)
-		case !e.Status.Valid():
-			errs.Addf(field, "status %q is invalid", e.Status)
-		case e.Status == RoleBatchGenerated && !ValidItemID(e.Draft):
-			errs.Add(field, "a generated role needs its draft")
-		case e.Status == RoleBatchFailed && e.Kind == "":
-			errs.Add(field, "a failed role needs its failure kind")
-		}
-		seen[e.Role] = true
-	}
-	return errs.OrNil()
-}
-
-// RoleStatus is what people see for one role's instructions (section 3 of
+// RoleStatus is what people see for one role's instructions (section 4 of
 // the proposal).
 type RoleStatus string
 
 const (
-	RoleCurrent    RoleStatus = "current"    // built from the active main context
-	RoleGenerating RoleStatus = "generating" // being generated for the active main context
-	RoleFailed     RoleStatus = "failed"     // the generation for the active main context failed
-	RoleOutdated   RoleStatus = "outdated"   // built from an earlier main context, and not being generated
-	RoleNoContext  RoleStatus = "no_context" // the role has no approved context, so nothing is generated
-	RoleNone       RoleStatus = "none"       // no main context is active, or nothing was generated yet: the rules-engine view
+	// RoleNone: no main context is active, or AI is off and nothing was
+	// approved: the rules-engine view.
+	RoleNone RoleStatus = "none"
+	// RoleNoContext: the role has no approved context (R is empty).
+	RoleNoContext RoleStatus = "no_context"
+	// RoleNewMainContext: the active main context has no draft for the
+	// role, and none was approved before: Generate.
+	RoleNewMainContext RoleStatus = "new_main_context"
+	// RoleWaitingForApproval: the draft for the active main context waits
+	// for the team's supervisor.
+	RoleWaitingForApproval RoleStatus = "waiting_for_approval"
+	// RoleApprovedCurrent: approved and built from the active main context.
+	RoleApprovedCurrent RoleStatus = "approved_current"
+	// RoleApprovedOutdated: the newest approved instructions were built from
+	// an earlier main context, and the active one has no draft yet:
+	// Generate.
+	RoleApprovedOutdated RoleStatus = "approved_outdated"
 )
 
 // RoleStateInput is what deciding a role's status needs.
 type RoleStateInput struct {
-	Role       string
 	HasContext bool            // the role's context (R) is not empty
 	Active     *GeneratedDraft // the active main context, if any
 	History    DocumentHistory // the role's instructions, newest first
-	Batch      *RoleBatch      // the latest batch, if any
-	AIEnabled  bool
+	AIEnabled  bool            // AI is on and the product isn't local-only
 }
 
-// RoleState is one role's status with the documents it refers to.
+// RoleState is one role's status with the drafts it refers to.
 type RoleState struct {
-	Status  RoleStatus
-	Current *GeneratedDraft // built from the active main context
-	Latest  *GeneratedDraft // the newest instructions, whatever they were built from
-	Failure string          // the failure kind, when failed
+	Status RoleStatus
+	// Draft is the role's draft for the active main context, waiting for
+	// approval or approved.
+	Draft *GeneratedDraft
+	// Approved is the newest approved instructions, whatever main context
+	// they were built from.
+	Approved *GeneratedDraft
+	// Latest is the newest draft.
+	Latest *GeneratedDraft
 }
 
-// RoleInstructionsState decides a role's status. Current instructions win;
-// otherwise the batch for the active main context says whether the role is
-// being generated (only while AI is on) or failed; older instructions are
-// outdated. Without an active main context there is nothing to build from.
+// Current returns the approved instructions built from the active main
+// context: the ones exported.
+func (st RoleState) Current() (GeneratedDraft, bool) {
+	if st.Status == RoleApprovedCurrent && st.Draft != nil {
+		return *st.Draft, true
+	}
+	return GeneratedDraft{}, false
+}
+
+// RoleInstructionsState decides a role's status. Without context or an
+// active main context there is nothing to build from. Otherwise the role's
+// draft for the active main context decides; without one, older approved
+// instructions are outdated, and the role can generate while AI is on.
 func RoleInstructionsState(in RoleStateInput) RoleState {
 	var st RoleState
 	if d, ok := in.History.Newest(); ok {
 		st.Latest = &d
+	}
+	for _, d := range in.History {
+		if d.Status == DraftApproved {
+			st.Approved = &d
+			break
+		}
 	}
 	switch {
 	case !in.HasContext:
@@ -281,27 +227,20 @@ func RoleInstructionsState(in RoleStateInput) RoleState {
 		st.Status = RoleNone
 		return st
 	}
-	for _, d := range in.History {
-		if d.BuiltFrom() == in.Active.ID {
-			st.Status, st.Current = RoleCurrent, &d
-			return st
+	if d, ok := in.History.BuiltFrom(in.Active.ID); ok {
+		st.Draft = &d
+		st.Status = RoleWaitingForApproval
+		if d.Status == DraftApproved {
+			st.Status = RoleApprovedCurrent
 		}
+		return st
 	}
-	if b := in.Batch; b != nil && b.MainContextDraft == in.Active.ID {
-		if e, ok := b.Entry(in.Role); ok {
-			switch {
-			case e.Status == RoleBatchPending && in.AIEnabled:
-				st.Status = RoleGenerating
-				return st
-			case e.Status == RoleBatchFailed:
-				st.Status, st.Failure = RoleFailed, e.Kind
-				return st
-			}
-		}
-	}
-	if st.Latest != nil {
-		st.Status = RoleOutdated
-	} else {
+	switch {
+	case st.Approved != nil:
+		st.Status = RoleApprovedOutdated
+	case in.AIEnabled:
+		st.Status = RoleNewMainContext
+	default:
 		st.Status = RoleNone
 	}
 	return st

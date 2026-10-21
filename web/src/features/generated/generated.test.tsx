@@ -147,16 +147,6 @@ describe('main context: approved AI document and rules-engine view', () => {
       label: 'Draft outdated',
       detail: 'BR-002 v3 → v4',
     },
-    {
-      name: 'rejected',
-      draft: openDraft({
-        label: 'rejected',
-        missing: [],
-        rejection: { person: actors.marcus!, at: '2026-10-17T09:00:00Z', feedback: 'The QA section picks a side in the conflict.' },
-      }),
-      label: 'Rejected',
-      detail: 'Marcus Lee: The QA section picks a side in the conflict.',
-    },
   ])('labels the newest draft when it is $name', async ({ draft, label, detail }) => {
     mockApi({
       ...baseRoutes(),
@@ -380,7 +370,7 @@ describe('draft page', () => {
       approvals: [approvals.supervisor],
       missing: [missingApprovers.pm],
       canApprove: false,
-      permissions: { canApprove: false, canReject: true, reason: "You already approved MCD-002; it needs another person's approval." },
+      permissions: { canApprove: false, canFix: true, canUpdate: false, reason: "You already approved MCD-002; it needs another person's approval." },
     });
     const api = mockApi(draftRoutes(draftView(), { 'POST /api/products/bill/generated/MCD-002/approve': () => ({ body: after }) }));
     const { user } = renderApp('/p/bill/generated/MCD-002', 'marcus-lee');
@@ -398,6 +388,7 @@ describe('draft page', () => {
 
     expect(await screen.findByText('Approved MCD-002 (1 of 2). It needs one more approval.')).toBeInTheDocument();
     expect(api.callsTo('POST', '/api/products/bill/generated/MCD-002/approve')[0]!.actor).toBe('marcus-lee');
+    expect(api.callsTo('POST', '/api/products/bill/generated/MCD-002/approve')[0]!.body).toEqual({ revision: 1 });
     expect(panel).toHaveTextContent('Engineering Manager ✓ Marcus Lee');
     expect(panel).toHaveTextContent('Product Manager: waiting (Maya Chen)');
     expect(within(panel).getByRole('button', { name: 'Approve' })).toBeDisabled();
@@ -422,9 +413,9 @@ describe('draft page', () => {
       label: 'draft_outdated',
       freshness: { current: false, reasons: ['BR-002 v3 → v4'] },
       approvable: false,
-      notApprovable: 'MCD-002 is outdated (BR-002 v3 → v4); generate a new draft.',
+      notApprovable: 'MCD-002 is outdated (BR-002 v3 → v4); update it first.',
       canApprove: false,
-      permissions: { canApprove: false, canReject: true, reason: 'MCD-002 is outdated (BR-002 v3 → v4); generate a new draft.' },
+      permissions: { canApprove: false, canFix: false, canUpdate: true, reason: 'MCD-002 is outdated (BR-002 v3 → v4); update it first.' },
     });
     const api = mockApi(draftRoutes(outdated));
     renderApp('/p/bill/generated/MCD-002', 'maya-chen');
@@ -432,21 +423,28 @@ describe('draft page', () => {
     const panel = await screen.findByRole('region', { name: 'Approvals' });
     expect(within(pageHeader()).getByText('Draft outdated')).toBeInTheDocument();
     expect(within(pageHeader()).getByText('Outdated')).toBeInTheDocument();
-    expect(document.body).toHaveTextContent('Outdated: BR-002 v3 → v4. Generate a new draft from the current context.');
-    expect(panel).toHaveTextContent("Can't be approved: MCD-002 is outdated (BR-002 v3 → v4); generate a new draft.");
+    expect(document.body).toHaveTextContent('Outdated: BR-002 v3 → v4. The Product Manager or the Engineering Manager can update it from the current context.');
+    expect(panel).toHaveTextContent("Can't be approved: MCD-002 is outdated (BR-002 v3 → v4); update it first.");
     expect(within(panel).getByRole('button', { name: 'Approve' })).toBeDisabled();
     expect(api.callsTo('POST', '/api/products/bill/generated/MCD-002/approve')).toHaveLength(0);
   });
 
-  it('offers no decision to people who may not approve or reject', async () => {
-    mockApi(draftRoutes(draftView({ canApprove: false, permissions: { canApprove: false, canReject: false, reason: 'Only the Product Manager and the Engineering Manager approve the main context.' } })));
+  it('offers no decision to people who may not approve or fix', async () => {
+    mockApi(
+      draftRoutes(
+        draftView({
+          canApprove: false,
+          permissions: { canApprove: false, canFix: false, canUpdate: false, reason: 'Only the Product Manager and the Engineering Manager approve the main context.' },
+        }),
+      ),
+    );
     renderApp('/p/bill/generated/MCD-002', 'daniel-okafor');
     const panel = await screen.findByRole('region', { name: 'Approvals' });
     expect(within(panel).queryByRole('button')).not.toBeInTheDocument();
     expect(panel).toHaveTextContent('Only the Product Manager and the Engineering Manager approve the main context.');
   });
 
-  it('rejects only with feedback', async () => {
+  it('shows a draft rejected before fixes replaced Reject, with no decision left', async () => {
     const rejected = draftView({
       status: 'rejected',
       label: 'rejected',
@@ -454,24 +452,16 @@ describe('draft page', () => {
       approvable: false,
       canApprove: false,
       rejection: { person: actors.maya!, at: '2026-10-17T09:00:00Z', feedback: 'QA picks a side in the conflict.' },
-      permissions: { canApprove: false, canReject: false, reason: 'MCD-002 was rejected and can\'t be approved.' },
+      permissions: { canApprove: false, canFix: false, canUpdate: false, reason: "MCD-002 was rejected and can't be approved." },
     });
-    const api = mockApi(draftRoutes(draftView(), { 'POST /api/products/bill/generated/MCD-002/reject': () => ({ body: rejected }) }));
-    const { user } = renderApp('/p/bill/generated/MCD-002', 'maya-chen');
+    mockApi(draftRoutes(rejected));
+    renderApp('/p/bill/generated/MCD-002', 'maya-chen');
 
     const panel = await screen.findByRole('region', { name: 'Approvals' });
-    await user.click(within(panel).getByRole('button', { name: 'Reject' }));
-    await user.click(within(panel).getByRole('button', { name: 'Reject draft' }));
-    expect(within(panel).getByText('Write feedback before rejecting the draft.')).toBeInTheDocument();
-    expect(api.callsTo('POST', '/api/products/bill/generated/MCD-002/reject')).toHaveLength(0);
-
-    await user.type(within(panel).getByRole('textbox', { name: /Feedback/ }), 'QA picks a side in the conflict.');
-    await user.click(within(panel).getByRole('button', { name: 'Reject draft' }));
-    expect(await screen.findByText('Rejected MCD-002.')).toBeInTheDocument();
-    expect(api.callsTo('POST', '/api/products/bill/generated/MCD-002/reject')[0]!.body).toEqual({ feedback: 'QA picks a side in the conflict.' });
     expect(document.body).toHaveTextContent('Rejected by Maya Chen');
     expect(document.body).toHaveTextContent('QA picks a side in the conflict.');
-    expect(within(panel).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reject/ })).not.toBeInTheDocument();
   });
 
   it('labels a superseded version and downloads it as approved', async () => {

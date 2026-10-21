@@ -9,10 +9,6 @@ import (
 	"contexta/internal/domain"
 )
 
-// SourceAIGenerated marks an export of role instructions: AI-written from
-// the approved main context and published without a person reviewing them.
-const SourceAIGenerated = "ai-generated"
-
 // RoleInstructionsDraftInput is everything role instructions are rendered
 // from: the state the request was built from and the checked answer.
 type RoleInstructionsDraftInput struct {
@@ -22,12 +18,16 @@ type RoleInstructionsDraftInput struct {
 	Sections    []domain.SectionHash  // the relevant sections (S) of that version
 	Sources     []domain.DraftSource  // R, N, D and the items cited in S, with their scope
 	Answer      domain.DraftAnswer
-	Generation  domain.GenerationInfo
+	Generation  domain.GenerationInfo // the latest revision written with AI
 	People      map[string]domain.Person
+	// Approver names who approves the role's instructions: its team's
+	// supervisor, e.g. "Engineering Manager".
+	Approver string
+	Revision int // the draft's revision; 0 or 1 for the first
 }
 
 // RoleInstructionsDraft renders role instructions as the Markdown that is
-// stored and exported unchanged. The AI wrote the entries of the six
+// reviewed and, once approved, exported unchanged. The AI wrote the entries of the six
 // sections; everything under "From the rules engine" (the findings with
 // owners, the fixed rule for missing information and the sources) is written
 // by Contexta.
@@ -44,11 +44,18 @@ func RoleInstructionsDraft(in RoleInstructionsDraftInput) string {
 	w := func(format string, args ...any) { fmt.Fprintf(&b, format, args...) }
 	g := in.Generation
 	w("# %s: %s instructions\n\n", inline(p.Name), inline(sc.Role.Name))
-	w("> **AI-written from the approved main context %s; not reviewed by a person.** ", in.MainContext.ID)
+	approver := in.Approver
+	if approver == "" {
+		approver = "role's team supervisor"
+	}
+	w("> **AI-written from the approved main context %s; approved by the %s before it is exported.** ", in.MainContext.ID, inline(approver))
 	w("%s / %s wrote the entries below with the prompt %s, from %d approved, merged %s selected for this role. ",
 		g.Provider, g.ModelVersion, g.PromptVersion, len(in.Sources), pluralWord(len(in.Sources), "item", "items"))
-	w("Regenerated automatically when a new main context becomes active. Each entry ends with the items it comes from. ")
-	w("Parts marked **%s** were written by Contexta without AI. The frontmatter says whether these instructions are current.\n\n", RulesEngineMarker)
+	if in.Revision > 1 {
+		w("This is revision %d: entries nobody asked to change are kept exactly as they were. ", in.Revision)
+	}
+	w("Each entry ends with the items it comes from. ")
+	w("Parts marked **%s** were written by Contexta without AI. The frontmatter says who approved these instructions and whether they are current.\n\n", RulesEngineMarker)
 
 	for _, s := range in.Answer.Sections {
 		title, _ := domain.RoleInstructionSectionTitle(s.ID)
@@ -105,10 +112,10 @@ func scopeLabel(scope string) string {
 	return scope
 }
 
-// RoleDocumentInput is generated role instructions to export.
+// RoleDocumentInput is approved role instructions to export.
 type RoleDocumentInput struct {
 	Product domain.Product
-	Draft   domain.GeneratedDraft // role instructions, as generated
+	Draft   domain.GeneratedDraft // approved role instructions
 	// Freshness is the draft's own: current while it was built from the
 	// active main context.
 	Freshness domain.Freshness
@@ -117,22 +124,32 @@ type RoleDocumentInput struct {
 	ExportedAt           time.Time
 }
 
-// GeneratedRoleInstructions exports role instructions: frontmatter saying
-// they were AI-written from the approved main context and not reviewed by a
-// person, warnings when they or the main context are outdated, then their
-// Markdown exactly as generated.
-func GeneratedRoleInstructions(in RoleDocumentInput) ([]byte, error) {
+// RoleApproval is the approval of role instructions' current revision, as
+// exported: who, in which capacity and when.
+func RoleApproval(d domain.GeneratedDraft) (person, as string, at time.Time, ok bool) {
+	for _, a := range d.CurrentApprovals() {
+		return a.PersonID, approverKey(a.As), a.At.UTC(), true
+	}
+	return "", "", time.Time{}, false
+}
+
+// ApprovedRoleInstructions exports approved role instructions: frontmatter
+// saying they were AI-written from the approved main context and who
+// approved them, warnings when they or the main context are outdated, then
+// their Markdown exactly as approved.
+func ApprovedRoleInstructions(in RoleDocumentInput) ([]byte, error) {
 	d := in.Draft
-	if d.Kind != domain.DraftRoleInstructions || d.Status != domain.DraftGenerated || d.Inputs.MainContext == nil {
-		return nil, fmt.Errorf("export %s: only generated role instructions are exported as such", d.ID)
+	person, as, at, approved := RoleApproval(d)
+	if d.Kind != domain.DraftRoleInstructions || d.Status != domain.DraftApproved || d.Inputs.MainContext == nil || !approved {
+		return nil, fmt.Errorf("export %s: only approved role instructions are exported", d.ID)
 	}
 	mc := d.Inputs.MainContext
-	reviewed := false
 	role, reads, deps := recordedGroups(d)
 	sections := []sectionHash{}
 	for _, h := range d.Inputs.MainContextSections {
 		sections = append(sections, sectionHash{ID: string(h.ID), Hash: h.Hash})
 	}
+	approvedAt := d.ApprovedAt.UTC()
 
 	var b bytes.Buffer
 	if err := writeFrontmatter(&b, frontmatter{
@@ -140,14 +157,16 @@ func GeneratedRoleInstructions(in RoleDocumentInput) ([]byte, error) {
 		Format:                     Format,
 		Product:                    in.Product.ID,
 		Role:                       d.Role,
-		Source:                     SourceAIGenerated,
+		Source:                     SourceAIApproved,
 		Draft:                      d.ID,
-		Reviewed:                   &reviewed,
+		Revision:                   d.Revision,
 		GeneratedFrom:              mc.Draft,
 		Freshness:                  freshnessText(in.Freshness),
 		OutdatedReasons:            in.Freshness.Reasons,
 		MainContextFreshness:       freshnessText(in.MainContextFreshness),
 		MainContextOutdatedReasons: in.MainContextFreshness.Reasons,
+		ApprovedBy:                 &approvalRef{Person: person, As: as, At: at},
+		ApprovedAt:                 &approvedAt,
 		Identity:                   IdentitySimulated,
 		ContentHash:                d.ContentHash,
 		MainContext:                &mainContextRef{Draft: mc.Draft, ContentHash: mc.ContentHash, SourceFingerprint: mc.SourceFingerprint},

@@ -64,6 +64,15 @@ func (h *handler) decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	return h.decodeLimit(w, r, v, maxBodyBytes)
 }
 
+// decodeOptional is decode for an optional body: an empty body leaves v
+// unchanged.
+func (h *handler) decodeOptional(w http.ResponseWriter, r *http.Request, v any) bool {
+	if r.ContentLength == 0 && r.Header.Get("Content-Type") == "" {
+		return true
+	}
+	return h.decode(w, r, v)
+}
+
 // decodeLimit is decode with a different size limit, in bytes.
 func (h *handler) decodeLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {

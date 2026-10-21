@@ -41,13 +41,17 @@ const (
 	ActivityDraftCreated     ActivityKind = "generated_draft_created"
 	ActivityGenerationFailed ActivityKind = "generation_failed"
 	ActivityDraftApproved    ActivityKind = "generated_draft_approved" // one per approval
-	ActivityDraftRejected    ActivityKind = "generated_draft_rejected"
+	ActivityDraftFixed       ActivityKind = "generated_draft_fixed"    // a revision fixing or removing selected entries
+	ActivityDraftUpdated     ActivityKind = "generated_draft_updated"  // a revision rewriting the sections whose sources changed
 	ActivityDocumentApproved ActivityKind = "generated_document_approved"
+	// ActivityRoleInstructionsGenerated is one role's draft, generated when
+	// a member or the team's supervisor asked.
+	ActivityRoleInstructionsGenerated ActivityKind = "role_instructions_generated"
 
-	// Role instructions, generated automatically when a main context
-	// becomes active.
-	ActivityRoleInstructionsStarted   ActivityKind = "role_instructions_started"   // one per batch
-	ActivityRoleInstructionsGenerated ActivityKind = "role_instructions_generated" // one per role
+	// Kept for events recorded before fixes replaced Reject and role
+	// instructions were generated in the background.
+	ActivityDraftRejected           ActivityKind = "generated_draft_rejected"
+	ActivityRoleInstructionsStarted ActivityKind = "role_instructions_started"
 )
 
 // ActivityEvent records something that happened in a product.

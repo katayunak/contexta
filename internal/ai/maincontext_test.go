@@ -172,7 +172,7 @@ func TestCheckRejectsInvalidAnswers(t *testing.T) {
 		{"trailing data", validAnswer + `{}`, "does not match the expected format"},
 		{"empty summary", answer("", section("business_rules", ok), section("backend", p("A.", "API-001"))), "In short has no paragraphs."},
 		{"missing section", answer(ok, section("business_rules", ok)), "Section backend is missing."},
-		{"unknown section", answer(ok, section("business_rules", ok), section("backend", ok), section("qa_acceptance", ok)), "Section qa_acceptance is not one of the sections sent."},
+		{"unknown section", answer(ok, section("business_rules", ok), section("backend", ok), section("qa_acceptance", ok)), "Section qa_acceptance is not one of the sections to write."},
 		{"repeated section", answer(ok, section("business_rules", ok), section("backend", ok), section("backend", ok)), "Section backend appears more than once."},
 		{"empty section", answer(ok, section("business_rules", ok), section("backend", "")), "Section backend has no paragraphs."},
 		{"uncited paragraph", both(p("Text.")), "Section backend, paragraph 1 cites no items."},
@@ -181,7 +181,7 @@ func TestCheckRejectsInvalidAnswers(t *testing.T) {
 		{"deprecated citation", both(p("Text.", "DEP-001")), "cites DEP-001, which is not one of the items sent."},
 		{"unknown mention", both(p("See BR-777.", "API-001")), "Section backend, paragraph 1 mentions BR-777, which is not one of the items sent."},
 		{"garbage citation", both(p("Text.", "<script>alert(1)</script>")), "cites an invalid ID"},
-		{"garbage section", answer(ok, section("business_rules", ok), section("backend", ok), section("<b>evil</b>", ok)), "Section with an invalid ID is not one of the sections sent."},
+		{"garbage section", answer(ok, section("business_rules", ok), section("backend", ok), section("<b>evil</b>", ok)), "Section with an invalid ID is not one of the sections to write."},
 		{"too long", both(p(long, "API-001")), "is longer than 1500 characters"},
 		{"too many paragraphs", both(many), "Section backend has 13 paragraphs; at most 12 are allowed."},
 	}

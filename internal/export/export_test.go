@@ -145,12 +145,12 @@ func TestMainContextExportIsTheLabelledRulesEngineView(t *testing.T) {
 	fm, body := split(t, data)
 
 	requireValue(t, fm, "contexta", "main-context")
-	requireValue(t, fm, "format", 1)
+	requireValue(t, fm, "format", 2)
 	requireValue(t, fm, "product", "bill")
 	requireValue(t, fm, "source", "rules-engine")
 	requireValue(t, fm, "freshness", "current")
 	requireValue(t, fm, "identity", "simulated")
-	requireValue(t, fm, "revision", 3)
+	requireValue(t, fm, "source_revision", 3)
 	requireValue(t, fm, "source_fingerprint", mc.Fingerprint)
 	requireValue(t, fm, "written_by", "rules-engine / deterministic-v1")
 	if reasons, ok := fm["outdated_reasons"].([]any); !ok || len(reasons) != 0 {

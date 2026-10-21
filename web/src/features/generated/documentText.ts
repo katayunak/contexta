@@ -24,13 +24,15 @@ export const draftKindLabel: Record<DraftKind, string> = {
   role_instructions: 'Role-instructions draft',
 };
 
-/** What people see for a draft (section 3 of docs/04-ai-main-context.md). */
+/** What people see for a draft (section 4 of docs/05-one-draft-teams-role-scope.md). */
 export const draftLabelText: Record<DraftLabel, string> = {
   active: 'Active',
   superseded: 'Superseded',
   waiting_for_approval: 'Waiting for approval',
   draft_outdated: 'Draft outdated',
   rejected: 'Rejected',
+  current: 'Current',
+  outdated: 'Outdated',
 };
 
 export const draftLabelTone: Record<DraftLabel, Tone> = {
@@ -39,6 +41,8 @@ export const draftLabelTone: Record<DraftLabel, Tone> = {
   waiting_for_approval: 'info',
   draft_outdated: 'warn',
   rejected: 'danger',
+  current: 'ok',
+  outdated: 'warn',
 };
 
 export const draftStatusLabel: Record<DraftStatus, string> = {
@@ -91,15 +95,13 @@ export function approvalProgress(approvals: Approval[], missing: MissingApprover
   return `${approvals.length} of ${requiredApprovals}: ${parts.join('; ')}`;
 }
 
-/** The detail after an open draft's label: approvals, outdated reasons, or the rejection. */
+/** The detail after an open draft's label: approvals, or the outdated reasons. */
 export function openDraftDetail(d: OpenDraft): string {
   switch (d.label) {
     case 'waiting_for_approval':
       return approvalProgress(d.approvals, d.missing);
     case 'draft_outdated':
       return d.freshness.reasons.join('; ');
-    case 'rejected':
-      return d.rejection ? `${d.rejection.person.name}: ${d.rejection.feedback}` : '';
     default:
       return '';
   }

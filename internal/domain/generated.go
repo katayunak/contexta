@@ -10,15 +10,19 @@ import (
 	"time"
 )
 
-// Generated documents are written by an AI provider from approved context.
-// Each generation result is one immutable draft. A main-context draft is
-// approved by people, which turns it into a version; the newest approved
-// version is the active main context. Role instructions are derived from the
-// active main context and need no approval: they are stored once, as
-// generated, and are current while the main context they were built from is
-// active. What a draft is (active, superseded, current, approvable) is always
-// derived from the stored drafts and the current catalog, never stored. See
-// docs/04-ai-main-context.md.
+// Generated documents are written by an AI provider from approved context
+// and approved by people. Each document has at most one open draft: the
+// main context one at a time, a role's instructions one per active main
+// context. A draft that isn't right is fixed in place: its next revision
+// keeps every entry the reviewer didn't select exactly as it was, and the
+// approvals of earlier revisions no longer count. A main-context draft is
+// approved by the Product Manager and the Engineering Manager, which turns
+// it into a version; the newest approved version is the active main
+// context. A role's instructions are approved by its team's supervisor and
+// are current while the main context they were built from is active. What
+// a draft is (active, superseded, current, approvable) is always derived
+// from the stored drafts and the current catalog, never stored. See
+// docs/05-one-draft-teams-role-scope.md, section 4.
 
 // DraftKind is the kind of document a draft belongs to.
 type DraftKind string
@@ -38,51 +42,55 @@ func (k DraftKind) Prefix() string {
 	return "MCD"
 }
 
-// DraftStatus is a draft's stored status. Approved main-context drafts and
-// generated role instructions never change.
+// DraftStatus is a draft's stored status. Approved drafts never change.
 type DraftStatus string
 
 const (
 	DraftReady    DraftStatus = "ready"
 	DraftApproved DraftStatus = "approved"
+	// DraftRejected is kept for main-context drafts rejected before fixes
+	// replaced Reject. They stay readable in the history and never change.
 	DraftRejected DraftStatus = "rejected"
-	// DraftGenerated is the only status of role instructions: they are
-	// published as generated, without approval.
-	DraftGenerated DraftStatus = "generated"
 )
 
 // Valid reports whether the status exists for drafts of the kind.
 func (s DraftStatus) Valid(kind DraftKind) bool {
-	if kind == DraftRoleInstructions {
-		return s == DraftGenerated
+	switch s {
+	case DraftReady, DraftApproved:
+		return true
+	case DraftRejected:
+		return kind == DraftMainContext
 	}
-	return s == DraftReady || s == DraftApproved || s == DraftRejected
+	return false
 }
 
 // Final reports whether a draft with this status may never be written again.
-func (s DraftStatus) Final() bool { return s == DraftApproved || s == DraftGenerated }
+func (s DraftStatus) Final() bool { return s == DraftApproved || s == DraftRejected }
 
 // ApproverRole is the capacity in which a person approved a draft.
 type ApproverRole string
 
 const (
 	ApproverProductManager ApproverRole = "product_manager"
-	ApproverSupervisor     ApproverRole = "supervisor"
-	ApproverRoleMember     ApproverRole = "role_member"
+	// ApproverSupervisor is the Engineering Manager, the product's
+	// supervisor.
+	ApproverSupervisor ApproverRole = "supervisor"
 )
 
-func (r ApproverRole) Valid() bool {
-	return r == ApproverProductManager || r == ApproverSupervisor || r == ApproverRoleMember
-}
+func (r ApproverRole) Valid() bool { return r == ApproverProductManager || r == ApproverSupervisor }
 
-// Approval is one person's approval of a draft. Identities are the "acting
-// as" person: Contexta has no sign-in, so they are not verified.
+// Approval is one person's approval of one revision of a draft. Identities
+// are the "acting as" person: Contexta has no sign-in, so they are not
+// verified.
 type Approval struct {
 	PersonID string
 	As       ApproverRole
 	At       time.Time
+	Revision int
 }
 
+// Rejection is the feedback of a main-context draft rejected before fixes
+// replaced Reject.
 type Rejection struct {
 	PersonID string
 	At       time.Time
@@ -95,14 +103,15 @@ type Paragraph struct {
 	Sources []string // item IDs
 }
 
-// AnswerSection is the AI-written text of one main-context section.
+// AnswerSection is the AI-written text of one section.
 type AnswerSection struct {
 	ID         SectionID
 	Paragraphs []Paragraph
 }
 
-// DraftAnswer is the checked answer of the AI: "In short" and one text per
-// covered section, every paragraph citing the items it comes from.
+// DraftAnswer is the checked answer of the AI: for the main context, "In
+// short" and one text per covered section; for role instructions, the six
+// sections. Every entry cites the items it comes from.
 type DraftAnswer struct {
 	Summary  []Paragraph
 	Sections []AnswerSection
@@ -111,19 +120,22 @@ type DraftAnswer struct {
 // SummarySection identifies "In short" among a draft's section hashes.
 const SummarySection SectionID = "summary"
 
-// SectionHash fingerprints the AI-written text of one section.
+// SectionHash fingerprints the AI-written text of one section, or, among a
+// main-context draft's section inputs, what was sent for it.
 type SectionHash struct {
 	ID   SectionID
 	Hash string
 }
 
 // DraftSource is an item version a draft was built from. Scope says why a
-// role-instructions draft used it; it is empty for the main context.
+// role-instructions draft used it; Section is the main-context section the
+// item was sent for (empty for drafts generated before revisions).
 type DraftSource struct {
 	ItemID      string
 	Version     int
 	ContentHash string
 	Scope       string
+	Section     SectionID
 }
 
 // WarningKind classifies what the answer checks noticed without rejecting
@@ -155,11 +167,15 @@ type DraftFindings struct {
 	StaleLinks    []Link
 }
 
-// DraftInputs record what a draft was generated from.
+// DraftInputs record what the current revision was generated from.
 type DraftInputs struct {
 	// Main context.
 	SourceFingerprint string // the rules engine's fingerprint
 	SourceRevision    int    // the rules engine's revision
+	// SectionInputs fingerprint, per AI-written section, the items sent for
+	// it. Update and the next main context keep the sections whose inputs
+	// are unchanged. Empty for drafts generated before revisions.
+	SectionInputs []SectionHash
 
 	// Role instructions. They are kept for traceability; freshness depends
 	// only on MainContext.Draft (see RoleInstructionsFreshness).
@@ -179,22 +195,13 @@ type MainContextRef struct {
 	PromptVersion     string
 }
 
-// RoleTrigger is the activation that started a role-instruction
-// generation: the main context whose second approval made it active, or a
-// retry.
-type RoleTrigger struct {
-	MainContextDraft string
-	ApprovedBy       string // the person whose approval or retry started it; "contexta" after a restart
-	StartedAt        time.Time
-}
-
 type Usage struct {
 	Input    int
 	Output   int
 	Thinking int
 }
 
-// GenerationInfo records who wrote a draft: provider, model, the model
+// GenerationInfo records who wrote a revision: provider, model, the model
 // version that answered and the prompt version.
 type GenerationInfo struct {
 	Provider      string
@@ -205,28 +212,90 @@ type GenerationInfo struct {
 	DurationMs    int64
 }
 
-// GeneratedDraft is one generation result, stored as one file.
+// RevisionKind is how a revision came about.
+type RevisionKind string
+
+const (
+	// RevisionGenerated is a draft's first revision: a full generation, or
+	// a main context built from the active version (BasedOn).
+	RevisionGenerated RevisionKind = "generated"
+	// RevisionFix rewrote or removed the entries a reviewer selected.
+	RevisionFix RevisionKind = "fix"
+	// RevisionUpdate rewrote the main-context sections whose sources
+	// changed, and "In short".
+	RevisionUpdate RevisionKind = "update"
+)
+
+func (k RevisionKind) Valid() bool {
+	return k == RevisionGenerated || k == RevisionFix || k == RevisionUpdate
+}
+
+// EntryAction is what a revision did to one entry of the revision before.
+type EntryAction string
+
+const (
+	EntryFix     EntryAction = "fix"     // rewritten by the AI after the reviewer's note
+	EntryRemove  EntryAction = "remove"  // removed at the reviewer's request, without AI
+	EntryRewrite EntryAction = "rewrite" // an update rewrote or dropped its section
+)
+
+// RevisionEntry is one entry a revision changed, as it was before.
+type RevisionEntry struct {
+	Ref    string // in the revision before, e.g. "backend.2"
+	Action EntryAction
+	Note   string // the reviewer's note: required for a fix
+	Before Paragraph
+}
+
+// Revision records one revision of a draft: who asked for it, when, what it
+// changed and, when the AI ran, with what.
+type Revision struct {
+	Revision int
+	Kind     RevisionKind
+	At       time.Time
+	By       string
+	// BasedOn is the active main-context version a new main-context draft
+	// was built from; its unchanged sections were copied.
+	BasedOn string
+	// Sections lists the main-context sections the AI rewrote ("summary"
+	// first) when the revision is an update or BasedOn a version; Dropped
+	// those no longer covered.
+	Sections []SectionID
+	Dropped  []SectionID
+	Entries  []RevisionEntry
+	// Generation is nil when no AI ran: a revision that only removed
+	// entries.
+	Generation *GenerationInfo
+}
+
+// GeneratedDraft is one draft of a document, stored as one file. The
+// top-level content is its current revision's; Revisions record how it got
+// there.
 type GeneratedDraft struct {
-	ID          string
-	ProductID   string
-	Kind        DraftKind
-	Role        string // role instructions only
-	Status      DraftStatus
-	CreatedAt   time.Time
-	CreatedBy   string
-	Inputs      DraftInputs
-	Sources     []DraftSource
-	Sections    []SectionHash // the AI-written sections, "In short" first
-	ContentHash string        // SHA-256 of Markdown
+	ID        string
+	ProductID string
+	Kind      DraftKind
+	Role      string // role instructions only
+	Status    DraftStatus
+	CreatedAt time.Time
+	CreatedBy string
+	Revision  int // the current revision, from 1
+	Revisions []Revision
+	Inputs    DraftInputs
+	Sources   []DraftSource
+	Sections  []SectionHash // the AI-written sections, "In short" first
+	// ContentHash is the SHA-256 of Markdown.
+	ContentHash string
 	Findings    DraftFindings
-	Generation  GenerationInfo
-	Answer      DraftAnswer
-	Warnings    []DraftWarning
-	Markdown    string // the rendered document, as reviewed and exported
-	Approvals   []Approval
-	ApprovedAt  *time.Time
-	Rejection   *Rejection
-	Trigger     *RoleTrigger // role instructions only
+	// Generation is the latest revision written with AI.
+	Generation GenerationInfo
+	Answer     DraftAnswer
+	Warnings   []DraftWarning
+	Markdown   string // the rendered document, as reviewed and exported
+	// Approvals of every revision; only the current revision's count.
+	Approvals  []Approval
+	ApprovedAt *time.Time
+	Rejection  *Rejection // main-context drafts rejected before fixes replaced Reject
 }
 
 // Validate checks a stored draft's invariants.
@@ -244,15 +313,39 @@ func (d GeneratedDraft) Validate() error {
 	if !d.Status.Valid(d.Kind) {
 		errs.Addf("status", "%q is invalid for %s", d.Status, d.Kind)
 	}
-	if d.Kind == DraftRoleInstructions {
-		if len(d.Approvals) > 0 {
-			errs.Add("approvals", "role instructions are never approved")
+	if d.Kind == DraftRoleInstructions && (d.Inputs.MainContext == nil || !ValidItemID(d.Inputs.MainContext.Draft)) {
+		errs.Add("inputs.mainContext", "is required for role instructions")
+	}
+	if d.Revision < 1 || len(d.Revisions) != d.Revision {
+		errs.Add("revisions", "must list every revision, from 1 to the current one")
+	}
+	for i, r := range d.Revisions {
+		field := fmt.Sprintf("revisions[%d]", i)
+		switch {
+		case r.Revision != i+1:
+			errs.Addf(field, "must be revision %d", i+1)
+		case !r.Kind.Valid() || (r.Kind == RevisionGenerated) != (i == 0):
+			errs.Add(field, "only the first revision is generated; later ones are fixes or updates")
+		case r.Kind == RevisionUpdate && d.Kind != DraftMainContext:
+			errs.Add(field, "only main-context drafts are updated")
+		case r.Kind == RevisionFix && len(r.Entries) == 0:
+			errs.Add(field, "a fix changes at least one entry")
 		}
-		if d.Inputs.MainContext == nil || !ValidItemID(d.Inputs.MainContext.Draft) {
-			errs.Add("inputs.mainContext", "is required for role instructions")
-		}
-		if d.Trigger == nil {
-			errs.Add("trigger", "is required for role instructions")
+		for j, e := range r.Entries {
+			ok := e.Ref != ""
+			switch e.Action {
+			case EntryFix:
+				ok = ok && r.Kind == RevisionFix && strings.TrimSpace(e.Note) != ""
+			case EntryRemove:
+				ok = ok && r.Kind == RevisionFix
+			case EntryRewrite:
+				ok = ok && r.Kind == RevisionUpdate
+			default:
+				ok = false
+			}
+			if !ok {
+				errs.Addf(fmt.Sprintf("%s.entries[%d]", field, j), "is invalid")
+			}
 		}
 	}
 	if (d.Status == DraftApproved) != (d.ApprovedAt != nil) {
@@ -262,7 +355,7 @@ func (d GeneratedDraft) Validate() error {
 		errs.Add("rejection", "is set exactly when the draft is rejected")
 	}
 	for i, a := range d.Approvals {
-		if !a.As.Valid() || a.PersonID == "" {
+		if !a.As.Valid() || a.PersonID == "" || a.Revision < 1 || a.Revision > d.Revision {
 			errs.Addf(fmt.Sprintf("approvals[%d]", i), "is invalid")
 		}
 	}
@@ -278,11 +371,11 @@ func MarkdownHash(markdown string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SectionHashes fingerprints each AI-written section: "In short" first,
-// then the sections in the answer's order. A section's hash covers its ID
-// and, per paragraph in order, the text with whitespace collapsed and the
-// sorted citations as ID@version#contentHash. Rewording or a changed
-// citation changes it; whitespace alone does not.
+// SectionHashes fingerprints each AI-written section of a main-context
+// answer: "In short" first, then the sections in the answer's order. A
+// section's hash covers its ID and, per paragraph in order, the text with
+// whitespace collapsed and the sorted citations as ID@version#contentHash.
+// Rewording or a changed citation changes it; whitespace alone does not.
 func (a DraftAnswer) SectionHashes(sources []DraftSource) []SectionHash {
 	index := make(map[string]DraftSource, len(sources))
 	for _, s := range sources {
@@ -377,19 +470,32 @@ func (h DocumentHistory) Newest() (GeneratedDraft, bool) {
 	return h[0], true
 }
 
-// OpenDraft returns the newest draft when it is not an approved version:
-// the one waiting for approval, outdated or rejected.
+// OpenDraft returns the main context's open draft: the newest draft, while
+// it waits for approval. There is at most one; a rejected or approved
+// newest draft leaves none open.
 func (h DocumentHistory) OpenDraft() (GeneratedDraft, bool) {
 	d, ok := h.Newest()
-	if !ok || d.Status == DraftApproved {
+	if !ok || d.Status != DraftReady {
 		return GeneratedDraft{}, false
 	}
 	return d, true
 }
 
-// Superseded reports whether a draft has been replaced: an approved draft
-// that is not the active version, or a ready draft with a newer draft of the
-// same document. Rejected drafts are reported as rejected instead.
+// BuiltFrom returns the newest role-instructions draft built from the
+// main-context version: the role's one draft for it.
+func (h DocumentHistory) BuiltFrom(mainContextDraft string) (GeneratedDraft, bool) {
+	for _, d := range h {
+		if d.BuiltFrom() == mainContextDraft {
+			return d, true
+		}
+	}
+	return GeneratedDraft{}, false
+}
+
+// Superseded reports whether a main-context draft has been replaced: an
+// approved draft that is not the active version, or a ready draft with a
+// newer draft (only drafts generated before one draft per document can be).
+// Rejected drafts are reported as rejected instead.
 func (h DocumentHistory) Superseded(d GeneratedDraft) bool {
 	switch d.Status {
 	case DraftApproved:
@@ -467,7 +573,7 @@ func SourceChanges(from, to []DraftSource, gone func(itemID string) string) []st
 	return out
 }
 
-// DraftLabel is what people see for a draft (section 3 of the proposal).
+// DraftLabel is what people see for a draft (section 4 of the proposal).
 type DraftLabel string
 
 const (
@@ -475,17 +581,18 @@ const (
 	LabelSuperseded         DraftLabel = "superseded"
 	LabelWaitingForApproval DraftLabel = "waiting_for_approval"
 	LabelDraftOutdated      DraftLabel = "draft_outdated"
-	LabelRejected           DraftLabel = "rejected"
+	LabelRejected           DraftLabel = "rejected" // drafts rejected before fixes replaced Reject
 
-	// Role instructions: current while built from the active main context,
-	// outdated otherwise.
+	// Approved role instructions: current while built from the active main
+	// context, outdated otherwise. A ready draft built from an earlier main
+	// context is outdated too: it can never be approved.
 	LabelCurrent  DraftLabel = "current"
 	LabelOutdated DraftLabel = "outdated"
 )
 
 // MainContextLabel labels a main-context draft. A ready draft that is not
 // superseded waits for approval while it is current, and is outdated
-// otherwise.
+// (Update) otherwise.
 func MainContextLabel(h DocumentHistory, d GeneratedDraft, f Freshness) DraftLabel {
 	switch {
 	case d.Status == DraftRejected:
@@ -500,8 +607,13 @@ func MainContextLabel(h DocumentHistory, d GeneratedDraft, f Freshness) DraftLab
 	return LabelWaitingForApproval
 }
 
+// MainContextApprovers are the capacities whose approvals make a
+// main-context draft the active version: the Product Manager's and the
+// Engineering Manager's.
+var MainContextApprovers = []ApproverRole{ApproverProductManager, ApproverSupervisor}
+
 // MainContextApprover is the capacity in which a person approves the main
-// context: the Product Manager or the supervisor. Others may not.
+// context: the Product Manager or the Engineering Manager. Others may not.
 func MainContextApprover(p Product, personID string) (ApproverRole, bool) {
 	switch {
 	case p.IsProductManager(personID):
@@ -510,6 +622,41 @@ func MainContextApprover(p Product, personID string) (ApproverRole, bool) {
 		return ApproverSupervisor, true
 	}
 	return "", false
+}
+
+// RoleApprover is the capacity whose approval publishes a role's
+// instructions: its team's supervisor, the Product Manager for the product
+// team and the Engineering Manager for the tech team. A role without a
+// team has none.
+func RoleApprover(p Product, roleID string) (ApproverRole, bool) {
+	switch p.RoleTeam(roleID) {
+	case TeamProduct:
+		return ApproverProductManager, true
+	case TeamTech:
+		return ApproverSupervisor, true
+	}
+	return "", false
+}
+
+// RequiredApprovers lists the capacities a draft needs, in order: the
+// Product Manager and the Engineering Manager for the main context, the
+// team's supervisor for role instructions.
+func RequiredApprovers(p Product, d GeneratedDraft) []ApproverRole {
+	if d.Kind != DraftRoleInstructions {
+		return MainContextApprovers
+	}
+	if as, ok := RoleApprover(p, d.Role); ok {
+		return []ApproverRole{as}
+	}
+	return nil
+}
+
+// ApproverPerson is who holds a capacity in the product now.
+func ApproverPerson(p Product, as ApproverRole) string {
+	if as == ApproverProductManager {
+		return p.ProductManagerID
+	}
+	return p.SupervisorID
 }
 
 // CheckMainContextApprovable returns why a main-context draft cannot be
@@ -524,14 +671,35 @@ func CheckMainContextApprovable(h DocumentHistory, d GeneratedDraft, f Freshness
 		newest, _ := h.Newest()
 		return conflict("%s is superseded by %s; review the newer draft", d.ID, newest.ID)
 	case !f.Current:
-		return conflict("%s is outdated (%s); generate a new draft", d.ID, strings.Join(f.Reasons, "; "))
+		return conflict("%s is outdated (%s); update it first", d.ID, strings.Join(f.Reasons, "; "))
 	}
 	return nil
 }
 
-// ApprovedBy reports whether the person has approved the draft.
-func (d GeneratedDraft) ApprovedBy(personID string) bool {
+// CheckRevision refuses a request made against another revision than the
+// current one: the draft changed since the person opened it.
+func (d GeneratedDraft) CheckRevision(seen int) error {
+	if seen != d.Revision {
+		return conflict("%s is at revision %d, not %d: it changed since you opened it; review it again", d.ID, d.Revision, seen)
+	}
+	return nil
+}
+
+// CurrentApprovals are the approvals of the current revision. A new
+// revision clears the earlier ones, which stay as history.
+func (d GeneratedDraft) CurrentApprovals() []Approval {
+	var out []Approval
 	for _, a := range d.Approvals {
+		if a.Revision == d.Revision {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// ApprovedBy reports whether the person has approved the current revision.
+func (d GeneratedDraft) ApprovedBy(personID string) bool {
+	for _, a := range d.CurrentApprovals() {
 		if a.PersonID == personID {
 			return true
 		}
@@ -539,11 +707,11 @@ func (d GeneratedDraft) ApprovedBy(personID string) bool {
 	return false
 }
 
-// MissingApprovers lists the capacities whose approval a main-context draft
-// still needs, in order.
-func (d GeneratedDraft) MissingApprovers() []ApproverRole {
+// MissingApprovers lists the required capacities without an approval of
+// the current revision, in order.
+func (d GeneratedDraft) MissingApprovers(required []ApproverRole) []ApproverRole {
 	var missing []ApproverRole
-	for _, need := range []ApproverRole{ApproverProductManager, ApproverSupervisor} {
+	for _, need := range required {
 		if !d.hasApprovalAs(need) {
 			missing = append(missing, need)
 		}
@@ -552,7 +720,7 @@ func (d GeneratedDraft) MissingApprovers() []ApproverRole {
 }
 
 func (d GeneratedDraft) hasApprovalAs(as ApproverRole) bool {
-	for _, a := range d.Approvals {
+	for _, a := range d.CurrentApprovals() {
 		if a.As == as {
 			return true
 		}
@@ -560,24 +728,26 @@ func (d GeneratedDraft) hasApprovalAs(as ApproverRole) bool {
 	return false
 }
 
-// Approve records one approval of a ready draft by a person allowed to
-// approve it, in the given capacity. One person ID counts once. The draft
-// becomes approved with its second valid approval; completed reports that.
-// Callers check that the person may approve and that the draft is
-// approvable first.
-func (d GeneratedDraft) Approve(personID string, as ApproverRole, at time.Time) (next GeneratedDraft, completed bool, err error) {
-	if d.Status != DraftReady {
+// Approve records one approval of the current revision of a ready draft by
+// a person allowed to approve it, in one of the required capacities. One
+// person ID counts once. The draft becomes approved when every required
+// capacity has approved this revision; completed reports that. Callers
+// check that the person may approve and that the draft is approvable
+// first.
+func (d GeneratedDraft) Approve(personID string, as ApproverRole, at time.Time, required []ApproverRole) (next GeneratedDraft, completed bool, err error) {
+	switch {
+	case d.Status != DraftReady:
 		return d, false, conflict("%s is %s and can't be approved", d.ID, d.Status)
-	}
-	if d.ApprovedBy(personID) {
+	case !containsApprover(required, as):
+		return d, false, conflict("%s doesn't need an approval as %s", d.ID, as)
+	case d.ApprovedBy(personID):
 		return d, false, conflict("you already approved %s; it needs another person's approval", d.ID)
-	}
-	if d.hasApprovalAs(as) {
+	case d.hasApprovalAs(as):
 		return d, false, conflict("%s already has an approval as %s", d.ID, as)
 	}
 	next = d
-	next.Approvals = append(append([]Approval(nil), d.Approvals...), Approval{PersonID: personID, As: as, At: at})
-	if len(next.MissingApprovers()) == 0 {
+	next.Approvals = append(append([]Approval(nil), d.Approvals...), Approval{PersonID: personID, As: as, At: at, Revision: d.Revision})
+	if len(next.MissingApprovers(required)) == 0 {
 		next.Status = DraftApproved
 		approvedAt := at
 		next.ApprovedAt = &approvedAt
@@ -586,20 +756,24 @@ func (d GeneratedDraft) Approve(personID string, as ApproverRole, at time.Time) 
 	return next, completed, nil
 }
 
-// Reject records a rejection with feedback. Approvals recorded before stay
-// as history; a rejected draft can never be approved.
-func (d GeneratedDraft) Reject(personID, feedback string, at time.Time) (GeneratedDraft, error) {
-	feedback = strings.TrimSpace(feedback)
-	switch {
-	case feedback == "":
-		return d, invalid("feedback", "is required: say what is wrong so the next draft can be better")
-	case len(feedback) > 2000:
-		return d, invalid("feedback", "must be at most 2000 characters")
-	case d.Status != DraftReady:
-		return d, conflict("%s is %s and can't be rejected", d.ID, d.Status)
+func containsApprover(list []ApproverRole, as ApproverRole) bool {
+	for _, a := range list {
+		if a == as {
+			return true
+		}
 	}
+	return false
+}
+
+// NextRevision returns the draft with its next revision recorded; the
+// caller sets the new content. The draft keeps its ID, its status and its
+// approvals, which no longer count because they belong to the revision
+// before.
+func (d GeneratedDraft) NextRevision(r Revision) GeneratedDraft {
 	next := d
-	next.Status = DraftRejected
-	next.Rejection = &Rejection{PersonID: personID, At: at, Feedback: feedback}
-	return next, nil
+	r.Revision = d.Revision + 1
+	next.Revision = r.Revision
+	next.Revisions = append(append([]Revision(nil), d.Revisions...), r)
+	next.Approvals = append([]Approval(nil), d.Approvals...)
+	return next
 }

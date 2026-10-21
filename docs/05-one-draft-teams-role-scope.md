@@ -1,6 +1,6 @@
 # Proposal: one draft per document, fixing selected parts, role scope and teams
 
-Status: **approved 2026-10-20; M9.0 committed (`5e3d0f6`); M9.1 committed (`ccc6a99`); M9.2 implemented and tested.** It revises [docs/04-ai-main-context.md](04-ai-main-context.md) where they differ (sections 3, 6, 7, 9, 10, 11, 12 and 14), and each of those sections points here. The constitution was amended to v3.0.0 (section 9).
+Status: **approved 2026-10-20; M9.0 committed (`5e3d0f6`); M9.1 committed (`ccc6a99`); M9.2 committed (`da48731`); M9.3 implemented and tested (section 12 lists its choices).** It revises [docs/04-ai-main-context.md](04-ai-main-context.md) where they differ (sections 3, 6, 7, 9, 10, 11, 12 and 14), and each of those sections points here. The constitution was amended to v3.0.0 (section 9).
 
 Goals, in the maintainer's words: no clutter in the context flow; each role gets the context it needs, including what reaches it through relationships, with as few tokens as possible; the AI proposes **one** draft, and when it isn't right, the supervisor selects the wrong parts and the AI fixes only those.
 
@@ -127,7 +127,7 @@ The per-role agent instructions on the Guide page list the role's R and N items 
 
 ### Entries
 
-Every AI-written unit has a reference that is stable within a revision: `summary/1`, `backend/2` for main-context paragraphs, and `requirements/3` for role-instruction entries. Contexta's own parts (under "From the rules engine", and the role's conflicts, rules and sources) are never selectable; they are recomputed.
+Every AI-written unit has a reference that is stable within a revision: `summary.1`, `backend.2` for main-context paragraphs, and `requirements.3` for role-instruction entries, the names warnings already use. Contexta's own parts (under "From the rules engine", and the role's conflicts, rules and sources) are never selectable; they are recomputed.
 
 ### Fix selected parts
 
@@ -261,3 +261,20 @@ Each stops for review. Tests run only with approval; nothing is committed or pus
 - A revision moving product-group context into another group stays with the PM, and a technical feature refuses it (section 2).
 
 No questions are open.
+
+## 12. M9.3 implementation choices
+
+Where this proposal left a detail open, M9.3 decided as follows. Each can be revisited in review.
+
+- **Entry references** use a dot (`backend.2`), as warnings and the draft page already did, instead of the slash written in section 4.
+- **What Update and the next main context send.** The same inputs as a full generation (every covered section's items in full), with the sections kept sent read-only as `keep`. Only the answer is smaller. "In short" is therefore written with the whole product in view. A section is kept when the hash of its items as sent (content, versions, relationships and capability names) is unchanged and every item its paragraphs cite is unchanged; a section citing a changed item from another section is rewritten too. A draft generated before revisions recorded no section inputs, so the next main context built from it rewrites every section.
+- **Prompts.** `main-context-v2` (sections to keep), `role-instructions-v3` (the team's supervisor reviews the instructions; v2 said nobody did), and two fix prompts, `main-context-fix-v1` and `role-instructions-fix-v1`. Each revision records the prompt it used.
+- **Fixing role instructions** needs the inputs they were written from: the same sources (IDs, versions, hashes) and main-context sections. When the role's approved context changed while the main context stayed active, the draft can still be approved, but not fixed (409 saying what changed): kept entries would no longer match their sources. A new main context then allows a new draft.
+- **Removals without AI** also work with AI off and for a local-only product, since nothing is sent. They are refused when the document would fail its checks (an empty In short, Role and scope or main-context section): 422, fix one of them instead.
+- **Notes.** The name check matches a member's full name, email or person ID (ignoring case) and each part of the name of at least three letters written as in the team list, so "park the request" passes and "ask Park" doesn't. Agents are not checked. Notes on removals are never sent, so they are not checked.
+- **Approve with a revision.** `POST …/approve` accepts an optional `{"revision": n}`; a draft fixed or updated since is refused with 409. The UI sends it.
+- **Who generates role instructions:** the role's members and its team's supervisor, as section 4 says; a role without a team is refused with the reason.
+- **Exports, `format: 2`.** The rules engine's revision is renamed `source_revision` everywhere (frontmatter and manifest), so `revision` always means the AI document's revision. Main-context `approved_by` keeps its list of "person (capacity)" for the current revision; role instructions have `approved_by: {person, as, at}`. The manifest gives each role's open draft with its revision, approvals and who is missing.
+- **Legacy data.** Drafts without revisions read as revision 1, approvals without one approve revision 1, role instructions stored as `generated` read as `ready` (so their team's supervisor can approve them), and `role-instructions.json` is ignored.
+- **Web.** M9.3 is a backend milestone. The web app only follows the API: Reject is gone from the draft page, approvals send the revision, outdated drafts say to update them, and the activity log names fixes and updates. Fixing, updating and role instructions get their UI in M10; until then they work through the API.
+

@@ -10,19 +10,16 @@ import (
 	"contexta/internal/export"
 )
 
-// RoleInstructionsView is every role's instructions for the Role
-// instructions page: each role's label (section 3 of the proposal), the
-// active main context they follow and its freshness, the latest batch's
-// progress, and whether the acting person may retry failed roles.
+// RoleInstructionsView is the instructions of the roles the acting person
+// is shown, for the Role instructions page: each role's label (section 4
+// of the proposal), what the person may do with it, and the active main
+// context they follow, with its freshness.
 type RoleInstructionsView struct {
 	ProductID   string                `json:"productId"`
 	MainContext *ActiveMainContextRef `json:"mainContext"` // the active main context; nil while none is approved
 	AI          AIStatus              `json:"ai"`
-	Running     bool                  `json:"running"`
-	Batch       *RoleBatchView        `json:"batch"` // the latest batch, when it belongs to the active main context
-	Retry       RetryStatusView       `json:"retry"`
+	Running     bool                  `json:"running"` // a generation is running for the product
 	Roles       []RoleInstructionsRow `json:"roles"`
-	Note        string                `json:"note,omitempty"` // the review note for the active main context
 	Identity    string                `json:"identity"`
 	// Visibility says that the roles listed are only those the acting
 	// person is shown, which isn't access control without sign-in.
@@ -42,55 +39,36 @@ type ActiveMainContextRef struct {
 	Freshness  FreshnessView `json:"freshness"`
 }
 
-// RoleBatchView is the progress of the latest batch: "Generating role
-// instructions: 3 of 9".
-type RoleBatchView struct {
-	MainContextDraft string    `json:"mainContextDraft"`
-	StartedAt        time.Time `json:"startedAt"`
-	StartedBy        ActorRef  `json:"startedBy"`
-	Total            int       `json:"total"`
-	Generated        int       `json:"generated"`
-	Failed           int       `json:"failed"`
-	Pending          int       `json:"pending"`
-}
-
-// RetryStatusView says whether the acting person can retry failed or
-// missing roles now, how many, and if not, why.
-type RetryStatusView struct {
-	Allowed bool   `json:"allowed"`
-	Roles   int    `json:"roles,omitempty"`
-	Reason  string `json:"reason,omitempty"`
-}
-
 // RoleInstructionsRow is one role.
 type RoleInstructionsRow struct {
 	Role       string            `json:"role"`
 	Name       string            `json:"name"`
 	Custom     bool              `json:"custom"`
+	Team       domain.Team       `json:"team"`
 	Status     domain.RoleStatus `json:"status"`
 	HasContext bool              `json:"hasContext"`
-	// Draft is the current instructions' RID; Latest the newest RID,
-	// whatever main context it was built from, and BuiltFrom that main
-	// context.
-	Draft        string         `json:"draft,omitempty"`
-	Latest       string         `json:"latest,omitempty"`
-	BuiltFrom    string         `json:"builtFrom,omitempty"`
-	Freshness    *FreshnessView `json:"freshness,omitempty"` // the latest instructions'
-	Failure      *FailureView   `json:"failure,omitempty"`
-	ContextItems int            `json:"contextItems"`
-	Reading      int            `json:"reading"` // items the role reads from other roles
-	Dependencies int            `json:"dependencies"`
-	File         string         `json:"file"` // the export's file name
-	// Request is the size of the request for this role from the active
-	// main context, for the data notice; set while AI is on and the role
-	// has context.
-	Request *RequestSizeView `json:"request,omitempty"`
-}
-
-// FailureView is why a role's generation failed, safe for clients.
-type FailureView struct {
-	Kind    string `json:"kind"`
-	Message string `json:"message"`
+	// Draft is the role's draft for the active main context, waiting for
+	// approval or approved, at Revision; Approved the newest approved
+	// instructions, whatever main context they were built from (BuiltFrom).
+	Draft     string `json:"draft,omitempty"`
+	Revision  int    `json:"revision,omitempty"`
+	Approved  string `json:"approved,omitempty"`
+	BuiltFrom string `json:"builtFrom,omitempty"`
+	// Approver is who approves the role's instructions: its team's
+	// supervisor, e.g. "Engineering Manager".
+	Approver   string `json:"approver,omitempty"`
+	CanApprove bool   `json:"canApprove"`
+	// Notice is shown with Generate when the active main context has no
+	// draft for the role, e.g. "MCD-004 was approved on 2026-10-20".
+	Notice   string              `json:"notice,omitempty"`
+	Generate *GenerateStatusView `json:"generate"`
+	// Note says what the exported instructions are, or why the role gets
+	// the rules-engine view.
+	Note         string `json:"note"`
+	ContextItems int    `json:"contextItems"`
+	Reading      int    `json:"reading"` // items the role reads from other roles
+	Dependencies int    `json:"dependencies"`
+	File         string `json:"file"` // the export's file name
 }
 
 // RoleInstructions lists the instructions of the roles the acting product
@@ -104,105 +82,99 @@ func (s *Service) RoleInstructions(ctx context.Context, actorID, productID strin
 	}
 	p := dc.snap.product
 	out := RoleInstructionsView{ProductID: p.ID, AI: dc.ai, Running: dc.running, Roles: []RoleInstructionsRow{}, Identity: export.IdentitySimulated, Visibility: VisibilityNote}
-	active, hasActive := dc.activeMainContext()
-	if hasActive {
+	if active, ok := dc.activeMainContext(); ok {
 		out.MainContext = &ActiveMainContextRef{Draft: active.ID, ApprovedAt: *active.ApprovedAt, Freshness: freshnessView(dc.freshness(active))}
-		out.Note = ReviewNote(active.ID)
-		if b := dc.batch; b != nil && b.MainContextDraft == active.ID {
-			bv := &RoleBatchView{MainContextDraft: b.MainContextDraft, StartedAt: b.StartedAt, StartedBy: views{dc.snap}.person(b.StartedBy)}
-			for _, e := range b.Roles {
-				if !p.CanSeeRoleInstructions(actorID, e.Role) {
-					continue
-				}
-				bv.Total++
-				switch e.Status {
-				case domain.RoleBatchGenerated:
-					bv.Generated++
-				case domain.RoleBatchFailed:
-					bv.Failed++
-				case domain.RoleBatchPending:
-					bv.Pending++
-				}
-			}
-			out.Batch = bv
-		}
 	}
-	out.Retry = dc.retryStatus(actorID)
 	for _, sc := range dc.scopes {
 		if !p.CanSeeRoleInstructions(actorID, sc.Role.ID) {
 			continue
 		}
 		st := dc.roleState(sc)
 		row := RoleInstructionsRow{
-			Role: sc.Role.ID, Name: sc.Role.Name, Custom: sc.Role.Custom, Status: st.Status, HasContext: len(sc.Context) > 0,
+			Role: sc.Role.ID, Name: sc.Role.Name, Custom: sc.Role.Custom, Team: p.RoleTeam(sc.Role.ID), Status: st.Status, HasContext: len(sc.Context) > 0,
 			ContextItems: len(sc.Context), Reading: len(sc.Reading), Dependencies: len(sc.Dependencies), File: export.RoleFileName(p.ID, sc.Role.ID),
 		}
-		if hasActive && dc.aiEnabled {
-			task, ok, err := ai.NewRoleTask(dc.snap.main, sc, active)
-			if err != nil {
-				return RoleInstructionsView{}, err
-			}
-			if ok {
-				row.Request = requestSizeView(dc.snap.main, task.Size())
-			}
+		if as, ok := domain.RoleApprover(p, sc.Role.ID); ok {
+			row.Approver = approverTitle(p, as)
 		}
-		if st.Current != nil {
-			row.Draft = st.Current.ID
+		if d := st.Draft; d != nil {
+			row.Draft, row.Revision = d.ID, d.Revision
+			_, cannot := dc.approveCheck(*d, actorID)
+			row.CanApprove = cannot == nil
 		}
-		if l := st.Latest; l != nil {
-			f := freshnessView(dc.freshness(*l))
-			row.Latest, row.BuiltFrom, row.Freshness = l.ID, l.BuiltFrom(), &f
+		if a := st.Approved; a != nil {
+			row.Approved, row.BuiltFrom = a.ID, a.BuiltFrom()
 		}
-		if st.Status == domain.RoleFailed {
-			row.Failure = &FailureView{Kind: st.Failure, Message: ai.MessageFor(ai.Kind(st.Failure))}
+		if active, ok := dc.activeMainContext(); ok && st.Draft == nil && len(sc.Context) > 0 {
+			row.Notice = fmt.Sprintf("%s was approved on %s. Generate the %s instructions for it.", active.ID, active.ApprovedAt.Format("2006-01-02"), sc.Role.Name)
+		}
+		row.Generate = dc.roleGenerateStatus(sc, actorID)
+		if cur, ok := st.Current(); ok {
+			row.Note = RoleNote(p, cur, dc.snap.people)
+		} else {
+			row.Note = dc.fallbackReason(sc, st)
 		}
 		out.Roles = append(out.Roles, row)
 	}
 	return out, nil
 }
 
-func (dc draftContext) retryStatus(actorID string) RetryStatusView {
+// roleGenerateStatus says whether the acting person can generate the
+// role's instructions now, and if not, why; with the size of the request
+// for the data notice when they can.
+func (dc draftContext) roleGenerateStatus(sc domain.RoleScope, actorID string) *GenerateStatusView {
+	st := dc.ai
+	g := &GenerateStatusView{Enabled: st.Enabled, Provider: st.Provider, Model: st.Model, Running: dc.running}
 	p := dc.snap.product
-	if !dc.ai.Enabled {
-		return RetryStatusView{Reason: "AI generation is off (see the README)."}
+	var err error
+	if !p.CanSeeRoleInstructions(actorID, sc.Role.ID) {
+		err = dc.checkRoleVisible(sc.Role.ID, actorID)
+	} else if err = dc.aiCheck(); err == nil {
+		var active domain.GeneratedDraft
+		if active, err = dc.checkCanGenerateRole(sc.Role); err == nil {
+			if task, ok, terr := ai.NewRoleTask(dc.snap.main, sc, active); terr == nil && ok {
+				g.Allowed = true
+				g.Items = len(sc.Context) + len(sc.Reading) + len(sc.Dependencies)
+				g.Request = requestSizeView(dc.snap.main, task.Size())
+				g.BasedOn = active.ID
+				return g
+			}
+		}
 	}
-	if p.LocalOnly {
-		return RetryStatusView{Reason: localOnlyReason}
-	}
-	if !p.IsLead(actorID) {
-		return RetryStatusView{Reason: fmt.Sprintf("Only the Product Manager or the %s can retry role instructions.", p.SupervisorTitle)}
-	}
-	_, roles, err := dc.retryable()
 	if err != nil {
-		return RetryStatusView{Reason: userText(err)}
+		g.Reason = aiReasonText(err)
 	}
-	return RetryStatusView{Allowed: true, Roles: len(roles)}
+	return g
 }
 
 // fallbackReason says why a role gets the rules-engine view instead of
-// AI-written role instructions.
+// approved, current role instructions.
 func (dc draftContext) fallbackReason(sc domain.RoleScope, st domain.RoleState) string {
+	p := dc.snap.product
 	active, hasActive := dc.activeMainContext()
-	switch st.Status {
-	case domain.RoleNoContext:
-		return fmt.Sprintf("The %s role has no approved context yet, so no role instructions are generated for it.", sc.Role.Name)
-	case domain.RoleGenerating:
-		return fmt.Sprintf("Role instructions for %s are being generated from %s. Download again when they are ready.", sc.Role.Name, active.ID)
-	case domain.RoleFailed:
-		return fmt.Sprintf("Generating role instructions from %s failed (%s). The Product Manager or the %s can retry.", active.ID, st.Failure, dc.snap.product.SupervisorTitle)
+	approver := "role's team supervisor"
+	if as, ok := domain.RoleApprover(p, sc.Role.ID); ok {
+		approver = approverTitle(p, as)
 	}
-	if !hasActive {
-		return fmt.Sprintf("No main context has been approved yet. Role instructions are generated when the Product Manager and the %s approve one.", dc.snap.product.SupervisorTitle)
+	switch {
+	case st.Status == domain.RoleNoContext:
+		return fmt.Sprintf("The %s role has no approved context yet, so it has no role instructions.", sc.Role.Name)
+	case !hasActive:
+		return fmt.Sprintf("No main context has been approved yet. Role instructions are generated from the main context the Product Manager and the %s approve.", p.SupervisorTitle)
+	case st.Status == domain.RoleWaitingForApproval:
+		return fmt.Sprintf("%s (revision %d) waits for the %s's approval.", st.Draft.ID, st.Draft.Revision, approver)
 	}
 	reason := fmt.Sprintf("There are no role instructions for %s yet.", active.ID)
-	if st.Latest != nil {
-		reason = fmt.Sprintf("The latest role instructions, %s, were built from %s, but %s is now the active main context.", st.Latest.ID, st.Latest.BuiltFrom(), active.ID)
+	if st.Approved != nil {
+		reason = fmt.Sprintf("The approved role instructions, %s, were built from %s, but %s is now the active main context.", st.Approved.ID, st.Approved.BuiltFrom(), active.ID)
 	}
-	if dc.snap.product.LocalOnly {
+	switch {
+	case p.LocalOnly:
 		return reason + " " + localOnlyReason
+	case !dc.ai.Enabled:
+		return reason + " AI generation is off, so none can be generated."
+	case p.RoleTeam(sc.Role.ID) == domain.TeamNone:
+		return reason + " The role has no team yet; a lead picks one on Team & Roles."
 	}
-	if !dc.aiEnabled {
-		return reason + " AI generation is off, so new ones are not generated."
-	}
-	return reason + fmt.Sprintf(" The Product Manager or the %s can retry.", dc.snap.product.SupervisorTitle)
+	return reason + fmt.Sprintf(" The role's members or the %s can generate them, and the %s approves them.", approver, approver)
 }

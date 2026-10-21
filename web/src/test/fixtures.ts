@@ -504,11 +504,12 @@ export function activeVersion(partial: Partial<ActiveVersion> = {}): ActiveVersi
 export function openDraft(partial: Partial<OpenDraft> = {}): OpenDraft {
   return {
     draft: 'MCD-002',
+    revision: 1,
     label: 'waiting_for_approval',
     freshness: current,
     approvals: [approvals.pm],
     missing: [missingApprovers.supervisor],
-    permissions: { canApprove: false, canReject: true, reason: "You already approved MCD-002; it needs another person's approval." },
+    permissions: { canApprove: false, canFix: true, canUpdate: false, reason: "You already approved MCD-002; it needs another person's approval." },
     ...partial,
   };
 }
@@ -531,6 +532,7 @@ export function draftView(partial: Partial<DraftView> = {}): DraftView {
   return {
     id: 'MCD-002',
     kind: 'main_context',
+    revision: 1,
     status: 'ready',
     label: 'waiting_for_approval',
     active: false,
@@ -582,7 +584,8 @@ export function draftView(partial: Partial<DraftView> = {}): DraftView {
     contentHash: 'c0ffee',
     markdown: '# Bill: main context\n\n## In short\n\nBill lets customers pay their bills from one place. [GOAL-001 v1]\n\n## From the rules engine\n\n' + rulesEngine,
     rulesEngine,
-    permissions: { canApprove: true, canReject: true },
+    permissions: { canApprove: true, canFix: true, canUpdate: false },
+    revisions: [],
     identity: 'simulated',
     identityNote: "Approvals are recorded for the person selected in Acting as. Without sign-in, Contexta can't verify that two different people approved.",
     ...partial,
@@ -623,13 +626,13 @@ export function activeDraft(partial: Partial<DraftView> = {}): DraftView {
       ],
     },
     warnings: [],
-    permissions: { canApprove: false, canReject: false, reason: 'MCD-001 is already approved.' },
+    permissions: { canApprove: false, canFix: false, canUpdate: false, reason: 'MCD-001 is already approved.', fixReason: 'MCD-001 is approved and never changes.' },
     ...partial,
   });
 }
 
 /** The history row of a draft. */
 export function draftSummary(d: DraftView): DraftSummary {
-  const { id, kind, role, status, label, active, freshness, createdAt, createdBy, approvedAt, approvals: a, writtenBy, canApprove } = d;
-  return { id, kind, role, status, label, active, freshness, createdAt, createdBy, approvedAt, approvals: a, writtenBy, canApprove };
+  const { id, kind, role, revision, status, label, active, freshness, createdAt, createdBy, approvedAt, approvals: a, writtenBy, canApprove } = d;
+  return { id, kind, role, revision, status, label, active, freshness, createdAt, createdBy, approvedAt, approvals: a, writtenBy, canApprove };
 }

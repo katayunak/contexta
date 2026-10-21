@@ -128,18 +128,54 @@ func (h *handler) mainContext(w http.ResponseWriter, r *http.Request) {
 
 // AI-written documents
 
-// generateMainContext runs one generation synchronously. The server's read
-// and write deadlines are extended for this request only, so a generation
-// may take up to CONTEXTA_AI_TIMEOUT; closing the page cancels it.
-func (h *handler) generateMainContext(w http.ResponseWriter, r *http.Request) {
+// extendDeadlines lets a request that waits for a generation take up to
+// CONTEXTA_AI_TIMEOUT: the server's read and write deadlines are extended
+// for this request only. Closing the page cancels the generation.
+func (h *handler) extendDeadlines(w http.ResponseWriter) {
 	if t := h.svc.GenerationTimeout(); t > 0 {
 		deadline := time.Now().Add(t + generationGrace)
 		rc := http.NewResponseController(w)
 		_ = rc.SetReadDeadline(deadline) // not supported by test recorders
 		_ = rc.SetWriteDeadline(deadline)
 	}
+}
+
+// generateMainContext runs one generation synchronously.
+func (h *handler) generateMainContext(w http.ResponseWriter, r *http.Request) {
+	h.extendDeadlines(w)
 	d, err := h.svc.GenerateMainContext(r.Context(), actor(r), r.PathValue("product"))
 	h.respond(w, r, http.StatusCreated, d, err)
+}
+
+// generateRoleInstructions generates one role's instructions synchronously.
+func (h *handler) generateRoleInstructions(w http.ResponseWriter, r *http.Request) {
+	h.extendDeadlines(w)
+	d, err := h.svc.GenerateRoleInstructions(r.Context(), actor(r), r.PathValue("product"), r.PathValue("role"))
+	h.respond(w, r, http.StatusCreated, d, err)
+}
+
+// fixDraft fixes or removes the selected entries; fixing waits for the
+// generation.
+func (h *handler) fixDraft(w http.ResponseWriter, r *http.Request) {
+	var in app.FixInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	h.extendDeadlines(w)
+	d, err := h.svc.FixDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"), in)
+	h.respond(w, r, http.StatusOK, d, err)
+}
+
+// updateDraft rewrites the changed sections of an outdated open
+// main-context draft. The body, {"revision": n}, is optional.
+func (h *handler) updateDraft(w http.ResponseWriter, r *http.Request) {
+	var in app.RevisionInput
+	if !h.decodeOptional(w, r, &in) {
+		return
+	}
+	h.extendDeadlines(w)
+	d, err := h.svc.UpdateDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"), in)
+	h.respond(w, r, http.StatusOK, d, err)
 }
 
 func (h *handler) listDrafts(w http.ResponseWriter, r *http.Request) {
@@ -153,31 +189,23 @@ func (h *handler) getDraft(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, d, err)
 }
 
+// approveDraft approves the draft's current revision. The body,
+// {"revision": n}, is optional; with it, a draft that changed since is
+// refused.
 func (h *handler) approveDraft(w http.ResponseWriter, r *http.Request) {
-	d, err := h.svc.ApproveDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"))
-	h.respond(w, r, http.StatusOK, d, err)
-}
-
-func (h *handler) rejectDraft(w http.ResponseWriter, r *http.Request) {
-	var in app.RejectInput
-	if !h.decode(w, r, &in) {
+	var in app.RevisionInput
+	if !h.decodeOptional(w, r, &in) {
 		return
 	}
-	d, err := h.svc.RejectDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"), in)
+	d, err := h.svc.ApproveDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"), in)
 	h.respond(w, r, http.StatusOK, d, err)
 }
 
-// roleInstructions lists every role's instructions with its label.
+// roleInstructions lists the instructions of the roles the acting person
+// is shown, each with its label.
 func (h *handler) roleInstructions(w http.ResponseWriter, r *http.Request) {
 	v, err := h.svc.RoleInstructions(r.Context(), actor(r), r.PathValue("product"))
 	h.respond(w, r, http.StatusOK, v, err)
-}
-
-// retryRoleInstructions queues failed and missing roles; they are generated
-// in the background, so it answers 202 at once.
-func (h *handler) retryRoleInstructions(w http.ResponseWriter, r *http.Request) {
-	res, err := h.svc.RetryRoleInstructions(r.Context(), actor(r), r.PathValue("product"))
-	h.respond(w, r, http.StatusAccepted, res, err)
 }
 
 func (h *handler) regenerateMainContext(w http.ResponseWriter, r *http.Request) {

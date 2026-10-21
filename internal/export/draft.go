@@ -27,8 +27,10 @@ type MainContextDraftInput struct {
 	Catalog     *domain.Catalog // main at generation time
 	MainContext domain.MainContext
 	Answer      domain.DraftAnswer
-	Generation  domain.GenerationInfo
+	Generation  domain.GenerationInfo // the latest revision written with AI
 	People      map[string]domain.Person
+	Revision    int    // the draft's revision; 0 or 1 for the first
+	BasedOn     string // the active version whose unchanged sections were copied, if any
 }
 
 // MainContextDraft renders a main-context draft as the Markdown people
@@ -49,8 +51,19 @@ func MainContextDraft(in MainContextDraftInput) string {
 	w := func(format string, args ...any) { fmt.Fprintf(&b, format, args...) }
 	g := in.Generation
 	w("# %s: main context\n\n", inline(p.Name))
-	w("> **AI-written.** %s / %s wrote the paragraphs below from %d approved, merged %s (rules-engine revision %d) with the prompt %s. ",
-		g.Provider, g.ModelVersion, len(mc.Sources), pluralWord(len(mc.Sources), "item", "items"), mc.Revision, g.PromptVersion)
+	if in.Revision <= 1 && in.BasedOn == "" {
+		w("> **AI-written.** %s / %s wrote the paragraphs below from %d approved, merged %s (rules-engine revision %d) with the prompt %s. ",
+			g.Provider, g.ModelVersion, len(mc.Sources), pluralWord(len(mc.Sources), "item", "items"), mc.Revision, g.PromptVersion)
+	} else {
+		w("> **AI-written** from %d approved, merged %s (rules-engine revision %d). The latest paragraphs were written by %s / %s with the prompt %s. ",
+			len(mc.Sources), pluralWord(len(mc.Sources), "item", "items"), mc.Revision, g.Provider, g.ModelVersion, g.PromptVersion)
+		if in.BasedOn != "" {
+			w("Sections whose items didn't change are copied from %s. ", in.BasedOn)
+		}
+		if in.Revision > 1 {
+			w("This is revision %d: paragraphs nobody asked to change are kept exactly as they were. ", in.Revision)
+		}
+	}
 	w("Each paragraph ends with the items it comes from. Parts marked **%s** were written by Contexta without AI. ", RulesEngineMarker)
 	w("The frontmatter says whether this version is approved and current.\n\n")
 
@@ -183,13 +196,14 @@ func ApprovedMainContext(in DocumentInput) ([]byte, error) {
 		Product:           in.Product.ID,
 		Source:            SourceAIApproved,
 		Draft:             d.ID,
+		Revision:          d.Revision,
 		Active:            &active,
 		Freshness:         freshnessText(in.Freshness),
 		OutdatedReasons:   in.Freshness.Reasons,
 		ApprovedBy:        ApprovedBy(d),
 		ApprovedAt:        &approvedAt,
 		Identity:          IdentitySimulated,
-		Revision:          d.Inputs.SourceRevision,
+		SourceRevision:    d.Inputs.SourceRevision,
 		SourceFingerprint: d.Inputs.SourceFingerprint,
 		ContentHash:       d.ContentHash,
 		Sections:          sections,
@@ -211,10 +225,12 @@ func ApprovedMainContext(in DocumentInput) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// ApprovedBy lists a draft's approvals as "person-id (capacity)".
+// ApprovedBy lists the approvals of a draft's current revision as
+// "person-id (capacity)".
 func ApprovedBy(d domain.GeneratedDraft) []string {
-	out := make([]string, len(d.Approvals))
-	for i, a := range d.Approvals {
+	approvals := d.CurrentApprovals()
+	out := make([]string, len(approvals))
+	for i, a := range approvals {
 		out[i] = fmt.Sprintf("%s (%s)", a.PersonID, approverLabel(a.As))
 	}
 	return out
@@ -226,8 +242,16 @@ func approverLabel(as domain.ApproverRole) string {
 		return "Product Manager"
 	case domain.ApproverSupervisor:
 		return "supervisor"
-	case domain.ApproverRoleMember:
-		return "role member"
+	}
+	return string(as)
+}
+
+// approverKey names a capacity in role-instruction exports:
+// product_manager or engineering_manager (the supervisor holds the
+// Engineering Manager role).
+func approverKey(as domain.ApproverRole) string {
+	if as == domain.ApproverSupervisor {
+		return "engineering_manager"
 	}
 	return string(as)
 }

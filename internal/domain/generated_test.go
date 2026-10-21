@@ -67,7 +67,11 @@ func TestSectionHash(t *testing.T) {
 }
 
 func draftAt(id string, status domain.DraftStatus, approvedAt *time.Time) domain.GeneratedDraft {
-	d := domain.GeneratedDraft{ID: id, ProductID: "bill", Kind: domain.DraftMainContext, Status: status, ApprovedAt: approvedAt, Markdown: "# " + id}
+	d := domain.GeneratedDraft{ID: id, ProductID: "bill", Kind: domain.DraftMainContext, Status: status, ApprovedAt: approvedAt, Markdown: "# " + id,
+		Revision: 1, Revisions: []domain.Revision{{Revision: 1, Kind: domain.RevisionGenerated, At: t0, By: "pm"}}}
+	if status == domain.DraftRejected {
+		d.Rejection = &domain.Rejection{PersonID: "em", At: t0, Feedback: "Rejected before fixes existed."}
+	}
 	d.ContentHash = domain.MarkdownHash(d.Markdown)
 	return d
 }
@@ -152,53 +156,130 @@ func TestMainContextApprovalNeedsThePMAndTheSupervisor(t *testing.T) {
 	if _, ok := domain.MainContextApprover(p, "dev"); ok {
 		t.Fatal("members may not approve the main context")
 	}
+	required := domain.RequiredApprovers(p, draftAt("MCD-001", domain.DraftReady, nil))
+	if len(required) != 2 || required[0] != domain.ApproverProductManager || required[1] != domain.ApproverSupervisor {
+		t.Fatalf("the main context needs the PM and the EM: %v", required)
+	}
 
 	d := draftAt("MCD-001", domain.DraftReady, nil)
-	d, done, err := d.Approve("pm", domain.ApproverProductManager, t0)
-	if err != nil || done || d.Status != domain.DraftReady || len(d.MissingApprovers()) != 1 || d.MissingApprovers()[0] != domain.ApproverSupervisor {
+	d, done, err := d.Approve("pm", domain.ApproverProductManager, t0, required)
+	if err != nil || done || d.Status != domain.DraftReady || len(d.MissingApprovers(required)) != 1 || d.MissingApprovers(required)[0] != domain.ApproverSupervisor {
 		t.Fatalf("one approval is not enough: %+v %v", d, err)
 	}
-	if _, _, err := d.Approve("pm", domain.ApproverProductManager, t0); !errors.Is(err, domain.ErrConflict) {
+	if d.Approvals[0].Revision != 1 {
+		t.Fatalf("an approval records the revision it approves: %+v", d.Approvals)
+	}
+	if _, _, err := d.Approve("pm", domain.ApproverProductManager, t0, required); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("approving twice changes nothing: %v", err)
 	}
-	approved, done, err := d.Approve("em", domain.ApproverSupervisor, t0.Add(time.Hour))
+	approved, done, err := d.Approve("em", domain.ApproverSupervisor, t0.Add(time.Hour), required)
 	if err != nil || !done || approved.Status != domain.DraftApproved || approved.ApprovedAt == nil || !approved.ApprovedAt.Equal(t0.Add(time.Hour)) {
 		t.Fatalf("the second valid approval approves: %+v %v", approved, err)
 	}
 	if len(d.Approvals) != 1 {
 		t.Fatal("Approve must not modify the draft it was called on")
 	}
-	if _, _, err := approved.Approve("dev", domain.ApproverRoleMember, t0); !errors.Is(err, domain.ErrConflict) {
+	if _, _, err := approved.Approve("dev", domain.ApproverProductManager, t0, required); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("an approved draft never changes: %v", err)
 	}
 
-	supervisorOnly, _, _ := draftAt("MCD-002", domain.DraftReady, nil).Approve("em", domain.ApproverSupervisor, t0)
+	supervisorOnly, _, _ := draftAt("MCD-002", domain.DraftReady, nil).Approve("em", domain.ApproverSupervisor, t0, required)
 	if supervisorOnly.Status != domain.DraftReady {
 		t.Fatal("the supervisor alone does not approve")
 	}
-	if _, _, err := supervisorOnly.Approve("someone-else", domain.ApproverSupervisor, t0); !errors.Is(err, domain.ErrConflict) {
+	if _, _, err := supervisorOnly.Approve("someone-else", domain.ApproverSupervisor, t0, required); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("two approvals in the same capacity don't approve: %v", err)
 	}
 }
 
-func TestRejectionNeedsFeedbackAndIsFinal(t *testing.T) {
-	d, _, _ := draftAt("MCD-001", domain.DraftReady, nil).Approve("pm", domain.ApproverProductManager, t0)
-	if _, err := d.Reject("em", "  ", t0); err == nil {
-		t.Fatal("feedback is required")
+func TestApprovalsCountOnlyForTheCurrentRevision(t *testing.T) {
+	required := domain.MainContextApprovers
+	d, _, err := draftAt("MCD-001", domain.DraftReady, nil).Approve("pm", domain.ApproverProductManager, t0, required)
+	if err != nil {
+		t.Fatal(err)
 	}
-	rejected, err := d.Reject("em", "Backend section invents a retry policy.", t0)
-	if err != nil || rejected.Status != domain.DraftRejected || rejected.Rejection.Feedback != "Backend section invents a retry policy." {
-		t.Fatalf("reject: %+v %v", rejected, err)
+	next := d.NextRevision(domain.Revision{Kind: domain.RevisionFix, At: t0, By: "em",
+		Entries: []domain.RevisionEntry{{Ref: "summary.1", Action: domain.EntryRemove}}})
+	if next.ID != d.ID || next.Revision != 2 || len(next.Revisions) != 2 || next.Revisions[1].Revision != 2 || next.Status != domain.DraftReady {
+		t.Fatalf("the next revision keeps the draft's ID and status: %+v", next)
 	}
-	if len(rejected.Approvals) != 1 {
-		t.Fatal("approvals recorded before the rejection stay as history")
+	if len(next.Approvals) != 1 || len(next.CurrentApprovals()) != 0 || next.ApprovedBy("pm") {
+		t.Fatalf("approvals of the earlier revision stay as history but no longer count: %+v", next.Approvals)
+	}
+	if missing := next.MissingApprovers(required); len(missing) != 2 {
+		t.Fatalf("both approvals are needed again: %v", missing)
+	}
+	if len(d.Revisions) != 1 {
+		t.Fatal("NextRevision must not modify the draft it was called on")
+	}
+	again, _, err := next.Approve("pm", domain.ApproverProductManager, t0, required)
+	if err != nil || len(again.CurrentApprovals()) != 1 || again.CurrentApprovals()[0].Revision != 2 {
+		t.Fatalf("the PM approves the new revision: %+v %v", again.Approvals, err)
+	}
+	if err := next.CheckRevision(1); !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "revision 2, not 1") {
+		t.Fatalf("a request about an earlier revision is refused: %v", err)
+	}
+	if err := next.CheckRevision(2); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRoleInstructionsAreApprovedByTheirTeamsSupervisor(t *testing.T) {
+	p := testProduct()
+	for role, want := range map[string]domain.ApproverRole{
+		"backend-developer":           domain.ApproverSupervisor,
+		"qa-engineer":                 domain.ApproverSupervisor,
+		domain.RoleProductManager:     domain.ApproverProductManager,
+		"designer":                    domain.ApproverProductManager,
+		"associate-product-manager":   domain.ApproverProductManager,
+		domain.RoleEngineeringManager: domain.ApproverSupervisor,
+	} {
+		as, ok := domain.RoleApprover(p, role)
+		if !ok || as != want {
+			t.Errorf("%s is approved as %s, got %s", role, want, as)
+		}
+		if got := domain.RequiredApprovers(p, roleDraft("RID-001", role, "MCD-004")); len(got) != 1 || got[0] != want {
+			t.Errorf("%s needs one approval: %v", role, got)
+		}
+	}
+	if domain.ApproverPerson(p, domain.ApproverSupervisor) != "em" || domain.ApproverPerson(p, domain.ApproverProductManager) != "pm" {
+		t.Fatal("the capacities are held by the EM and the PM")
+	}
+	p.Roles = append(p.Roles, domain.RoleDef{ID: "tech-lead", Name: "Tech Lead", Custom: true})
+	if _, ok := domain.RoleApprover(p, "tech-lead"); ok || len(domain.RequiredApprovers(p, roleDraft("RID-002", "tech-lead", "MCD-004"))) != 0 {
+		t.Fatal("a custom role without a team has nobody to approve it")
+	}
+
+	d := roleDraft("RID-001", "backend-developer", "MCD-004")
+	approved, done, err := d.Approve("em", domain.ApproverSupervisor, t0, domain.RequiredApprovers(p, d))
+	if err != nil || !done || approved.Status != domain.DraftApproved {
+		t.Fatalf("one approval by the team's supervisor approves: %+v %v", approved, err)
+	}
+	if _, _, err := d.Approve("pm", domain.ApproverProductManager, t0, domain.RequiredApprovers(p, d)); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("the PM doesn't approve a tech-team role: %v", err)
+	}
+}
+
+func TestRejectedDraftsStayReadableAndFinal(t *testing.T) {
+	rejected := draftAt("MCD-001", domain.DraftRejected, nil)
+	if err := rejected.Validate(); err != nil {
+		t.Fatalf("a draft rejected before fixes existed is still valid: %v", err)
+	}
+	if !domain.DraftRejected.Final() || !domain.DraftApproved.Final() || domain.DraftReady.Final() {
+		t.Fatal("approved and rejected drafts never change")
 	}
 	h := domain.History([]domain.GeneratedDraft{rejected}, domain.DraftMainContext, "")
+	if _, ok := h.OpenDraft(); ok {
+		t.Fatal("a rejected draft is not open")
+	}
 	if err := domain.CheckMainContextApprovable(h, rejected, domain.Freshness{Current: true}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("a rejected draft can never be approved: %v", err)
 	}
-	if _, _, err := rejected.Approve("em", domain.ApproverSupervisor, t0); !errors.Is(err, domain.ErrConflict) {
+	if _, _, err := rejected.Approve("em", domain.ApproverSupervisor, t0, domain.MainContextApprovers); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("a rejected draft can never be approved: %v", err)
+	}
+	if domain.DraftRejected.Valid(domain.DraftRoleInstructions) {
+		t.Fatal("role instructions were never rejected")
 	}
 }
 
@@ -259,5 +340,38 @@ func TestDraftValidation(t *testing.T) {
 	bad.ID = "RID-001"
 	if err := bad.Validate(); err == nil {
 		t.Fatal("main-context drafts are MCD-…")
+	}
+	for name, mutate := range map[string]func(*domain.GeneratedDraft){
+		"no revision":        func(d *domain.GeneratedDraft) { d.Revision = 0 },
+		"a revision missing": func(d *domain.GeneratedDraft) { d.Revision = 2 },
+		"a fix first":        func(d *domain.GeneratedDraft) { d.Revisions[0].Kind = domain.RevisionFix },
+		"an approval too late": func(d *domain.GeneratedDraft) {
+			d.Approvals = []domain.Approval{{PersonID: "pm", As: domain.ApproverProductManager, At: t0, Revision: 2}}
+		},
+		"an approval of nothing": func(d *domain.GeneratedDraft) {
+			d.Approvals = []domain.Approval{{PersonID: "pm", As: domain.ApproverProductManager, At: t0}}
+		},
+	} {
+		bad := draftAt("MCD-001", domain.DraftReady, nil)
+		mutate(&bad)
+		if bad.Validate() == nil {
+			t.Errorf("%s: an invalid draft is accepted", name)
+		}
+	}
+	fixed := d.NextRevision(domain.Revision{Kind: domain.RevisionFix, At: t0, By: "pm"})
+	if fixed.Validate() == nil {
+		t.Fatal("a fix changes at least one entry")
+	}
+	fixed = d.NextRevision(domain.Revision{Kind: domain.RevisionFix, At: t0, By: "pm", Entries: []domain.RevisionEntry{{Ref: "backend.1", Action: domain.EntryFix}}})
+	if fixed.Validate() == nil {
+		t.Fatal("a fixed entry needs the reviewer's note")
+	}
+	fixed = d.NextRevision(domain.Revision{Kind: domain.RevisionFix, At: t0, By: "pm", Entries: []domain.RevisionEntry{{Ref: "backend.1", Action: domain.EntryFix, Note: "Wrong timeout."}}})
+	if err := fixed.Validate(); err != nil {
+		t.Fatalf("a fix with a note is valid: %v", err)
+	}
+	updated := d.NextRevision(domain.Revision{Kind: domain.RevisionUpdate, At: t0, By: "pm", Entries: []domain.RevisionEntry{{Ref: "backend.1", Action: domain.EntryRewrite}}})
+	if err := updated.Validate(); err != nil {
+		t.Fatalf("an update is valid: %v", err)
 	}
 }

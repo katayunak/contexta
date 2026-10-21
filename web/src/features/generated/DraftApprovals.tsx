@@ -1,16 +1,14 @@
-import { CircleCheck, CircleDashed, CircleX, ShieldAlert } from 'lucide-react';
+import { CircleCheck, CircleDashed, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import { apiSend } from '../../api/client';
 import type { DraftView } from '../../api/types';
 import { useSubmit } from '../../api/useSubmit';
 import { useShell } from '../../components/layout/shellContext';
 import { Button } from '../../components/ui/Button';
-import { Field, FormError, TextArea } from '../../components/ui/Field';
+import { FormError } from '../../components/ui/Field';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { identityNote, requiredApprovals } from './documentText';
 import styles from './DraftPage.module.css';
-
-const missingFeedbackMessage = 'Write feedback before rejecting the draft.';
 
 interface DraftApprovalsProps {
   draft: DraftView;
@@ -18,23 +16,22 @@ interface DraftApprovalsProps {
 }
 
 /**
- * Who approved the draft and who is still missing, with Approve and Reject
- * for the acting person when they may. Approving asks for confirmation and
- * says that identities are simulated; rejecting requires feedback, which is
- * shown to people and never sent to the model.
+ * Who approved the draft's current revision and who is still missing, with
+ * Approve for the acting person when they may. Approving asks for
+ * confirmation, says that identities are simulated and names the revision
+ * reviewed, so a draft fixed meanwhile is refused. A draft that isn't right
+ * is fixed in place (the selection UI comes with M10); there is no Reject.
  */
 export function DraftApprovals({ draft: d, onDecided }: DraftApprovalsProps) {
   const { product, isProductManager, isSupervisor } = useShell();
-  const [step, setStep] = useState<'approve' | 'reject'>();
-  const [feedback, setFeedback] = useState('');
-  const [missingFeedback, setMissingFeedback] = useState(false);
+  const [step, setStep] = useState<'approve'>();
   const submit = useSubmit();
   const path = `/api/products/${product.id}/generated/${encodeURIComponent(d.id)}`;
   // The capacity the acting person approves in, as the server decides it: the PM first.
   const capacity = isProductManager ? 'Product Manager' : isSupervisor ? product.supervisorTitle : undefined;
 
   const approve = async () => {
-    const result = await submit.run(() => apiSend<DraftView>('POST', `${path}/approve`));
+    const result = await submit.run(() => apiSend<DraftView>('POST', `${path}/approve`, { revision: d.revision }));
     if (!result) return;
     setStep(undefined);
     onDecided(
@@ -43,19 +40,6 @@ export function DraftApprovals({ draft: d, onDecided }: DraftApprovalsProps) {
         ? `${result.id} is now the active main context.`
         : `Approved ${result.id} (${result.approvals.length} of ${requiredApprovals}). It needs one more approval.`,
     );
-  };
-
-  const reject = async () => {
-    if (!feedback.trim()) {
-      setMissingFeedback(true);
-      return;
-    }
-    setMissingFeedback(false);
-    const result = await submit.run(() => apiSend<DraftView>('POST', `${path}/reject`, { feedback }));
-    if (!result) return;
-    setStep(undefined);
-    setFeedback('');
-    onDecided(result, `Rejected ${result.id}.`);
   };
 
   return (
@@ -116,31 +100,7 @@ export function DraftApprovals({ draft: d, onDecided }: DraftApprovalsProps) {
         </div>
       )}
 
-      {step === 'reject' && (
-        <div className={styles.confirm} role="group" aria-labelledby="reject-title">
-          <p id="reject-title" className={styles.confirmTitle}>
-            Reject {d.id}
-          </p>
-          <Field
-            label="Feedback"
-            hint="Shown to the team. It is never sent to the AI provider."
-            error={missingFeedback ? missingFeedbackMessage : submit.error?.fieldMessage('feedback')}
-          >
-            {(p) => <TextArea {...p} rows={3} value={feedback} onChange={(e) => setFeedback(e.target.value)} />}
-          </Field>
-          <FormError message={submit.error && submit.error.fields.length === 0 ? submit.error.message : undefined} />
-          <div className={styles.buttons}>
-            <Button variant="danger" size="sm" icon={CircleX} onClick={reject} busy={submit.submitting}>
-              Reject draft
-            </Button>
-            <Button size="sm" onClick={() => setStep(undefined)} disabled={submit.submitting}>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {d.status === 'ready' && !step && (d.permissions.canApprove || d.permissions.canReject) && (
+      {d.status === 'ready' && !step && (d.permissions.canApprove || d.permissions.canFix || d.permissions.canUpdate) && (
         <div className={styles.buttons}>
           <Button
             variant="primary"
@@ -155,19 +115,6 @@ export function DraftApprovals({ draft: d, onDecided }: DraftApprovalsProps) {
           >
             Approve
           </Button>
-          {d.permissions.canReject && (
-            <Button
-              variant="danger"
-              size="sm"
-              icon={CircleX}
-              onClick={() => {
-                submit.clearError();
-                setStep('reject');
-              }}
-            >
-              Reject
-            </Button>
-          )}
         </div>
       )}
     </section>
