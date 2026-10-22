@@ -89,6 +89,14 @@ export function AssignReviewer({
   const [reviewerId, setReviewerId] = useState('');
   const submit = useSubmit();
   const candidates = product.team.filter((m) => contribution.reviewerCandidates.some((c) => c.id === m.person.id));
+  if (candidates.length === 0) {
+    return (
+      <p className={styles.actionsHint}>
+        No other member can review it. Product context is reviewed only by the Product Manager or a product-team member, never by the{' '}
+        {product.supervisorTitle}, and nobody reviews their own contribution.
+      </p>
+    );
+  }
 
   const assign = async () => {
     const result = await submit.run(() =>

@@ -345,8 +345,11 @@ func TestFixingRoleInstructions(t *testing.T) {
 	if p := rd.Permissions; p.CanFix || p.FixReason == "" {
 		t.Fatalf("a member can't fix, and sees why: %+v", p)
 	}
-	if d, _ := f.svc.Draft(ctx, "marcus", "bill", rd.ID); !d.Permissions.CanFix || d.Notice == nil || d.Notice.Fix == nil || d.Notice.Fix.Full != 2 {
-		t.Fatalf("the EM can fix, with the data notice: %+v %+v", d.Permissions, d.Notice)
+	if d, _ := f.svc.Draft(ctx, "marcus", "bill", rd.ID); !d.Permissions.CanFix || d.Notice == nil || d.Notice.Fix != nil {
+		t.Fatalf("the EM can fix, and the draft names the provider: %+v %+v", d.Permissions, d.Notice)
+	}
+	if n, err := f.svc.DraftNotice(ctx, "marcus", "bill", rd.ID); err != nil || n.Fix == nil || n.Fix.Full != 2 {
+		t.Fatalf("the data notice shows the size of a fix: %v %+v", err, n)
 	}
 
 	approve(t, f.svc, "marcus", rd.ID)
@@ -428,6 +431,21 @@ func TestRoleInstructionsWithAIOff(t *testing.T) {
 	file, err := svc.ExportRole(ctx, "daniel", "bill", "backend-developer", "")
 	if err != nil || frontmatterOf(t, file.Data)["source"] != "rules-engine" {
 		t.Fatalf("the rules-engine role view: %v", err)
+	}
+}
+
+func TestTheGenerateNoticeOnlyComesWithGenerate(t *testing.T) {
+	f := aiBill(t)
+	activate(t, f.svc)
+	if row := roleRow(t, instructionsView(t, f.svc, "daniel"), "backend-developer"); row.Status != domain.RoleNewMainContext || row.Notice == "" {
+		t.Fatalf("a new main context comes with the notice: %+v", row)
+	}
+	if _, err := f.svc.SetLocalOnly(ctx, "maya", "bill", app.LocalOnlyInput{LocalOnly: true}); err != nil {
+		t.Fatal(err)
+	}
+	// Nothing can be generated for a local-only product, so the role is None, without the notice.
+	if row := roleRow(t, instructionsView(t, f.svc, "daniel"), "backend-developer"); row.Status != domain.RoleNone || row.Notice != "" || row.Generate.Allowed {
+		t.Fatalf("no notice without Generate: %+v", row)
 	}
 }
 

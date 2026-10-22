@@ -64,6 +64,7 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 	mux.HandleFunc("POST /api/products/{product}/main-context/drafts", h.generateMainContext)
 	mux.HandleFunc("GET /api/products/{product}/generated", h.listDrafts)
 	mux.HandleFunc("GET /api/products/{product}/generated/{draft}", h.getDraft)
+	mux.HandleFunc("GET /api/products/{product}/generated/{draft}/notice", h.draftNotice)
 	mux.HandleFunc("POST /api/products/{product}/generated/{draft}/approve", h.approveDraft)
 	mux.HandleFunc("POST /api/products/{product}/generated/{draft}/fixes", h.fixDraft)
 	mux.HandleFunc("POST /api/products/{product}/generated/{draft}/update", h.updateDraft)

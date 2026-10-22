@@ -186,6 +186,8 @@ export interface ProductSummary {
   approvedItems: number;
   pendingReviews: number;
   awaitingMerge: number;
+  /** Of those awaiting merge, the product-group contributions the Product Manager merges; the Engineering Manager merges the rest. */
+  awaitingMergeProduct: number;
   openFeatures: number;
   health: Health;
 }
@@ -588,7 +590,10 @@ export interface DraftPermissions {
   activates?: boolean;
 }
 
-/** The data notice for Fix and Update: what would be sent, and its size. */
+/**
+ * The data notice for Fix and Update. A draft carries the provider and model;
+ * the sizes come from GET …/generated/{d}/notice when the notice is opened.
+ */
 export interface DataNotice {
   provider: string;
   model?: string;
@@ -788,8 +793,10 @@ export interface DraftView extends DraftSummary {
   /** The part of markdown that Contexta wrote without AI. */
   rulesEngine: string;
   permissions: DraftPermissions;
-  /** The data notice for Fix and Update, when the acting person may do either with AI. */
+  /** The data notice for Fix and Update (provider and model), when the acting person may do either with AI. */
   notice?: DataNotice;
+  /** A run is running for the product: nothing can be fixed or updated until it ends. */
+  running?: boolean;
   /** A fix or an update of this draft, running or ended without saving. */
   run?: AIRun;
   /** Oldest first. */
@@ -886,6 +893,7 @@ export interface OverviewCounts {
   pendingReview: number;
   changesRequested: number;
   awaitingMerge: number;
+  awaitingMergeProduct: number;
   openFeatures: number;
   rejected: number;
   staleLinks: number;

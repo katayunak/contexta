@@ -106,6 +106,7 @@ const summary = (p: ProductDetail, approvedItems: number, pendingReviews: number
   approvedItems,
   pendingReviews,
   awaitingMerge,
+  awaitingMergeProduct: 0,
   openFeatures,
   health: { level: 'attention', headline: 'Needs attention', reasons: ['2 conflicting decisions'] },
 });
@@ -360,6 +361,7 @@ export function overview(partial: Partial<Overview> = {}): Overview {
       pendingReview: 1,
       changesRequested: 0,
       awaitingMerge: 0,
+      awaitingMergeProduct: 0,
       openFeatures: 0,
       rejected: 0,
       staleLinks: 1,
@@ -722,7 +724,7 @@ export function roleDraftView(partial: Partial<DraftView> = {}): DraftView {
     markdown: '# Bill: Backend Developer instructions\n',
     roleNote: "AI-written from the approved main context MCD-001; waiting for the Engineering Manager's approval.",
     permissions: { canApprove: true, canFix: true, canUpdate: false },
-    notice: { provider: 'gemini', model: 'gemini-2.5-flash', fix: requestSize() },
+    notice: { provider: 'gemini', model: 'gemini-2.5-flash' },
     ...partial,
   });
 }

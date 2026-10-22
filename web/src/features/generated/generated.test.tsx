@@ -491,15 +491,40 @@ describe('draft page', () => {
 
   it('says when the second approval made the draft active', async () => {
     const before = draftView({ approvals: [approvals.pm], missing: [missingApprovers.supervisor], comparison: null, sections: draftView().sections.map((s) => ({ ...s, change: undefined })) });
-    const after = { ...before, status: 'approved' as const, label: 'active' as const, active: true, approvedAt: '2026-10-17T10:00:00Z', approvals: [approvals.pm, approvals.supervisor], missing: [] };
-    mockApi(draftRoutes(before, { 'POST /api/products/bill/generated/MCD-002/approve': () => ({ body: after }) }));
+    const after: DraftView = {
+      ...before,
+      status: 'approved',
+      label: 'active',
+      active: true,
+      approvedAt: '2026-10-17T10:00:00Z',
+      approvals: [approvals.pm, approvals.supervisor],
+      missing: [],
+      canApprove: false,
+      approvable: false,
+      permissions: { canApprove: false, canFix: false, canUpdate: false },
+    };
+    let current = before;
+    mockApi(
+      draftRoutes(before, {
+        'GET /api/products/bill/generated/MCD-002': () => ({ body: current }),
+        'POST /api/products/bill/generated/MCD-002/approve': () => {
+          current = after;
+          return { body: after };
+        },
+      }),
+    );
     const { user } = renderApp('/p/bill/generated/MCD-002', 'marcus-lee');
 
     const panel = await screen.findByRole('region', { name: 'Approvals' });
+    expect(within(pageHeader()).getByText('Waiting for approval')).toBeInTheDocument();
     await user.click(within(panel).getByRole('button', { name: 'Approve' }));
     await user.click(within(panel).getByRole('button', { name: 'Confirm approval' }));
     expect(await screen.findByText('MCD-002 is now the active main context.')).toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    // The page header follows: the label, the description and the download of the approved version.
+    expect(await within(pageHeader()).findByText('Active · current')).toBeInTheDocument();
+    expect(pageHeader()).toHaveTextContent('Approved by Maya Chen (Product Manager) and Marcus Lee (Engineering Manager).');
+    expect(screen.getByRole('button', { name: 'Download MCD-002 (.md)' })).toBeInTheDocument();
   });
 
   it("can't approve a draft that isn't approvable, and says why", async () => {
@@ -630,11 +655,17 @@ describe('update an outdated draft', () => {
       approvable: false,
       notApprovable: 'MCD-002 is outdated (BR-002 v3 → v4); update it first.',
       permissions: { canApprove: false, canFix: true, canUpdate: true, reason: 'MCD-002 is outdated; update it first.' },
-      notice: { provider: 'gemini', model: 'gemini-2.5-flash', update: requestSize({ text: '6 items in full, 0 as summaries, 31 KB' }), fix: requestSize() },
+      notice: { provider: 'gemini', model: 'gemini-2.5-flash' },
     });
     const run = aiRun({ action: 'update', what: 'Updating MCD-002', draft: 'MCD-002', revision: 1 });
     const api = mockApi(
       draftRoutes(outdated, {
+        // Sizes are measured only when the notice opens.
+        'GET /api/products/bill/generated/MCD-002/notice': {
+          provider: 'gemini',
+          model: 'gemini-2.5-flash',
+          update: requestSize({ text: '6 items in full, 0 as summaries, 31 KB' }),
+        },
         'POST /api/products/bill/generated/MCD-002/update': () => ({ status: 202, body: run }),
         'GET /api/products/bill/ai-run': { run },
       }),
@@ -642,8 +673,10 @@ describe('update an outdated draft', () => {
     const { user } = renderApp('/p/bill/generated/MCD-002', 'maya-chen');
 
     expect((await screen.findByText('Outdated:')).parentElement).toHaveTextContent('BR-002 v3 → v4');
+    expect(api.callsTo('GET', '/api/products/bill/generated/MCD-002/notice')).toHaveLength(0);
     await user.click(screen.getByRole('button', { name: 'Update MCD-002' }));
     const notice = screen.getByRole('region', { name: 'Before you update' });
+    expect(await within(notice).findByText(/Request:/)).toBeInTheDocument();
     expect(notice).toHaveTextContent('Request: 6 items in full, 0 as summaries, 31 KB');
     expect(notice).toHaveTextContent('The AI rewrites only the sections whose sources changed and "In short"');
     expect(notice).toHaveTextContent('approvals given to revision 1 are cleared');

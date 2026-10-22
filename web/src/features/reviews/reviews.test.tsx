@@ -251,6 +251,23 @@ describe('relationships Contexta found', () => {
 });
 
 describe('reassigning a review', () => {
+  it('says why nobody else can review it', async () => {
+    mockApi({
+      ...baseRoutes(),
+      'GET /api/products/bill/contributions/CTR-001': contributionDetail({
+        id: 'CTR-001',
+        category: 'scope',
+        status: 'pending_review',
+        reviewer: actors.maya!,
+        reviewerCandidates: [],
+        permissions: { ...noPermissions, canReview: true, canAssign: true },
+      }),
+    });
+    renderApp('/p/bill/reviews/CTR-001', 'maya-chen');
+    expect(await screen.findByText(/No other member can review it\. Product context is reviewed only by the Product Manager or a product-team member/)).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Assign another reviewer' })).not.toBeInTheDocument();
+  });
+
   it('offers only the members the server allows, never the Engineering Manager for product context', async () => {
     const scope = contributionDetail({
       id: 'CTR-001',

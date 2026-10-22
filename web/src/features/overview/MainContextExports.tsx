@@ -1,35 +1,12 @@
 import { Bot, Check, Copy, Download, FileBraces } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { apiGetText } from '../../api/client';
 import type { ActiveVersion } from '../../api/types';
-import { useSubmit } from '../../api/useSubmit';
 import { useShell } from '../../components/layout/shellContext';
 import { Button } from '../../components/ui/Button';
 import { FormError } from '../../components/ui/Field';
-import { saveTextFile } from '../../lib/download';
+import { exportFiles, useExport, type ExportFile } from '../../lib/exports';
 import styles from './MainContextExports.module.css';
-
-/** Mirrors internal/export: where each export is served and the file it saves as. */
-export const exportFiles = {
-  mainContext: (productId: string) => ({
-    path: `/api/products/${productId}/exports/main-context.md`,
-    name: `${productId}-main-context.md`,
-    type: 'text/markdown',
-  }),
-  role: (productId: string, roleId: string) => ({
-    path: `/api/products/${productId}/exports/roles/${encodeURIComponent(roleId)}.md`,
-    name: `${productId}-${roleId}-instructions.md`,
-    type: 'text/markdown',
-  }),
-  manifest: (productId: string) => ({
-    path: `/api/products/${productId}/exports/manifest.json`,
-    name: `${productId}-contexta-manifest.json`,
-    type: 'application/json',
-  }),
-};
-
-type ExportFile = ReturnType<typeof exportFiles.mainContext>;
 
 /**
  * Downloads of the main context and the manifest. The main context is the
@@ -40,27 +17,24 @@ type ExportFile = ReturnType<typeof exportFiles.mainContext>;
  */
 export function MainContextExports({ active }: { active?: ActiveVersion | null }) {
   const { product, membership } = useShell();
-  const exporting = useSubmit();
+  const exporting = useExport();
   const [busy, setBusy] = useState<string>();
   const [copied, setCopied] = useState<'done' | 'failed'>();
 
   if (!membership) return null;
 
-  const fetchText = async (key: string, file: ExportFile) => {
+  // Tracks which button is busy; the hook tracks the request and its error.
+  const track = async <T,>(key: string, action: () => Promise<T>) => {
     setBusy(key);
     setCopied(undefined);
-    const text = await exporting.run(() => apiGetText(file.path));
+    const result = await action();
     setBusy(undefined);
-    return text;
+    return result;
   };
-
-  const download = async (key: string, file: ExportFile) => {
-    const text = await fetchText(key, file);
-    if (text !== undefined) saveTextFile(file.name, text, file.type);
-  };
+  const download = (key: string, file: ExportFile) => track(key, () => exporting.download(file));
 
   const copy = async () => {
-    const text = await fetchText('copy', exportFiles.mainContext(product.id));
+    const text = await track('copy', () => exporting.fetchText(exportFiles.mainContext(product.id)));
     if (text === undefined) return;
     try {
       await navigator.clipboard.writeText(text);

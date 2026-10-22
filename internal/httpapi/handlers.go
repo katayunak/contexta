@@ -209,6 +209,13 @@ func (h *handler) listDrafts(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, map[string]any{"drafts": drafts}, err)
 }
 
+// draftNotice answers the data notice for fixing or updating a draft, with
+// the size of each request.
+func (h *handler) draftNotice(w http.ResponseWriter, r *http.Request) {
+	n, err := h.svc.DraftNotice(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"))
+	h.respond(w, r, http.StatusOK, n, err)
+}
+
 func (h *handler) getDraft(w http.ResponseWriter, r *http.Request) {
 	d, err := h.svc.Draft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"))
 	h.respond(w, r, http.StatusOK, d, err)

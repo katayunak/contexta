@@ -398,9 +398,12 @@ func TestGeneratingAnswersBeforeTheProvider(t *testing.T) {
 	release := make(chan struct{})
 	f.Answer = ai.Script(ai.Step{Wait: release})
 	api, h := newAIAPI(t, f, nil)
+	// Timeouts long enough for the request itself, also under the race
+	// detector on a busy machine, and shorter than the provider's answer.
+	const timeout = time.Second
 	srv := httptest.NewUnstartedServer(h)
-	srv.Config.ReadTimeout = 100 * time.Millisecond
-	srv.Config.WriteTimeout = 100 * time.Millisecond
+	srv.Config.ReadTimeout = timeout
+	srv.Config.WriteTimeout = timeout
 	srv.Start()
 	t.Cleanup(srv.Close)
 
@@ -418,7 +421,7 @@ func TestGeneratingAnswersBeforeTheProvider(t *testing.T) {
 	if resp.StatusCode != http.StatusAccepted {
 		t.Fatalf("expected 202 while the provider works, got %d", resp.StatusCode)
 	}
-	time.Sleep(200 * time.Millisecond) // longer than the server's timeouts
+	time.Sleep(timeout + 200*time.Millisecond) // longer than the server's timeouts
 	close(release)
 	if d, err := api.svc.Await(context.Background(), "maya-chen", "bill", run.ID); err != nil || d.ID != "MCD-001" {
 		t.Fatalf("the run outlives the request: %v", err)

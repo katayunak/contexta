@@ -191,10 +191,23 @@ describe('my work', () => {
     });
     renderApp('/p/bill/contribute', 'marcus-lee');
     const assigned = await screen.findByRole('region', { name: 'Assigned to you' });
-    expect(within(assigned).getByRole('link', { name: /2 approved contributions are waiting to be merged/ })).toHaveAttribute(
+    expect(within(assigned).getByRole('link', { name: /2 approved contributions are waiting for you to merge/ })).toHaveAttribute(
       'href',
       '/p/bill/supervisor',
     );
+  });
+
+  it("points each supervisor only to their own group's contributions", async () => {
+    mockApi({
+      ...baseRoutes(),
+      // One product contribution for the PM, none for the EM.
+      'GET /api/products': { products: productSummaries.map((p) => (p.id === 'bill' ? { ...p, awaitingMerge: 1, awaitingMergeProduct: 1 } : p)) },
+      'GET /api/products/bill/contributions': { contributions: [] },
+    });
+    renderApp('/p/bill/contribute', 'marcus-lee');
+    await screen.findByRole('heading', { level: 1, name: 'My work' });
+    expect(screen.queryByRole('region', { name: 'Assigned to you' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: 'Bill sections' })).queryByLabelText(/awaiting your merge/)).not.toBeInTheDocument();
   });
 });
 

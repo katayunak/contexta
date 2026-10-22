@@ -1,7 +1,9 @@
 import { Eraser, Wand2, X } from 'lucide-react';
 import { useState } from 'react';
 import { apiSend, toApiError, type ApiError } from '../../api/client';
-import type { AIRun, DraftParagraph, DraftView } from '../../api/types';
+import type { AIRun, DataNotice as DataNoticeSizes, DraftParagraph, DraftView } from '../../api/types';
+import { useApi } from '../../api/useApi';
+import { useActor } from '../../app/actor';
 import { useShell } from '../../components/layout/shellContext';
 import { Button, IconButton } from '../../components/ui/Button';
 import { FormError, TextArea } from '../../components/ui/Field';
@@ -46,8 +48,11 @@ interface FixEntriesProps {
  */
 export function FixEntries({ draft: d, choices, onChoice, onClear, onRevised, onStarted, running }: FixEntriesProps) {
   const { product } = useShell();
+  const { actorId } = useActor();
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Measuring a fix builds the whole request, so it happens only when the notice opens.
+  const sizes = useApi<DataNoticeSizes>(confirming ? `/api/products/${product.id}/generated/${encodeURIComponent(d.id)}/notice` : null, actorId);
   const [error, setError] = useState<ApiError>();
   const [missingNotes, setMissingNotes] = useState(false);
 
@@ -177,7 +182,9 @@ export function FixEntries({ draft: d, choices, onChoice, onClear, onRevised, on
               {plural(fixes.length, 'paragraph', 'paragraphs')} to fix and your notes
             </>
           }
-          request={notice?.fix}
+          request={sizes.data?.fix}
+          sizePending={sizes.loading}
+          sizeError={sizes.error?.message}
           actions={
             <>
               <Button variant="primary" size="sm" icon={Wand2} onClick={send}>

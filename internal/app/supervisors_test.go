@@ -36,6 +36,14 @@ func TestTheProductManagerApprovesAndMergesTheirOwnProductContext(t *testing.T) 
 	if c.Merger == nil || c.Merger.ID != "maya" || c.Merger.RoleName != "Product Manager" || !c.Permissions.CanMerge {
 		t.Fatalf("the PM merges it: %+v %+v", c.Merger, c.Permissions)
 	}
+	technical := review(t, svc, "maya", submit(t, svc, "marcus", draft(t, svc, "marcus", fields(domain.CategoryArchitecture, "Service layout")).ID).ID, domain.DecisionApprove, "")
+	products, err := svc.ListProducts(ctx)
+	if err != nil || len(products) != 1 || products[0].AwaitingMerge != 2 || products[0].AwaitingMergeProduct != 1 {
+		t.Fatalf("the catalog counts what each supervisor merges: %v %+v", err, products)
+	}
+	if _, err := svc.MergeContribution(ctx, "marcus", "bill", technical.ID); err != nil {
+		t.Fatal(err)
+	}
 	events, err := svc.Activity(ctx, "bill", app.ActivityFilter{Limit: 50})
 	if err != nil {
 		t.Fatal(err)

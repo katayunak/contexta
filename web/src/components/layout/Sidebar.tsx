@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router';
 import type { Meta } from '../../api/types';
+import { awaitingYourMerge } from '../../lib/review';
 import { IconButton } from '../ui/Button';
 import { Logo } from './Logo';
 import { ProductSwitcher } from './ProductSwitcher';
@@ -51,7 +52,9 @@ interface SidebarProps {
 }
 
 export function Sidebar({ open, onClose }: SidebarProps) {
-  const { product, summary, meta, isLead } = useShell();
+  const { product, summary, meta, isLead, isProductManager, isSupervisor } = useShell();
+  // Each supervisor's own group: the other group's contributions aren't theirs to merge.
+  const toMerge = awaitingYourMerge(summary, { isProductManager, isSupervisor });
   const location = useLocation();
   // Item pages and the context graph belong to the Explorer.
   const inExplorer =
@@ -100,9 +103,9 @@ export function Sidebar({ open, onClose }: SidebarProps) {
                     {summary.openFeatures}
                   </span>
                 )}
-                {section === 'supervisor' && summary.awaitingMerge > 0 && (
-                  <span className={styles.count} aria-label={`${summary.awaitingMerge} awaiting merge`}>
-                    {summary.awaitingMerge}
+                {section === 'supervisor' && toMerge > 0 && (
+                  <span className={styles.count} aria-label={`${toMerge} awaiting your merge`}>
+                    {toMerge}
                   </span>
                 )}
               </NavLink>

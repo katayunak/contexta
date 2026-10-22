@@ -111,7 +111,10 @@ func (s *Service) RoleInstructions(ctx context.Context, actorID, productID strin
 		if a := st.Approved; a != nil {
 			row.Approved, row.BuiltFrom = a.ID, a.BuiltFrom()
 		}
-		if active, ok := dc.activeMainContext(); ok && st.Draft == nil && len(sc.Context) > 0 {
+		// The notice comes with Generate: a new main context, or one newer
+		// than the approved instructions. With AI off and nothing approved
+		// the role is None (the rules-engine view), without a notice.
+		if active, ok := dc.activeMainContext(); ok && (st.Status == domain.RoleNewMainContext || st.Status == domain.RoleApprovedOutdated) {
 			row.Notice = fmt.Sprintf("%s was approved on %s. Generate the %s instructions for it.", active.ID, active.ApprovedAt.Format("2006-01-02"), sc.Role.Name)
 		}
 		row.Generate = dc.roleGenerateStatus(sc, actorID)

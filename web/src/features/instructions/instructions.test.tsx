@@ -9,6 +9,7 @@ import {
   baseRoutes,
   draftSummary,
   generateStatus,
+  requestSize,
   roleDraftView,
   roleInstructionsView,
   roleRow,
@@ -170,7 +171,21 @@ describe("one role's page", () => {
       approvable: false,
       permissions: { canApprove: false, canFix: false, canUpdate: false },
     });
-    const api = mockApi(roleRoutes(roleDraftView(), { 'POST /api/products/bill/generated/RID-003/approve': () => ({ body: approved }) }));
+    let current = roleDraftView();
+    let view = roleInstructionsView();
+    const api = mockApi(
+      roleRoutes(current, {
+        'GET /api/products/bill/generated/RID-003': () => ({ body: current }),
+        [`GET ${list}`]: () => ({ body: view }),
+        'POST /api/products/bill/generated/RID-003/approve': () => {
+          current = approved;
+          view = roleInstructionsView({
+            roles: [roleRow({ status: 'approved_current', canApprove: false, approved: 'RID-003', builtFrom: 'MCD-001', note: 'AI-written from the approved main context MCD-001; approved by Marcus Lee (Engineering Manager) on 2026-10-16.' })],
+          });
+          return { body: approved };
+        },
+      }),
+    );
     const { user } = renderApp('/p/bill/instructions/backend-developer', 'marcus-lee');
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Backend Developer instructions' })).toBeInTheDocument();
@@ -190,6 +205,11 @@ describe("one role's page", () => {
     await waitFor(() => expect(api.callsTo('POST', '/api/products/bill/generated/RID-003/approve')).toHaveLength(1));
     expect(api.callsTo('POST', '/api/products/bill/generated/RID-003/approve')[0]!.body).toEqual({ revision: 1 });
     expect(await screen.findByText('Approved RID-003. The Backend Developer export now uses these instructions.')).toBeInTheDocument();
+    // The page header, the draft's label and the draft's export follow.
+    const header = screen.getByRole('heading', { level: 1 }).parentElement!.parentElement!;
+    expect(await within(header).findByText('Approved · current')).toBeInTheDocument();
+    expect(header).toHaveTextContent('approved by Marcus Lee (Engineering Manager)');
+    expect(await screen.findByRole('button', { name: 'Export Backend Developer RID-003 (.md)' })).toBeInTheDocument();
   });
 
   it('opens a role-instructions draft linked from elsewhere on its role page', async () => {
@@ -213,7 +233,16 @@ describe('fix selected parts', () => {
       revision: 2,
       answer: { ...roleDraftView().answer, sections: roleDraftView().answer.sections.map((s) => ({ ...s, paragraphs: s.paragraphs.filter((p) => p.entry !== 'requirements.2') })) },
     });
-    const api = mockApi(roleRoutes(roleDraftView(), { 'POST /api/products/bill/generated/RID-003/fixes': () => ({ body: next }) }));
+    let current = roleDraftView();
+    const api = mockApi(
+      roleRoutes(current, {
+        'GET /api/products/bill/generated/RID-003': () => ({ body: current }),
+        'POST /api/products/bill/generated/RID-003/fixes': () => {
+          current = next;
+          return { body: next };
+        },
+      }),
+    );
     const { user } = renderApp('/p/bill/instructions/backend-developer', 'marcus-lee');
 
     const fix = await screen.findByRole('region', { name: 'Fix selected parts' });
@@ -230,12 +259,16 @@ describe('fix selected parts', () => {
     });
     expect(await screen.findByText('Removed 1 entry. RID-003 is now at revision 2; approvals given to revision 1 were cleared.')).toBeInTheDocument();
     expect(screen.queryByText('Retry failed payments three times.')).not.toBeInTheDocument();
+    // The draft's header shows the new revision.
+    const head = screen.getByRole('heading', { level: 2, name: 'RID-003' }).parentElement!;
+    await waitFor(() => expect(head).toHaveTextContent('Revision 2'));
   });
 
   it('asks for a note, shows the data notice, and fixes with AI in a run', async () => {
     const run = aiRun({ document: 'role_instructions', action: 'fix', role: 'backend-developer', draft: 'RID-003', revision: 1, what: 'Fixing RID-003', by: actors.marcus! });
     const api = mockApi(
       roleRoutes(roleDraftView(), {
+        'GET /api/products/bill/generated/RID-003/notice': { provider: 'gemini', model: 'gemini-2.5-flash', fix: requestSize() },
         'POST /api/products/bill/generated/RID-003/fixes': () => ({ status: 202, body: run }),
         'GET /api/products/bill/ai-run': { run },
       }),
@@ -254,6 +287,7 @@ describe('fix selected parts', () => {
     await user.type(within(fix).getByRole('textbox', { name: 'What is wrong with requirements.1?' }), 'The window is five minutes in BR-002 v4.');
     await user.click(within(fix).getByRole('button', { name: 'Fix 1 entry, remove 1' }));
     const notice = within(fix).getByRole('region', { name: 'Before you fix' });
+    expect(await within(notice).findByText(/Request:/)).toBeInTheDocument();
     expect(notice).toHaveTextContent('Request: 2 items in full, 3 as summaries, 9 KB');
     expect(notice).toHaveTextContent('The entry you remove is dropped without AI.');
     await user.click(within(notice).getByRole('button', { name: 'Send and fix' }));
@@ -293,6 +327,27 @@ describe('fix selected parts', () => {
     await user.click(within(fix).getByRole('button', { name: 'Fix 1 entry' }));
     await user.click(within(fix).getByRole('button', { name: 'Send and fix' }));
     expect(await within(fix).findByText(/names Maya Chen, a member of Bill/)).toBeInTheDocument();
+  });
+
+  it('blocks fixes while any run is running for the product', async () => {
+    mockApi(
+      roleRoutes(
+        roleDraftView({
+          running: true,
+          permissions: {
+            canApprove: true,
+            canFix: true,
+            canUpdate: false,
+            aiReason: 'Generating the QA Engineer instructions is running for Bill, started by Marcus Lee; wait for it to finish. You can remove entries, but not fix them.',
+          },
+        }),
+      ),
+    );
+    const { user } = renderApp('/p/bill/instructions/backend-developer', 'marcus-lee');
+    await user.click(await screen.findByRole('checkbox', { name: 'Select requirements.2' }));
+    const fix = screen.getByRole('region', { name: 'Fix selected parts' });
+    expect(fix).toHaveTextContent('A generation is running for Bill. Wait for it to finish before fixing.');
+    expect(within(fix).getByRole('button', { name: 'Remove 1 entry' })).toBeDisabled();
   });
 
   it('only removes when AI is off, and says why', async () => {

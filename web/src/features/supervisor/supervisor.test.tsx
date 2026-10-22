@@ -39,10 +39,13 @@ const toReview = contributionDetail({ id: 'CTR-011', itemId: 'API-011', title: '
 
 /** Routes for the panel; `list` is read on every request so tests can change it. */
 function routes(list: () => ContributionSummary[], extra: Record<string, unknown> = {}) {
-  const awaiting = list().filter((c) => c.status === 'awaiting_merge').length;
+  const awaiting = list().filter((c) => c.status === 'awaiting_merge');
+  const awaitingMergeProduct = awaiting.filter((c) => c.merger?.id === pm.id).length;
   return {
     ...baseRoutes(),
-    'GET /api/products': { products: productSummaries.map((p) => (p.id === 'bill' ? { ...p, awaitingMerge: awaiting } : p)) },
+    'GET /api/products': {
+      products: productSummaries.map((p) => (p.id === 'bill' ? { ...p, awaitingMerge: awaiting.length, awaitingMergeProduct } : p)),
+    },
     'GET /api/products/bill/contributions': () => ({ body: { contributions: list() } }),
     'GET /api/products/bill/main-context': mainContext(),
     'GET /api/products/bill/features': { features: [] },
@@ -81,8 +84,9 @@ describe('supervisor panel', () => {
     const health = screen.getByRole('region', { name: 'Context health' });
     expect(await within(health).findByText('duplicate.window_minutes: BR-002 says 10, QA-002 says 5')).toBeInTheDocument();
 
+    // The badge counts only the EM's own group.
     const nav = screen.getByRole('navigation', { name: 'Bill sections' });
-    expect(within(nav).getByLabelText('2 awaiting merge')).toBeInTheDocument();
+    expect(within(nav).getByLabelText('1 awaiting your merge')).toBeInTheDocument();
   });
 
   it('lets the PM merge product context', async () => {

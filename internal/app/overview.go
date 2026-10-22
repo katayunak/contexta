@@ -18,15 +18,18 @@ type OverviewCounts struct {
 	PendingReview    int `json:"pendingReview"`
 	ChangesRequested int `json:"changesRequested"`
 	AwaitingMerge    int `json:"awaitingMerge"` // approved on main, not merged yet
-	OpenFeatures     int `json:"openFeatures"`
-	Rejected         int `json:"rejected"`
-	StaleLinks       int `json:"staleLinks"`
-	OpenQuestions    int `json:"openQuestions"`
-	Assumptions      int `json:"assumptions"`
-	Conflicts        int `json:"conflicts"`
-	MissingSections  int `json:"missingSections"`
-	Gaps             int `json:"gaps"`
-	Issues           int `json:"issues"`
+	// AwaitingMergeProduct counts those that are product-group context, which
+	// the Product Manager merges; the Engineering Manager merges the rest.
+	AwaitingMergeProduct int `json:"awaitingMergeProduct"`
+	OpenFeatures         int `json:"openFeatures"`
+	Rejected             int `json:"rejected"`
+	StaleLinks           int `json:"staleLinks"`
+	OpenQuestions        int `json:"openQuestions"`
+	Assumptions          int `json:"assumptions"`
+	Conflicts            int `json:"conflicts"`
+	MissingSections      int `json:"missingSections"`
+	Gaps                 int `json:"gaps"`
+	Issues               int `json:"issues"`
 }
 
 // Overview is the product's home: brief, team, status and main context.
@@ -122,6 +125,9 @@ func countItems(snap snapshot, mc domain.MainContext) OverviewCounts {
 		case domain.StatusAwaitingMerge:
 			if ct.Feature == "" { // feature changes wait for their feature's merge
 				c.AwaitingMerge++
+				if ct.RoutingCategory().IsProductGroup() {
+					c.AwaitingMergeProduct++
+				}
 			}
 		case domain.StatusRejected:
 			c.Rejected++

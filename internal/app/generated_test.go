@@ -597,9 +597,14 @@ func TestUpdateRewritesOnlyTheChangedSections(t *testing.T) {
 	if open.Label != domain.LabelDraftOutdated || !open.Permissions.CanUpdate {
 		t.Fatalf("an outdated open draft can be updated: %+v", open)
 	}
-	if d, _ := f.svc.Draft(ctx, "marcus", "bill", "MCD-001"); d.Notice == nil || d.Notice.Update == nil || d.Notice.Provider != "fake" || d.Notice.Fix != nil {
-		t.Fatalf("the data notice shows the size of the update: %+v", d.Notice)
+	if d, _ := f.svc.Draft(ctx, "marcus", "bill", "MCD-001"); d.Notice == nil || d.Notice.Provider != "fake" || d.Notice.Update != nil || d.Running {
+		t.Fatalf("the draft names the provider; sizes come with the notice: %+v", d.Notice)
 	}
+	if n, err := f.svc.DraftNotice(ctx, "marcus", "bill", "MCD-001"); err != nil || n.Update == nil || n.Provider != "fake" || n.Fix != nil {
+		t.Fatalf("the data notice shows the size of the update: %v %+v", err, n)
+	}
+	_, err := f.svc.DraftNotice(ctx, "daniel", "bill", "MCD-001")
+	requireErr(t, err, domain.ErrConflict)
 	sent := len(f.fake.Completions())
 	d, err := awaitRun(f.svc, "maya")(f.svc.UpdateDraft(ctx, "maya", "bill", "MCD-001", app.RevisionInput{}))
 	if err != nil {

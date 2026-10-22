@@ -432,6 +432,7 @@ Before M10 (`407829a`, M9.4), the backend of sections 2 to 7 and 13 was complete
 
 ### Choices
 
+- **After an approval or a removal** the page reloads the draft, so the header, the role's status and the draft's export follow at once.
 - **Approval happens on the role's page.** The list offers "Review and approve" (a link to the draft), not an Approve button, so the supervisor approves the text they read, as with the main context.
 - **Role drafts have one review place.** `/p/:id/generated/RID-…` (activity, history, "Waiting for your approval") opens `/p/:id/instructions/:role?draft=RID-…`, which reuses the draft page's body (`DraftReview`).
 - **Exports.** Each role's export moved from the Overview to the Role instructions page, which lists only the roles the person is shown (the Overview's selector listed every role, and others answer 403 since M9.1). The Overview keeps the main context and the manifest.
@@ -444,6 +445,7 @@ Before M10 (`407829a`, M9.4), the backend of sections 2 to 7 and 13 was complete
   - `ContributionDetail.reviewerCandidates`: the members a review may be reassigned to (`domain.CheckReviewer`), for those who may reassign it.
   - `FeatureSummary.permissions`: the acting person's feature permissions, so the Supervisor panel shows each supervisor their own confirmation (`GET …/features` now reads the actor).
   - `ContributionSummary.merger` is also set while a contribution to main is pending review, so the review page names who will merge it.
+  - After review (PR #6): `GET …/generated/{d}/notice` measures a fix or an update when the data notice opens, instead of on every read of a draft, which now carries only the provider and model, plus `running`; `ProductSummary.awaitingMergeProduct` lets each supervisor's badge count only their own group; a role's Generate notice comes only with Generate (not when AI is off or the product is local-only).
 - **The Supervisor panel stays one page for both supervisors**, titled as before; the nav shows it to the PM and the EM.
 - **Not in M10:** notifications, a per-role history page beyond the draft's History card, and the M11 reference trees.
 

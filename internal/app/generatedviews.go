@@ -127,7 +127,10 @@ type DraftPermissions struct {
 }
 
 // DataNoticeView is the data notice shown before Fix or Update: the
-// provider and model, and the size of what would be sent.
+// provider and model, and the size of what would be sent. A draft carries
+// only the provider and model; the sizes, which mean building the whole
+// request, come from GET …/generated/{d}/notice when the person opens the
+// notice.
 type DataNoticeView struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model,omitempty"`
@@ -205,8 +208,11 @@ type DraftView struct {
 	RulesEngine string           `json:"rulesEngine"`
 	Permissions DraftPermissions `json:"permissions"`
 	// Notice is the data notice for Fix and Update, when the person may
-	// do either with AI.
+	// do either with AI: the provider and model, without the sizes.
 	Notice *DataNoticeView `json:"notice,omitempty"`
+	// Running says that a run is running for the product: nothing can be
+	// fixed or updated until it ends.
+	Running bool `json:"running"`
 	// Run is a fix or an update of this draft, running or ended without
 	// saving.
 	Run          *RunView       `json:"run,omitempty"`
@@ -473,13 +479,16 @@ func aiReasonText(err error) string {
 }
 
 // notice is the data notice for Fix and Update, set when the person may do
-// either with AI.
-func (dc draftContext) notice(d domain.GeneratedDraft, perms DraftPermissions) *DataNoticeView {
+// either with AI. With sizes, it also builds the requests to measure them.
+func (dc draftContext) notice(d domain.GeneratedDraft, perms DraftPermissions, sizes bool) *DataNoticeView {
 	canFixWithAI := perms.CanFix && perms.AIReason == ""
 	if !canFixWithAI && !perms.CanUpdate {
 		return nil
 	}
 	n := &DataNoticeView{Provider: dc.ai.Provider, Model: dc.ai.Model}
+	if !sizes {
+		return n
+	}
 	if perms.CanUpdate {
 		if task, _, err := dc.mainContextTask(&d); err == nil {
 			n.Update = requestSizeView(dc.snap.main, task.Size())
@@ -612,7 +621,8 @@ func (dc draftContext) draftView(d domain.GeneratedDraft, actorID string) DraftV
 		Identity:     export.IdentitySimulated,
 		IdentityNote: IdentityNote,
 	}
-	out.Notice = dc.notice(d, out.Permissions)
+	out.Notice = dc.notice(d, out.Permissions, false)
+	out.Running = dc.running
 	out.Run = dc.documentRun(func(r domain.AIRun) bool { return r.Draft == d.ID }, actorID)
 	var approvable error
 	if d.Kind == domain.DraftMainContext {

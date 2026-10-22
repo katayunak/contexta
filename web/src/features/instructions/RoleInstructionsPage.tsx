@@ -1,10 +1,8 @@
 import { Bot, Download, FileBraces, FileSearch, ShieldAlert, Sparkles, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { apiGetText } from '../../api/client';
 import type { AIRun, RoleInstructionsRow, RoleInstructionsView, Team } from '../../api/types';
 import { useApi } from '../../api/useApi';
-import { useSubmit } from '../../api/useSubmit';
 import { useActor } from '../../app/actor';
 import { useShell } from '../../components/layout/shellContext';
 import { Badge } from '../../components/ui/Badge';
@@ -13,12 +11,11 @@ import { Card } from '../../components/ui/Card';
 import { FormError } from '../../components/ui/Field';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
-import { saveTextFile } from '../../lib/download';
 import { formatDate } from '../../lib/format';
 import { plural } from '../../lib/labels';
 import { RunStatus, useRun } from '../generated/AIRunStatus';
 import { roleStatusDetail, roleStatusText, roleStatusTone } from '../generated/documentText';
-import { exportFiles } from '../overview/MainContextExports';
+import { exportFiles, useExport } from '../../lib/exports';
 import { GenerateRoleInstructions } from './GenerateRoleInstructions';
 import styles from './RoleInstructions.module.css';
 
@@ -37,13 +34,16 @@ const teamTitle: Record<Team | '', string> = { product: 'Product team', tech: 'T
 /**
  * Follows the product's role-instructions runs: the run shown on the page,
  * and a setter for a run just started here. When a run started here is
- * done, its role's page opens; any other end refreshes the list.
+ * done, its role's page opens; any other end refreshes the list. follow
+ * picks the runs the page shows itself (the role's page leaves fixes to the
+ * draft it shows); running says whether any run is running.
  */
-export function useRoleRun(view: RoleInstructionsView | undefined, refresh: () => void) {
+export function useRoleRun(view: RoleInstructionsView | undefined, refresh: () => void, follow?: (run: AIRun) => boolean) {
   const { product } = useShell();
   const navigate = useNavigate();
   const [startedHere, setStartedHere] = useState<string>();
-  const [run, setRun] = useRun(product.id, view?.run, (ended) => {
+  const shown = view?.run && (!follow || follow(view.run)) ? view.run : undefined;
+  const [run, setRun] = useRun(product.id, shown, (ended) => {
     refresh();
     if (ended.state === 'done' && ended.id === startedHere && ended.role && ended.result) {
       navigate(`${rolePath(product.id, ended.role)}?draft=${encodeURIComponent(ended.result.draft)}`);
@@ -212,20 +212,15 @@ function RoleRow({ row: r, running, onStarted }: { row: RoleInstructionsRow; run
   );
 }
 
-/** Downloads the role's export: its approved, current instructions, or its rules-engine role view. */
+/** Downloads the role's export: its approved, current instructions, or its rules-engine role view; or one approved draft. */
 export function RoleExport({ row, draft }: { row: RoleInstructionsRow; draft?: string }) {
   const { product } = useShell();
-  const exporting = useSubmit();
-  const file = exportFiles.role(product.id, row.role);
-  const download = async () => {
-    const path = draft ? `${file.path}?draft=${encodeURIComponent(draft)}` : file.path;
-    const text = await exporting.run(() => apiGetText(path));
-    if (text !== undefined) saveTextFile(row.file || file.name, text, file.type);
-  };
+  const exporting = useExport();
+  const file = { ...exportFiles.role(product.id, row.role), name: row.file || exportFiles.role(product.id, row.role).name };
   const what = draft ? draft : row.status === 'approved_current' ? 'instructions' : 'role view';
   return (
     <span className={styles.export}>
-      <Button size="sm" icon={Download} onClick={download} busy={exporting.submitting} aria-label={`Export ${row.name} ${what} (.md)`}>
+      <Button size="sm" icon={Download} onClick={() => exporting.download(file, draft)} busy={exporting.submitting} aria-label={`Export ${row.name} ${what} (.md)`}>
         {draft ? `Export ${draft} (.md)` : 'Export (.md)'}
       </Button>
       <FormError message={exporting.error?.message} />
@@ -236,12 +231,8 @@ export function RoleExport({ row, draft }: { row: RoleInstructionsRow; draft?: s
 /** The manifest lists every exported document, so a script can check whether a committed export is current. */
 function ManifestDownload() {
   const { product } = useShell();
-  const exporting = useSubmit();
-  const file = exportFiles.manifest(product.id);
-  const download = async () => {
-    const text = await exporting.run(() => apiGetText(file.path));
-    if (text !== undefined) saveTextFile(file.name, text, file.type);
-  };
+  const exporting = useExport();
+  const download = () => exporting.download(exportFiles.manifest(product.id));
   return (
     <section className={styles.manifest} aria-labelledby="manifest-title">
       <h2 id="manifest-title" className={styles.manifestTitle}>

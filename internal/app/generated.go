@@ -979,6 +979,33 @@ func (s *Service) Draft(ctx context.Context, actorID, productID, draftID string)
 	return dc.draftView(d, actorID), nil
 }
 
+// DraftNotice returns the data notice for fixing or updating a draft, with
+// the size of each request, for a person who may do either with AI now.
+func (s *Service) DraftNotice(ctx context.Context, actorID, productID, draftID string) (DataNoticeView, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dc, err := s.loadDrafts(ctx, actorID, productID)
+	if err != nil {
+		return DataNoticeView{}, err
+	}
+	d, err := dc.findFor(draftID, actorID)
+	if err != nil {
+		return DataNoticeView{}, err
+	}
+	perms := dc.permissions(d, actorID)
+	if n := dc.notice(d, perms, true); n != nil {
+		return *n, nil
+	}
+	reason := perms.AIReason
+	if reason == "" {
+		reason = perms.FixReason
+	}
+	if reason == "" {
+		reason = perms.UpdateReason
+	}
+	return DataNoticeView{}, fmt.Errorf("%w: %s can't be fixed or updated with AI now. %s", domain.ErrConflict, d.ID, reason)
+}
+
 func (s *Service) draftViewLocked(ctx context.Context, actorID, productID, draftID string) (DraftView, error) {
 	snap, err := s.load(ctx, productID)
 	if err != nil {

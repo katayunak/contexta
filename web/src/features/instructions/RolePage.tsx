@@ -32,14 +32,22 @@ export function RolePage() {
   const list = useApi<RoleInstructionsView>(membership ? `/api/products/${product.id}/role-instructions` : null, actorId);
   const role = product.roles.find((r) => r.id === roleId);
   const row = list.data?.roles.find((r) => r.role === roleId);
+  // The role's newest draft is needed only when none is asked for and none is for the active or approved
+  // instructions; the draft's own History card lists them all.
+  const needHistory = Boolean(row) && !params.get('draft') && !row?.draft && !row?.approved;
   const history = useApi<{ drafts: DraftSummary[] }>(
-    row ? `/api/products/${product.id}/generated?kind=role_instructions&role=${encodeURIComponent(roleId)}` : null,
+    needHistory ? `/api/products/${product.id}/generated?kind=role_instructions&role=${encodeURIComponent(roleId)}` : null,
     actorId,
   );
-  const { run, setRun, started, running } = useRoleRun(list.data, () => {
-    list.refresh();
-    history.refresh();
-  });
+  // The draft below follows its own fixes; this page follows generations.
+  const { run, setRun, started, running } = useRoleRun(
+    list.data,
+    () => {
+      list.refresh();
+      history.refresh();
+    },
+    (r) => r.action === 'generate',
+  );
 
   if (!role) return <NotFoundPage />;
   const title = `${role.name} instructions`;
@@ -92,7 +100,7 @@ export function RolePage() {
         summaries. <Link to={`/p/${product.id}/guide?role=${encodeURIComponent(row.role)}`}>What the role writes and reads</Link>
       </p>
 
-      {run && run.state !== 'done' && run.action === 'generate' && (!run.role || run.role === row.role) && (
+      {run && run.state !== 'done' && (!run.role || run.role === row.role) && (
         <RunStatus
           run={run}
           productId={product.id}
@@ -111,10 +119,15 @@ export function RolePage() {
       {offerGenerate && <GenerateRoleInstructions row={row} running={running} onStarted={started} />}
 
       {draftId ? (
-        <RoleDraft key={draftId} draftId={draftId} row={row} history={history.data?.drafts} onReload={() => {
-          list.refresh();
-          history.refresh();
-        }} />
+        <RoleDraft
+          key={draftId}
+          draftId={draftId}
+          row={row}
+          onReload={() => {
+            list.refresh();
+            history.refresh();
+          }}
+        />
       ) : (
         <NoDraft row={row} />
       )}
@@ -122,7 +135,7 @@ export function RolePage() {
   );
 }
 
-function RoleDraft({ draftId, row, history, onReload }: { draftId: string; row: RoleInstructionsRow; history?: DraftSummary[]; onReload: () => void }) {
+function RoleDraft({ draftId, row, onReload }: { draftId: string; row: RoleInstructionsRow; onReload: () => void }) {
   const { product } = useShell();
   const { actorId } = useActor();
   const draft = useApi<DraftView>(`/api/products/${product.id}/generated/${encodeURIComponent(draftId)}`, actorId);
@@ -140,9 +153,10 @@ function RoleDraft({ draftId, row, history, onReload }: { draftId: string; row: 
         <DraftMeta draft={d} />
         {d.status === 'approved' && <RoleExport row={row} draft={d.id} />}
       </div>
-      {!forActive && history && history.length > 1 && (
+      {!forActive && row.draft && (
         <p className={styles.muted}>
-          An earlier draft of the {row.name} instructions. {row.draft && <Link to={`?draft=${encodeURIComponent(row.draft)}`}>Open {row.draft}</Link>}
+          An earlier draft of the {row.name} instructions. <Link to={`?draft=${encodeURIComponent(row.draft)}`}>Open {row.draft}</Link>, the
+          draft for the active main context.
         </p>
       )}
       <DraftReview

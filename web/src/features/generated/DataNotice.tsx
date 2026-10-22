@@ -14,6 +14,9 @@ interface DataNoticeProps {
   sends: ReactNode;
   /** The request's size, computed by Contexta without the provider. */
   request?: RequestSize;
+  /** The size is still being computed, or why it couldn't be. */
+  sizePending?: boolean;
+  sizeError?: string;
   /** Anything else the person should know before sending, such as what a fix keeps. */
   children?: ReactNode;
   /** The confirm and cancel buttons. */
@@ -26,7 +29,7 @@ interface DataNoticeProps {
  * never sent, and the provider's terms. Nothing is sent until the person
  * confirms.
  */
-export function DataNotice({ title, headingId, provider, model, sends, request, children, actions }: DataNoticeProps) {
+export function DataNotice({ title, headingId, provider, model, sends, request, sizePending, sizeError, children, actions }: DataNoticeProps) {
   return (
     <section className={styles.notice} aria-labelledby={headingId}>
       <h4 id={headingId} className={styles.noticeTitle}>
@@ -37,7 +40,15 @@ export function DataNotice({ title, headingId, provider, model, sends, request, 
         {model ? ` (${model})` : ''}. Drafts, pending reviews, contributions awaiting merge, rejected and feature-branch work, activity,
         people's names and emails, and keys are never sent.
       </p>
-      {request && <RequestSizeText request={request} />}
+      {request ? (
+        <RequestSizeText request={request} />
+      ) : sizePending ? (
+        <p className={styles.reason} role="status">
+          Measuring the request…
+        </p>
+      ) : sizeError ? (
+        <p className={styles.reason}>The request's size couldn't be computed: {sizeError}</p>
+      ) : null}
       {provider === 'gemini' ? (
         <p>
           <strong>On Gemini's unpaid tier</strong>, Google may use prompts and responses to improve its products, and human reviewers may

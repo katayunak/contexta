@@ -51,3 +51,17 @@ export function previewReviewer(
   const reviewer = person(id);
   return reviewer ? { reviewer, reason } : undefined;
 }
+
+/**
+ * How many approved contributions to main wait for the acting lead's merge:
+ * the product-group ones for the Product Manager, the rest for the
+ * Engineering Manager.
+ */
+export function awaitingYourMerge(
+  summary: { awaitingMerge: number; awaitingMergeProduct: number },
+  lead: { isProductManager: boolean; isSupervisor: boolean },
+): number {
+  if (lead.isProductManager) return summary.awaitingMergeProduct;
+  if (lead.isSupervisor) return summary.awaitingMerge - summary.awaitingMergeProduct;
+  return 0;
+}

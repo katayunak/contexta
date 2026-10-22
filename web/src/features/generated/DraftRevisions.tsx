@@ -1,7 +1,9 @@
 import { History, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { apiSend, toApiError, type ApiError } from '../../api/client';
-import type { AIRun, DraftRevision, DraftView } from '../../api/types';
+import type { AIRun, DataNotice as DataNoticeSizes, DraftRevision, DraftView } from '../../api/types';
+import { useApi } from '../../api/useApi';
+import { useActor } from '../../app/actor';
 import { useShell } from '../../components/layout/shellContext';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -20,10 +22,13 @@ import styles from './DraftPage.module.css';
  */
 export function UpdateDraft({ draft: d, onStarted, running }: { draft: DraftView; onStarted: (run: AIRun) => void; running: boolean }) {
   const { product } = useShell();
+  const { actorId } = useActor();
   const [confirming, setConfirming] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<ApiError>();
   const notice = d.notice;
+  // Measuring an update builds the whole request, so it happens only when the notice opens.
+  const sizes = useApi<DataNoticeSizes>(confirming ? `/api/products/${product.id}/generated/${encodeURIComponent(d.id)}/notice` : null, actorId);
 
   const update = async () => {
     setConfirming(false);
@@ -62,7 +67,9 @@ export function UpdateDraft({ draft: d, onStarted, running }: { draft: DraftView
               sources didn't change as read-only text,
             </>
           }
-          request={notice?.update}
+          request={sizes.data?.update}
+          sizePending={sizes.loading}
+          sizeError={sizes.error?.message}
           actions={
             <>
               <Button variant="primary" size="sm" icon={RefreshCw} onClick={update}>

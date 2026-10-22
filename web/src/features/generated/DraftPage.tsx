@@ -1,10 +1,8 @@
 import { CircleCheck, CircleX, Download, FileWarning, Sparkles, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
-import { apiGetText } from '../../api/client';
 import type { AIRun, DraftSummary, DraftView } from '../../api/types';
 import { useApi } from '../../api/useApi';
-import { useSubmit } from '../../api/useSubmit';
 import { useActor } from '../../app/actor';
 import { ItemLink } from '../../components/items/ItemLink';
 import { useShell } from '../../components/layout/shellContext';
@@ -13,10 +11,9 @@ import { Button } from '../../components/ui/Button';
 import { FormError } from '../../components/ui/Field';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { ErrorState, LoadingState } from '../../components/ui/StateViews';
-import { saveTextFile } from '../../lib/download';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { plural } from '../../lib/labels';
-import { exportFiles } from '../overview/MainContextExports';
+import { exportFiles, useExport } from '../../lib/exports';
 import { RunStatus, useRun } from './AIRunStatus';
 import { DraftApprovals } from './DraftApprovals';
 import { DraftRevisions, UpdateDraft } from './DraftRevisions';
@@ -139,13 +136,17 @@ export function DraftReview({ draft: loaded, onReload }: { draft: DraftView; onR
     history.refresh();
   });
   const revising = run?.state === 'running' && run.draft === draft.id;
-  const productRunning = run?.state === 'running';
+  // Any run for the product blocks fixes and updates, not only one of this draft.
+  const productRunning = run?.state === 'running' || Boolean(draft.running);
 
+  // The result shows at once; the page then reloads the draft, so whatever
+  // else shows it (the page header, the role's status) is current too.
   const onDecided = (result: DraftView, message: string) => {
     setDecided(result);
     setNotice(message);
     setChoices(new Map());
     history.refresh();
+    onReload();
   };
   const onStarted = (started: AIRun) => {
     setNotice(undefined);
@@ -295,15 +296,10 @@ export function DraftReview({ draft: loaded, onReload }: { draft: DraftView; onR
 
 function DownloadVersion({ draft }: { draft: DraftView }) {
   const { product } = useShell();
-  const exporting = useSubmit();
-  const file = exportFiles.mainContext(product.id);
-  const download = async () => {
-    const text = await exporting.run(() => apiGetText(`${file.path}?draft=${encodeURIComponent(draft.id)}`));
-    if (text !== undefined) saveTextFile(file.name, text, file.type);
-  };
+  const exporting = useExport();
   return (
     <span className={styles.download}>
-      <Button size="sm" icon={Download} onClick={download} busy={exporting.submitting}>
+      <Button size="sm" icon={Download} onClick={() => exporting.download(exportFiles.mainContext(product.id), draft.id)} busy={exporting.submitting}>
         Download {draft.id} (.md)
       </Button>
       <FormError message={exporting.error?.message} />

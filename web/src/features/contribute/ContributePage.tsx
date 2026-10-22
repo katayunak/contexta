@@ -14,13 +14,15 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { formatRelative } from '../../lib/format';
 import { categoryLabel, defaultSection, platformSections, plural } from '../../lib/labels';
+import { awaitingYourMerge } from '../../lib/review';
 import { featureProgress } from '../branches/featureText';
 import { DraftsAwaitingApproval } from '../generated/DraftsAwaitingApproval';
 import styles from './ContributePage.module.css';
 
 /** Route: /p/:productId/contribute. Everyone's own work: adding context and following it to main. */
 export function ContributePage() {
-  const { product, membership, isLead, summary } = useShell();
+  const { product, membership, isProductManager, isSupervisor, summary } = useShell();
+  const toMerge = awaitingYourMerge(summary, { isProductManager, isSupervisor });
   const { actorId, actor } = useActor();
   const [params] = useSearchParams();
   const { data, error, loading, reload } = useApi<{ contributions: ContributionSummary[] }>(
@@ -92,17 +94,17 @@ export function ContributePage() {
         </p>
       )}
 
-      {(toReview.length > 0 || (isLead && summary.awaitingMerge > 0)) && (
+      {(toReview.length > 0 || toMerge > 0) && (
         <Card title="Assigned to you" description="Work that is waiting for you.">
           <ul className={styles.list}>
-            {isLead && summary.awaitingMerge > 0 && (
+            {toMerge > 0 && (
               <li className={styles.row}>
                 <div className={styles.main}>
                   <Link to={`/p/${product.id}/supervisor`} className={styles.title}>
                     <GitMerge size={15} aria-hidden="true" className={styles.titleIcon} />
-                    {plural(summary.awaitingMerge, 'approved contribution is', 'approved contributions are')} waiting to be merged
+                    {plural(toMerge, 'approved contribution is', 'approved contributions are')} waiting for you to merge
                   </Link>
-                  <p className={styles.meta}>Open the Supervisor panel to merge those of your group into main or send them back.</p>
+                  <p className={styles.meta}>Open the Supervisor panel to merge them into main or send them back.</p>
                 </div>
               </li>
             )}

@@ -85,8 +85,12 @@ type ProductSummary struct {
 	ApprovedItems   int      `json:"approvedItems"`
 	PendingReviews  int      `json:"pendingReviews"`
 	AwaitingMerge   int      `json:"awaitingMerge"`
-	OpenFeatures    int      `json:"openFeatures"`
-	Health          Health   `json:"health"`
+	// AwaitingMergeProduct counts the product-group contributions among
+	// them: the Product Manager's to merge; the rest are the Engineering
+	// Manager's.
+	AwaitingMergeProduct int    `json:"awaitingMergeProduct"`
+	OpenFeatures         int    `json:"openFeatures"`
+	Health               Health `json:"health"`
 }
 
 type PersonView struct {
@@ -206,19 +210,20 @@ func (s *Service) ListProducts(ctx context.Context) ([]ProductSummary, error) {
 		sup := v.person(p.SupervisorID)
 		sup.RoleName = p.SupervisorTitle
 		out = append(out, ProductSummary{
-			ID:              p.ID,
-			Name:            p.Name,
-			Description:     p.Description,
-			ProductManager:  v.personInRole(p.ProductManagerID, domain.RoleProductManager),
-			Supervisor:      sup,
-			LocalOnly:       p.LocalOnly,
-			MemberCount:     len(p.Team),
-			CapabilityCount: len(p.Capabilities),
-			ApprovedItems:   counts.Approved,
-			PendingReviews:  counts.PendingReview,
-			AwaitingMerge:   counts.AwaitingMerge,
-			OpenFeatures:    counts.OpenFeatures,
-			Health:          assessHealth(counts),
+			ID:                   p.ID,
+			Name:                 p.Name,
+			Description:          p.Description,
+			ProductManager:       v.personInRole(p.ProductManagerID, domain.RoleProductManager),
+			Supervisor:           sup,
+			LocalOnly:            p.LocalOnly,
+			MemberCount:          len(p.Team),
+			CapabilityCount:      len(p.Capabilities),
+			ApprovedItems:        counts.Approved,
+			PendingReviews:       counts.PendingReview,
+			AwaitingMerge:        counts.AwaitingMerge,
+			AwaitingMergeProduct: counts.AwaitingMergeProduct,
+			OpenFeatures:         counts.OpenFeatures,
+			Health:               assessHealth(counts),
 		})
 	}
 	return out, nil
