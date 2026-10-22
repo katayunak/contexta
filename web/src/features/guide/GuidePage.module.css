@@ -49,11 +49,25 @@
   }
 }
 
-.main {
+.main,
+.aside {
   display: flex;
   flex-direction: column;
   gap: 16px;
   min-width: 0;
+}
+
+.reads {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.reads li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .muted {

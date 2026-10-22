@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { RelationProposal } from '../../api/types';
-import { actors, baseRoutes, contributionDetail, itemSummary, noPermissions, pendingRevision } from '../../test/fixtures';
+import { actors, baseRoutes, billDetail, contributionDetail, itemSummary, noPermissions, pendingRevision } from '../../test/fixtures';
 import { mockApi } from '../../test/mockApi';
 import { renderApp } from '../../test/renderApp';
 
@@ -10,7 +10,12 @@ const supervisorPermissions = { ...noPermissions, canMerge: true, canSendBack: t
 const reviewPath = '/api/products/bill/contributions/CTR-001/review';
 const mergePath = '/api/products/bill/contributions/CTR-001/merge';
 const sendBackPath = '/api/products/bill/contributions/CTR-001/send-back';
-const approvedByMarcus = { status: 'awaiting_merge' as const, decidedAt: '2026-10-14T10:00:00Z', decidedBy: actors.marcus! };
+const approvedByMarcus = {
+  status: 'awaiting_merge' as const,
+  decidedAt: '2026-10-14T10:00:00Z',
+  decidedBy: actors.marcus!,
+  merger: { ...actors.marcus!, roleName: 'Engineering Manager' },
+};
 
 describe('reviewing a contribution', () => {
   it('requires feedback to reject or request changes', async () => {
@@ -242,5 +247,58 @@ describe('relationships Contexta found', () => {
     expect(screen.getByRole('tab', { name: /Relationships to approve/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText(/2 relationships to approve/)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /CTR-001/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('reassigning a review', () => {
+  it('says why nobody else can review it', async () => {
+    mockApi({
+      ...baseRoutes(),
+      'GET /api/products/bill/contributions/CTR-001': contributionDetail({
+        id: 'CTR-001',
+        category: 'scope',
+        status: 'pending_review',
+        reviewer: actors.maya!,
+        reviewerCandidates: [],
+        permissions: { ...noPermissions, canReview: true, canAssign: true },
+      }),
+    });
+    renderApp('/p/bill/reviews/CTR-001', 'maya-chen');
+    expect(await screen.findByText(/No other member can review it\. Product context is reviewed only by the Product Manager or a product-team member/)).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Assign another reviewer' })).not.toBeInTheDocument();
+  });
+
+  it('offers only the members the server allows, never the Engineering Manager for product context', async () => {
+    const scope = contributionDetail({
+      id: 'CTR-001',
+      itemId: 'SCOPE-001',
+      title: 'Bill payments only',
+      category: 'scope',
+      status: 'pending_review',
+      reviewer: actors.maya!,
+      reviewerCandidates: [{ id: 'lena-park', name: 'Lena Park', kind: 'human' }],
+      permissions: { ...noPermissions, canReview: true, canAssign: true },
+    });
+    const product = {
+      ...billDetail,
+      team: [
+        ...billDetail.team,
+        { person: { id: 'lena-park', name: 'Lena Park', kind: 'human' as const }, roles: [{ id: 'designer', name: 'Product Designer' }], isProductManager: false, isSupervisor: false, ownedItems: 0 },
+      ],
+    };
+    const api = mockApi({
+      ...baseRoutes(),
+      'GET /api/products/bill': product,
+      'GET /api/products/bill/contributions/CTR-001': scope,
+      'POST /api/products/bill/contributions/CTR-001/assign': () => ({ body: { ...scope, reviewer: { id: 'lena-park', name: 'Lena Park', kind: 'human' } } }),
+    });
+    const { user } = renderApp('/p/bill/reviews/CTR-001', 'maya-chen');
+    const picker = await screen.findByRole('combobox', { name: 'Assign another reviewer' });
+    const options = within(picker).getAllByRole('option').map((o) => o.textContent);
+    expect(options).toEqual(['Choose a member', 'Lena Park (Product Designer)']);
+    await user.selectOptions(picker, 'lena-park');
+    await user.click(screen.getByRole('button', { name: 'Assign reviewer' }));
+    await waitFor(() => expect(api.callsTo('POST', '/api/products/bill/contributions/CTR-001/assign')).toHaveLength(1));
+    expect(api.callsTo('POST', '/api/products/bill/contributions/CTR-001/assign')[0]!.body).toEqual({ reviewerId: 'lena-park' });
   });
 });

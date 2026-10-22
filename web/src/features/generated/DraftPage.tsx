@@ -1,10 +1,8 @@
 import { CircleCheck, CircleX, Download, FileWarning, Sparkles, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
-import { apiGetText } from '../../api/client';
-import type { DraftSummary, DraftView } from '../../api/types';
+import { Link, Navigate, useParams } from 'react-router';
+import type { AIRun, DraftSummary, DraftView } from '../../api/types';
 import { useApi } from '../../api/useApi';
-import { useSubmit } from '../../api/useSubmit';
 import { useActor } from '../../app/actor';
 import { ItemLink } from '../../components/items/ItemLink';
 import { useShell } from '../../components/layout/shellContext';
@@ -13,11 +11,13 @@ import { Button } from '../../components/ui/Button';
 import { FormError } from '../../components/ui/Field';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { ErrorState, LoadingState } from '../../components/ui/StateViews';
-import { saveTextFile } from '../../lib/download';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { plural } from '../../lib/labels';
-import { exportFiles } from '../overview/MainContextExports';
+import { exportFiles, useExport } from '../../lib/exports';
+import { RunStatus, useRun } from './AIRunStatus';
 import { DraftApprovals } from './DraftApprovals';
+import { DraftRevisions, UpdateDraft } from './DraftRevisions';
+import { FixEntries, type EntryChoice } from './FixEntries';
 import {
   aiDocumentCopy,
   approverNames,
@@ -37,43 +37,25 @@ function labelText(d: DraftSummary): string {
 }
 
 /**
- * Route: /p/:productId/generated/:draftId. One AI-written draft as people
- * review it: the text with its citations and warnings, how it differs from
- * the active version, what the rules engine left unresolved, the approvals
- * and the document's history.
+ * Route: /p/:productId/generated/:draftId. One main-context draft as people
+ * review it. Role instructions are reviewed on their role's page, so a
+ * role-instructions draft opens there.
  */
 export function DraftPage() {
   const { draftId = '' } = useParams();
   const { product } = useShell();
   const { actorId } = useActor();
-  const base = `/api/products/${product.id}/generated`;
-  const draftResult = useApi<DraftView>(`${base}/${encodeURIComponent(draftId)}`, actorId);
-  const [decided, setDecided] = useState<DraftView>();
-  const [notice, setNotice] = useState<string>();
-  useEffect(() => {
-    setDecided(undefined);
-    setNotice(undefined);
-  }, [draftResult.data]);
-
-  const draft = decided?.id === draftId ? decided : draftResult.data;
-  const history = useApi<{ drafts: DraftSummary[] }>(draft ? `${base}?kind=${draft.kind}` : null, actorId);
-  const against = draft?.comparison?.against;
-  const active = useApi<DraftView>(against ? `${base}/${encodeURIComponent(against)}` : null, actorId);
+  const draftResult = useApi<DraftView>(`/api/products/${product.id}/generated/${encodeURIComponent(draftId)}`, actorId);
 
   if (draftResult.loading) return <LoadingState label={`Loading ${draftId}…`} />;
   if (draftResult.error) {
     return <ErrorState title={`${draftId} could not be loaded`} message={draftResult.error.message} onRetry={draftResult.reload} />;
   }
+  const draft = draftResult.data;
   if (!draft) return null;
-
-  const onDecided = (result: DraftView, message: string) => {
-    setDecided(result);
-    setNotice(message);
-    history.refresh();
-  };
-  // Warnings about an entry are shown next to it; the rest are listed above the text.
-  const entries = new Set([...draft.answer.summary, ...draft.answer.sections.flatMap((s) => s.paragraphs)].map((p) => p.entry));
-  const loose = draft.warnings.filter((w) => !w.entry || !entries.has(w.entry));
+  if (draft.kind === 'role_instructions' && draft.role) {
+    return <Navigate to={`/p/${product.id}/instructions/${encodeURIComponent(draft.role)}?draft=${encodeURIComponent(draft.id)}`} replace />;
+  }
 
   return (
     <div className={styles.page}>
@@ -91,42 +73,140 @@ export function DraftPage() {
             {aiDocumentCopy}
           </>
         }
-        meta={
-          <span className={styles.meta}>
-            <Badge tone={draftLabelTone[draft.label]}>{labelText(draft)}</Badge>
-            {draft.label !== 'active' && (
-              <Badge tone={draft.freshness.current ? 'ok' : 'warn'} title={draft.freshness.reasons.join('; ') || undefined}>
-                {freshnessText(draft.freshness)}
-              </Badge>
-            )}
-            <span className={styles.muted}>
-              Generated{' '}
-              <time dateTime={draft.createdAt} title={formatDateTime(draft.createdAt)}>
-                {formatRelative(draft.createdAt)}
-              </time>{' '}
-              by {draft.createdBy.name} · {draft.writtenBy}
-            </span>
-          </span>
-        }
+        meta={<DraftMeta draft={draft} />}
         actions={draft.status === 'approved' && <DownloadVersion draft={draft} />}
       />
+      <DraftReview key={draft.id} draft={draft} onReload={draftResult.refresh} />
+    </div>
+  );
+}
 
+/** A draft's label, freshness, revision and who generated it. */
+export function DraftMeta({ draft }: { draft: DraftView }) {
+  return (
+    <span className={styles.meta}>
+      <Badge tone={draftLabelTone[draft.label]}>{labelText(draft)}</Badge>
+      {draft.label !== 'active' && (
+        <Badge tone={draft.freshness.current ? 'ok' : 'warn'} title={draft.freshness.reasons.join('; ') || undefined}>
+          {freshnessText(draft.freshness)}
+        </Badge>
+      )}
+      <span className={styles.muted}>
+        Revision {draft.revision} · generated{' '}
+        <time dateTime={draft.createdAt} title={formatDateTime(draft.createdAt)}>
+          {formatRelative(draft.createdAt)}
+        </time>{' '}
+        by {draft.createdBy.name} · {draft.writtenBy}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * One AI-written draft under review: the text with its citations and
+ * warnings, how it differs from the active version, the selection of
+ * entries to fix or remove, Update for an outdated main-context draft, the
+ * approvals, what the rules engine left unresolved, the revisions with their
+ * tokens and the document's history. A fix or an update runs on the server;
+ * onReload fetches the draft again when it ends.
+ */
+export function DraftReview({ draft: loaded, onReload }: { draft: DraftView; onReload: () => void }) {
+  const { product } = useShell();
+  const { actorId } = useActor();
+  const base = `/api/products/${product.id}/generated`;
+  const [decided, setDecided] = useState<DraftView>();
+  const [notice, setNotice] = useState<string>();
+  const [choices, setChoices] = useState<Map<string, EntryChoice>>(new Map());
+  useEffect(() => {
+    setDecided(undefined);
+    setChoices(new Map());
+  }, [loaded]);
+
+  const draft = decided?.id === loaded.id && decided.revision >= loaded.revision ? decided : loaded;
+  const roleQuery = draft.kind === 'role_instructions' && draft.role ? `&role=${encodeURIComponent(draft.role)}` : '';
+  const history = useApi<{ drafts: DraftSummary[] }>(`${base}?kind=${draft.kind}${roleQuery}`, actorId);
+  const against = draft.comparison?.against;
+  const active = useApi<DraftView>(against ? `${base}/${encodeURIComponent(against)}` : null, actorId);
+  // A fix or an update of this draft runs on the server; the page reloads when it ends.
+  const [run, setRun] = useRun(product.id, draft.run, (ended) => {
+    if (ended.state === 'done' && ended.result?.draft === draft.id) {
+      setNotice(`${draft.id} is now at revision ${ended.result.revision}. Approvals given to earlier revisions were cleared.`);
+    }
+    onReload();
+    history.refresh();
+  });
+  const revising = run?.state === 'running' && run.draft === draft.id;
+  // Any run for the product blocks fixes and updates, not only one of this draft.
+  const productRunning = run?.state === 'running' || Boolean(draft.running);
+
+  // The result shows at once; the page then reloads the draft, so whatever
+  // else shows it (the page header, the role's status) is current too.
+  const onDecided = (result: DraftView, message: string) => {
+    setDecided(result);
+    setNotice(message);
+    setChoices(new Map());
+    history.refresh();
+    onReload();
+  };
+  const onStarted = (started: AIRun) => {
+    setNotice(undefined);
+    setRun(started);
+  };
+  const onChoice = (entry: string, choice: EntryChoice | undefined) =>
+    setChoices((prev) => {
+      const next = new Map(prev);
+      if (choice) next.set(entry, choice);
+      else next.delete(entry);
+      return next;
+    });
+  const canSelect = draft.status === 'ready' && draft.permissions.canFix && !revising;
+  const defaultAction = draft.permissions.aiReason ? 'remove' : 'fix';
+
+  // Warnings about an entry are shown next to it; the rest are listed above the text.
+  const entries = new Set([...draft.answer.summary, ...draft.answer.sections.flatMap((s) => s.paragraphs)].map((p) => p.entry));
+  const loose = draft.warnings.filter((w) => !w.entry || !entries.has(w.entry));
+  const rolePage = draft.role ? `/p/${product.id}/instructions/${encodeURIComponent(draft.role)}` : undefined;
+
+  return (
+    <>
       {notice && (
         <p className={styles.notice} role="status">
           <CircleCheck size={16} aria-hidden="true" />
           {notice}
         </p>
       )}
+      {run && run.state !== 'done' && run.draft === draft.id && (
+        <RunStatus
+          run={run}
+          productId={product.id}
+          onCanceled={(canceled) => {
+            setRun(canceled);
+            onReload();
+          }}
+        />
+      )}
       {!draft.freshness.current && (
-        <p className={styles.banner} data-tone="warn">
+        <div className={styles.banner} data-tone="warn">
           <TriangleAlert size={16} aria-hidden="true" />
-          <span>
-            <strong>Outdated:</strong> {draft.freshness.reasons.join('; ')}.{' '}
-            {draft.status === 'ready'
-              ? 'Generate a new draft from the current context.'
-              : 'Approved context changed after this version was generated.'}
-          </span>
-        </p>
+          <div className={styles.bannerBody}>
+            <span>
+              <strong>Outdated:</strong> {draft.freshness.reasons.join('; ')}.{' '}
+              {draft.status !== 'ready' ? (
+                'Approved context changed after this version was generated.'
+              ) : draft.kind === 'main_context' ? (
+                `The Product Manager or the ${product.supervisorTitle} can update it from the current context.`
+              ) : (
+                <>
+                  It can't be approved. Generate instructions for the active main context on{' '}
+                  {rolePage ? <Link to={rolePage}>the role's page</Link> : "the role's page"} instead.
+                </>
+              )}
+            </span>
+            {draft.status === 'ready' && draft.kind === 'main_context' && !revising && (
+              <UpdateDraft draft={draft} onStarted={onStarted} running={productRunning} />
+            )}
+          </div>
+        </div>
       )}
       {draft.label === 'superseded' && (
         <p className={styles.banner}>
@@ -168,7 +248,19 @@ export function DraftPage() {
             </section>
           )}
           <section className={styles.card} aria-label="Draft content">
-            <GeneratedDocument draft={draft} showChanges={Boolean(draft.comparison)} compareWith={active.data} />
+            <GeneratedDocument
+              draft={draft}
+              showChanges={Boolean(draft.comparison)}
+              compareWith={active.data}
+              selection={
+                canSelect
+                  ? {
+                      selected: new Set(choices.keys()),
+                      onToggle: (entry) => onChoice(entry, choices.has(entry) ? undefined : { action: defaultAction, note: '' }),
+                    }
+                  : undefined
+              }
+            />
           </section>
           <details className={styles.raw}>
             <summary>Markdown, as reviewed and exported</summary>
@@ -177,27 +269,37 @@ export function DraftPage() {
         </div>
 
         <aside className={styles.aside}>
-          <DraftApprovals draft={draft} onDecided={onDecided} />
+          <DraftApprovals draft={draft} onDecided={onDecided} revising={revising} />
+          {canSelect && (
+            <FixEntries
+              draft={draft}
+              choices={choices}
+              onChoice={onChoice}
+              onClear={() => setChoices(new Map())}
+              onRevised={onDecided}
+              onStarted={onStarted}
+              running={productRunning}
+            />
+          )}
+          {draft.status === 'ready' && !draft.permissions.canFix && draft.permissions.fixReason && (
+            <p className={styles.muted}>{draft.permissions.fixReason}</p>
+          )}
+          <DraftRevisions draft={draft} />
           <Findings draft={draft} />
           <History drafts={history.data?.drafts} current={draft.id} error={history.error?.message} />
           <Generation draft={draft} />
         </aside>
       </div>
-    </div>
+    </>
   );
 }
 
 function DownloadVersion({ draft }: { draft: DraftView }) {
   const { product } = useShell();
-  const exporting = useSubmit();
-  const file = exportFiles.mainContext(product.id);
-  const download = async () => {
-    const text = await exporting.run(() => apiGetText(`${file.path}?draft=${encodeURIComponent(draft.id)}`));
-    if (text !== undefined) saveTextFile(file.name, text, file.type);
-  };
+  const exporting = useExport();
   return (
     <span className={styles.download}>
-      <Button size="sm" icon={Download} onClick={download} busy={exporting.submitting}>
+      <Button size="sm" icon={Download} onClick={() => exporting.download(exportFiles.mainContext(product.id), draft.id)} busy={exporting.submitting}>
         Download {draft.id} (.md)
       </Button>
       <FormError message={exporting.error?.message} />

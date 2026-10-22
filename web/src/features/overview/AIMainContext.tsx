@@ -1,6 +1,7 @@
 import { FileSearch, ShieldAlert, Sparkles, TriangleAlert } from 'lucide-react';
-import { Link } from 'react-router';
-import type { ActiveVersion, DraftView, MainContext } from '../../api/types';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router';
+import type { ActiveVersion, AIRun, DraftView, MainContext } from '../../api/types';
 import { useApi } from '../../api/useApi';
 import { useActor } from '../../app/actor';
 import { useShell } from '../../components/layout/shellContext';
@@ -17,6 +18,7 @@ import {
   identityNote,
   openDraftDetail,
 } from '../generated/documentText';
+import { RunStatus, useRun } from '../generated/AIRunStatus';
 import { GenerateMainContext } from '../generated/GenerateMainContext';
 import { GeneratedDocument } from '../generated/GeneratedDocument';
 import styles from './AIMainContext.module.css';
@@ -25,14 +27,31 @@ function draftPath(productId: string, draftId: string) {
   return `/p/${productId}/generated/${encodeURIComponent(draftId)}`;
 }
 
+/** When a failed run's provider said to try again, as a time in ms. */
+function retryAfter(run: AIRun | undefined): number | undefined {
+  const seconds = run?.error?.retryAfterSeconds;
+  return seconds && run?.endedAt ? new Date(run.endedAt).getTime() + seconds * 1000 : undefined;
+}
+
 /**
  * The status of the AI-written main context: its active version (or None),
- * the newest draft when it isn't approved, and Generate for the Product
- * Manager and the supervisor. Status is computed on every read; content
- * changes only when someone generates and both leads approve.
+ * the newest draft when it isn't approved, the running or latest run, and
+ * Generate for the Product Manager and the supervisor. Status is computed on
+ * every read; content changes only when someone generates and both leads
+ * approve. A run continues when the page is left; onChanged reloads the
+ * Overview when it ends, and the person who started it here sees its draft.
  */
-export function DocumentStatus({ mainContext: mc }: { mainContext: MainContext }) {
+export function DocumentStatus({ mainContext: mc, onChanged }: { mainContext: MainContext; onChanged?: () => void }) {
   const { product, isLead } = useShell();
+  const navigate = useNavigate();
+  const [startedHere, setStartedHere] = useState<string>();
+  const [run, setRun] = useRun(product.id, mc.run, (ended) => {
+    if (ended.state === 'done' && ended.result && ended.id === startedHere) {
+      navigate(draftPath(product.id, ended.result.draft));
+      return;
+    }
+    onChanged?.();
+  });
   const active = mc.active ?? null;
   const open = mc.openDraft ?? null;
   const label = documentLabel(active);
@@ -83,7 +102,27 @@ export function DocumentStatus({ mainContext: mc }: { mainContext: MainContext }
       )}
 
       <p className={styles.copy}>{aiDocumentCopy}</p>
-      {isLead && mc.generate && <GenerateMainContext status={mc.generate} />}
+      {run && run.state !== 'done' && (
+        <RunStatus
+          run={run}
+          productId={product.id}
+          onCanceled={(canceled) => {
+            setRun(canceled);
+            onChanged?.();
+          }}
+        />
+      )}
+      {isLead && mc.generate && (
+        <GenerateMainContext
+          status={mc.generate}
+          running={run?.state === 'running' || mc.generate.running}
+          retryAfter={retryAfter(run)}
+          onStarted={(started) => {
+            setStartedHere(started.id);
+            setRun(started);
+          }}
+        />
+      )}
     </section>
   );
 }

@@ -14,9 +14,9 @@ import (
 
 func draftAnswer() domain.DraftAnswer {
 	return domain.DraftAnswer{
-		Summary: []domain.Paragraph{{Text: "Recharge tops up prepaid phones.", Sources: []string{"API-001"}}},
+		Summary: []domain.Paragraph{{Text: "Bill pays household bills.", Sources: []string{"API-001"}}},
 		Sections: []domain.AnswerSection{{ID: domain.SectionBackend, Paragraphs: []domain.Paragraph{
-			{Text: "Top-ups are submitted through API-001, which stores them as DB-001 describes.", Sources: []string{"API-001", "DB-001"}},
+			{Text: "Payments are submitted through API-001, which stores them as DB-001 describes.", Sources: []string{"API-001", "DB-001"}},
 		}}},
 	}
 }
@@ -38,12 +38,12 @@ func TestMainContextDraftMarksWhatTheRulesEngineWrote(t *testing.T) {
 	}
 	api, _ := c.Item("API-001")
 	for _, want := range []string{
-		"# Recharge: main context\n\n> **AI-written.** gemini / gemini-2.5-flash-001 wrote the paragraphs below from 3 approved, merged items (rules-engine revision 3) with the prompt main-context-v1.",
+		"# Bill: main context\n\n> **AI-written.** gemini / gemini-2.5-flash-001 wrote the paragraphs below from 3 approved, merged items (rules-engine revision 3) with the prompt main-context-v1.",
 		"Parts marked **From the rules engine** were written by Contexta without AI.",
-		"## In short\n\nRecharge tops up prepaid phones. [API-001 v2]\n\n",
-		"## Backend\n\nTop-ups are submitted through API-001, which stores them as DB-001 describes. [API-001 v2, DB-001 v1]\n\n",
+		"## In short\n\nBill pays household bills. [API-001 v2]\n\n",
+		"## Backend\n\nPayments are submitted through API-001, which stores them as DB-001 describes. [API-001 v2, DB-001 v1]\n\n",
 		"## From the rules engine\n\nContexta wrote this part from the same approved items, without AI.",
-		"### Capabilities\n\n- **Top-up**: ",
+		"### Capabilities\n\n- **Payments**: ",
 		"### Key facts\n\n",
 		"- `provider.timeout_seconds` = 3 (API-001 v2 · conflict, see below)\n",
 		"- `provider.timeout_seconds` = 5 (ARCH-001 v1 · conflict, see below)\n",
@@ -69,20 +69,37 @@ func TestMainContextDraftMarksWhatTheRulesEngineWrote(t *testing.T) {
 	if export.RulesEnginePart("## In short\n\nText. [API-001 v2]\n") != "" {
 		t.Fatal("a document without the heading has no rules-engine part")
 	}
+
+	revised := export.MainContextDraft(export.MainContextDraftInput{Catalog: c, MainContext: mainContext(c), Answer: draftAnswer(), Generation: generation, People: people,
+		Revision: 3, BasedOn: "MCD-002"})
+	for _, want := range []string{
+		"> **AI-written** from 3 approved, merged items (rules-engine revision 3). The latest paragraphs were written by gemini / gemini-2.5-flash-001 with the prompt main-context-v1. ",
+		"Sections whose items didn't change are copied from MCD-002. ",
+		"This is revision 3: paragraphs nobody asked to change are kept exactly as they were. ",
+		"## Backend\n\nPayments are submitted through API-001, which stores them as DB-001 describes. [API-001 v2, DB-001 v1]\n\n",
+	} {
+		if !strings.Contains(revised, want) {
+			t.Errorf("a later revision must contain %q\n%s", want, revised)
+		}
+	}
+	if export.RulesEnginePart(revised) != rules {
+		t.Fatal("the rules-engine part doesn't depend on the revision")
+	}
 }
 
 func approvedDraft(md string) domain.GeneratedDraft {
 	approvedAt := time.Date(2026, 10, 21, 9, 30, 0, 0, time.UTC)
 	d := domain.GeneratedDraft{
-		ID: "MCD-004", ProductID: "recharge", Kind: domain.DraftMainContext, Status: domain.DraftApproved,
+		ID: "MCD-004", ProductID: "bill", Kind: domain.DraftMainContext, Status: domain.DraftApproved, Revision: 2,
 		Inputs:     domain.DraftInputs{SourceFingerprint: "9f2c", SourceRevision: 3},
 		Sources:    []domain.DraftSource{{ItemID: "API-001", Version: 2, ContentHash: "aa"}, {ItemID: "DB-001", Version: 1, ContentHash: "bb"}},
 		Sections:   []domain.SectionHash{{ID: domain.SummarySection, Hash: "77d0"}, {ID: domain.SectionBackend, Hash: "0a3f"}},
 		Generation: generation,
 		Markdown:   md,
 		Approvals: []domain.Approval{
-			{PersonID: "em", As: domain.ApproverSupervisor, At: approvedAt.Add(-time.Hour)},
-			{PersonID: "pm", As: domain.ApproverProductManager, At: approvedAt},
+			{PersonID: "old-pm", As: domain.ApproverProductManager, At: approvedAt.Add(-2 * time.Hour), Revision: 1},
+			{PersonID: "em", As: domain.ApproverSupervisor, At: approvedAt.Add(-time.Hour), Revision: 2},
+			{PersonID: "pm", As: domain.ApproverProductManager, At: approvedAt, Revision: 2},
 		},
 		ApprovedAt: &approvedAt,
 	}
@@ -99,8 +116,8 @@ func TestApprovedMainContextIsExportedExactlyAsApproved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	header := "---\ncontexta: main-context\nformat: 1\nproduct: recharge\nsource: ai-approved\ndraft: MCD-004\nactive: true\nfreshness: current\noutdated_reasons: []\n" +
-		"approved_by: [em (supervisor), pm (Product Manager)]\napproved_at: 2026-10-21T09:30:00Z\nidentity: simulated\nrevision: 3\nsource_fingerprint: 9f2c\n" +
+	header := "---\ncontexta: main-context\nformat: 2\nproduct: bill\nsource: ai-approved\ndraft: MCD-004\nrevision: 2\nactive: true\nfreshness: current\noutdated_reasons: []\n" +
+		"approved_by: [em (supervisor), pm (Product Manager)]\napproved_at: 2026-10-21T09:30:00Z\nidentity: simulated\nsource_revision: 3\nsource_fingerprint: 9f2c\n" +
 		"content_hash: " + d.ContentHash + "\nsections: [{id: summary, hash: 77d0}, {id: backend, hash: 0a3f}]\nsources: [API-001@2, DB-001@1]\n" +
 		"written_by: gemini / gemini-2.5-flash-001 / main-context-v1\nexported_at: 2026-10-22T08:00:00Z\n---\n\n"
 	if string(data) != header+md {
@@ -148,8 +165,8 @@ func frontmatter(t *testing.T, data []byte) map[string]any {
 func TestManifestListsTheActiveVersionAndTheOpenDraft(t *testing.T) {
 	md, c, mc := renderDraft()
 	active := approvedDraft(md)
-	open := domain.GeneratedDraft{ID: "MCD-005", Kind: domain.DraftMainContext, Status: domain.DraftReady,
-		Approvals: []domain.Approval{{PersonID: "pm", As: domain.ApproverProductManager, At: exportedAt}}}
+	open := domain.GeneratedDraft{ID: "MCD-005", Kind: domain.DraftMainContext, Status: domain.DraftReady, Revision: 2,
+		Approvals: []domain.Approval{{PersonID: "em", As: domain.ApproverSupervisor, At: exportedAt, Revision: 1}, {PersonID: "pm", As: domain.ApproverProductManager, At: exportedAt, Revision: 2}}}
 	data, err := export.BuildManifest(export.ManifestInput{
 		Catalog: c, MainContext: mc, ExportedAt: exportedAt,
 		MainDoc: export.DocumentState{
@@ -167,13 +184,19 @@ func TestManifestListsTheActiveVersionAndTheOpenDraft(t *testing.T) {
 	doc := m.Documents[0]
 	if doc.Status != "active" || doc.Source != "ai-approved" || *doc.Active != "MCD-004" || doc.Freshness != "outdated" ||
 		doc.OutdatedReasons[0] != "API-007 added" || doc.ContentHash != active.ContentHash || len(doc.Sections) != 2 ||
-		doc.SourceFingerprint != "9f2c" || doc.WrittenBy != "gemini / gemini-2.5-flash-001 / main-context-v1" || len(doc.ApprovedBy) != 2 {
+		doc.SourceFingerprint != "9f2c" || doc.WrittenBy != "gemini / gemini-2.5-flash-001 / main-context-v1" || doc.Revision != 2 || doc.SourceRevision != 3 {
 		t.Fatalf("the active version: %+v", doc)
 	}
+	if by, ok := doc.ApprovedBy.([]any); !ok || len(by) != 2 || by[0] != "em (supervisor)" {
+		t.Fatalf("the approvals of the approved revision only: %#v", doc.ApprovedBy)
+	}
 	od := doc.OpenDraft
-	if od == nil || od.ID != "MCD-005" || od.Label != domain.LabelDraftOutdated || len(od.Approvals) != 1 || od.Approvals[0].As != "Product Manager" ||
+	if od == nil || od.ID != "MCD-005" || od.Revision != 2 || od.Label != domain.LabelDraftOutdated || len(od.Approvals) != 1 || od.Approvals[0].As != "Product Manager" ||
 		len(od.Missing) != 1 || od.Missing[0] != "supervisor" {
-		t.Fatalf("the open draft with its approvals and who is missing: %+v", od)
+		t.Fatalf("the open draft with its current revision's approvals and who is missing: %+v", od)
+	}
+	if m.Format != 2 {
+		t.Fatal("format 2")
 	}
 	if m.Identity != "simulated" {
 		t.Fatal("identity: simulated")

@@ -17,20 +17,25 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { formatRelative } from '../../lib/format';
 import { categoryLabel, plural } from '../../lib/labels';
-import { featureProgress } from '../branches/featureText';
+import { confirmationsText, featureKindLabel, featureProgress } from '../branches/featureText';
 import { DraftsAwaitingApproval } from '../generated/DraftsAwaitingApproval';
 import { SendBackForm, mergedVersion } from '../reviews/MergeActions';
 import styles from './SupervisorPage.module.css';
 
-/** Route: /p/:productId/supervisor. Only the product's supervisor merges into main. */
+/**
+ * Route: /p/:productId/supervisor. Each group of context has a supervisor
+ * who merges it into main: the Product Manager the product group, the
+ * Engineering Manager every other group. Each sees their own group with its
+ * actions; the other group is listed, read-only.
+ */
 export function SupervisorPage() {
-  const { product, isSupervisor } = useShell();
-  if (!isSupervisor) {
+  const { product, isLead } = useShell();
+  if (!isLead) {
     return (
       <EmptyState
         icon={GitMerge}
-        title={`The Supervisor panel is for ${product.supervisor.name}`}
-        message={`Only the ${product.supervisorTitle} of ${product.name} merges approved contributions into main. You can follow contributions that are waiting for the merge in the Review Queue.`}
+        title={`The Supervisor panel is for ${product.productManager.name} and ${product.supervisor.name}`}
+        message={`The Product Manager merges product context into main, and the ${product.supervisorTitle} merges everything else. You can follow contributions that are waiting for the merge in the Review Queue.`}
         action={
           <ButtonLink to={`/p/${product.id}/reviews?view=merge`} icon={GitPullRequest}>
             Approved, awaiting merge
@@ -43,7 +48,7 @@ export function SupervisorPage() {
 }
 
 function SupervisorPanel() {
-  const { product, refreshProduct } = useShell();
+  const { product, refreshProduct, isProductManager, isSupervisor } = useShell();
   const { actorId } = useActor();
   const contributions = useApi<{ contributions: ContributionSummary[] }>(`/api/products/${product.id}/contributions`, actorId);
   const mainContext = useApi<MainContext>(`/api/products/${product.id}/main-context`);
@@ -52,9 +57,12 @@ function SupervisorPanel() {
   const mergeAll = useSubmit();
 
   const all = contributions.data?.contributions ?? [];
-  const ready = all
+  const awaiting = all
     .filter((c) => c.status === 'awaiting_merge' && !c.feature)
     .sort((a, b) => (a.decidedAt ?? a.updatedAt).localeCompare(b.decidedAt ?? b.updatedAt));
+  // The acting supervisor merges their own group; the other group's contributions are only listed.
+  const ready = awaiting.filter((c) => c.merger?.id === actorId);
+  const otherGroup = awaiting.filter((c) => c.merger?.id !== actorId);
   const conflicting = ready.filter((c) => c.mergeConflict);
   const undecided = ready.filter((c) => !c.mergeConflict && c.undecidedRelations > 0);
   const myReviews = all.filter((c) => c.status === 'pending_review' && c.reviewer?.id === actorId);
@@ -72,17 +80,25 @@ function SupervisorPanel() {
     const result = await mergeAll.run(() => apiSend<MergeResult>('POST', `/api/products/${product.id}/contributions/merge-all`));
     if (result) {
       changed(
-        `Merged ${plural(result.merged.length, 'contribution', 'contributions')} into main. The main context is now at revision ${result.mainContextRevision}.`,
+        `Merged ${plural(result.merged.length, 'contribution', 'contributions')} into main. The main context is now at revision ${result.mainContextRevision}.` +
+          (result.leftAlone.length > 0
+            ? ` ${plural(result.leftAlone.length, 'contribution', 'contributions')} of the other group ${result.leftAlone.length === 1 ? 'was' : 'were'} left for its supervisor.`
+            : ''),
       );
     }
   };
+  const myGroup = isProductManager && isSupervisor
+    ? 'every group of context'
+    : isProductManager
+      ? 'product context (goals, users, scope, business rules, decisions, acceptance criteria and UI/UX)'
+      : 'every group except product context';
 
   return (
     <div className={styles.page}>
       <PageHeader
         eyebrow={product.name}
         title="Supervisor panel"
-        description={`Approved contributions wait here until you merge them into main. Merging makes them official context, and the rules engine recalculates the main context. As ${product.supervisorTitle}, only you can merge.`}
+        description={`Approved contributions wait here until their group's supervisor merges them into main. You merge ${myGroup}; the other group is listed, read-only. Merging makes them official context, and the rules engine recalculates the main context.`}
       />
       {notice && (
         <p className={styles.notice} role="status">
@@ -99,7 +115,7 @@ function SupervisorPanel() {
         <>
           <Card
             title="Ready to merge"
-            description={`Approved contributions to main, waiting to enter it: ${plural(ready.length, 'contribution', 'contributions')}. Feature branches are merged as a whole below.`}
+            description={`Approved contributions to main that you merge: ${plural(ready.length, 'contribution', 'contributions')}. Feature branches are merged as a whole below.`}
             actions={
               ready.length > 0 && (
                 <Button
@@ -143,6 +159,8 @@ function SupervisorPanel() {
             )}
           </Card>
 
+          {otherGroup.length > 0 && <OtherGroup contributions={otherGroup} />}
+
           <DraftsAwaitingApproval />
 
           <FeatureBranches features={features.data?.features} error={features.error?.message} onChanged={changed} />
@@ -150,7 +168,7 @@ function SupervisorPanel() {
           <div className={styles.columns}>
             <Card
               title="Waiting for your review"
-              description="Technical context, and anything else routed to you."
+              description="Context routed to you for review."
               actions={<Link to={`/p/${product.id}/reviews`}>Review queue</Link>}
             >
               {myReviews.length === 0 ? (
@@ -364,7 +382,7 @@ function FeatureRow({ feature: f, onChanged }: { feature: FeatureSummary; onChan
   const { product } = useShell();
   const [confirmClose, setConfirmClose] = useState(false);
   const action = useSubmit();
-  const blocked = f.openWork > 0 || f.conflicts > 0 || f.changedItems === 0;
+  const { canMerge, mergesNow, canClose } = f.permissions;
   const blockers = [
     f.openWork > 0 && `${f.openWork} in progress`,
     f.conflicts > 0 && plural(f.conflicts, 'conflict with main', 'conflicts with main'),
@@ -377,9 +395,11 @@ function FeatureRow({ feature: f, onChanged }: { feature: FeatureSummary; onChan
     );
     if (result) {
       onChanged(
-        kind === 'merge'
-          ? `Merged ${f.name} into main: ${plural(result.changedItems, 'item', 'items')} changed.`
-          : `Closed ${f.name}. Its work was archived and nothing reached main.`,
+        kind === 'close'
+          ? `Closed ${f.name}. Its work was archived and nothing reached main.`
+          : result.status === 'merged'
+            ? `Merged ${f.name} into main: ${plural(result.changedItems, 'item', 'items')} changed.`
+            : `Confirmed the merge of ${f.name}. ${confirmationsText(result)}.`,
       );
     }
   };
@@ -393,8 +413,9 @@ function FeatureRow({ feature: f, onChanged }: { feature: FeatureSummary; onChan
             {f.name}
           </Link>
           <p className={styles.meta}>
-            {featureProgress(f)} · {plural(f.changedItems, 'item', 'items')} changed · started by {f.createdBy.name}
+            {featureKindLabel[f.kind]} · {featureProgress(f)} · {plural(f.changedItems, 'item', 'items')} changed · started by {f.createdBy.name}
           </p>
+          {f.confirmations.length > 0 && <p className={styles.meta}>Merge: {confirmationsText(f)}</p>}
           {blockers.length > 0 && (
             <p className={styles.conflict}>
               <GitMergeConflict size={14} aria-hidden="true" />
@@ -409,14 +430,16 @@ function FeatureRow({ feature: f, onChanged }: { feature: FeatureSummary; onChan
             icon={GitMerge}
             onClick={() => run('merge')}
             busy={action.submitting}
-            disabled={blocked}
-            aria-label={`Merge feature ${f.name}`}
+            disabled={!canMerge}
+            aria-label={`${mergesNow || !canMerge ? 'Merge' : 'Confirm merge of'} feature ${f.name}`}
           >
-            Merge feature
+            {mergesNow || !canMerge ? 'Merge feature' : 'Confirm merge'}
           </Button>
-          <Button size="sm" variant="ghost" icon={Archive} onClick={() => setConfirmClose(true)} aria-label={`Close feature ${f.name}`}>
-            Close
-          </Button>
+          {canClose && (
+            <Button size="sm" variant="ghost" icon={Archive} onClick={() => setConfirmClose(true)} aria-label={`Close feature ${f.name}`}>
+              Close
+            </Button>
+          )}
         </div>
       </div>
       {confirmClose && (
@@ -434,5 +457,27 @@ function FeatureRow({ feature: f, onChanged }: { feature: FeatureSummary; onChan
       )}
       <FormError message={action.error?.message} />
     </li>
+  );
+}
+
+/** Approved contributions of the other group: its supervisor merges them. */
+function OtherGroup({ contributions }: { contributions: ContributionSummary[] }) {
+  return (
+    <Card
+      title="The other group's contributions"
+      description="Approved contributions that the other supervisor merges. You can read them; only their supervisor merges or sends them back."
+    >
+      <ul className={styles.list}>
+        {contributions.map((c) => (
+          <li key={c.id} className={styles.row}>
+            <ContributionHeading contribution={c} />
+            <p className={styles.meta}>
+              <CategoryIcon category={c.category} size={13} /> {categoryLabel[c.category]} · by {c.contributor.name}
+              {c.merger && <> · merged by {c.merger.name}{c.merger.roleName && ` (${c.merger.roleName})`}</>}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

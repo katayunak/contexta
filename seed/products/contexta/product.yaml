@@ -1,0 +1,82 @@
+id: contexta
+name: Contexta
+description: >-
+  Keeps product knowledge consistent across a team and gives every role, and the AI coding
+  agents it works with, approved context to build with.
+brief:
+  problem: >-
+    Product knowledge is spread across documents, tickets and chats. People and AI coding
+    agents build on context that is outdated, unapproved or contradictory, and nobody can tell
+    which.
+  target_users: >-
+    Product teams that build with AI coding agents: product and engineering managers,
+    developers, QA, design and DevOps.
+  goals:
+    - One approved main context per product, built only from reviewed and merged context.
+    - Instructions for every role that its coding agent can follow.
+    - Every statement traceable to an approved item, its version and its owner.
+  scope:
+    - Contributions, review and merge, on main and in feature branches
+    - The context guide and the relationships Contexta finds
+    - The rules-engine main context, the AI-written main context and role instructions
+    - Markdown and JSON exports
+  non_goals:
+    - Sign-in and shared deployment before the production-readiness gate
+    - A CLI, an MCP or agent API, GitHub-backed storage and Jira
+product_manager: maya-chen
+supervisor: marcus-lee
+supervisor_title: Engineering Manager
+roles:
+  - id: product-manager
+    name: Product Manager
+    description: "Owns product direction: goals, users, scope, business rules and acceptance criteria."
+  - id: engineering-manager
+    name: Engineering Manager
+    description: Supervises context governance and reviews technical context.
+  - id: backend-developer
+    name: Backend Developer
+    description: Architecture, APIs, data models and implementation constraints.
+  - id: frontend-developer
+    name: Frontend Developer
+    description: Web interfaces, user flows and client contracts.
+  - id: ios-developer
+    name: iOS Developer
+    description: iOS behavior and platform constraints.
+  - id: android-developer
+    name: Android Developer
+    description: Android behavior and platform constraints.
+  - id: qa-engineer
+    name: QA Engineer
+    description: Test scenarios, validation rules and acceptance coverage.
+  - id: designer
+    name: Product Designer
+    description: UX decisions and design specifications.
+  - id: devops-engineer
+    name: DevOps Engineer
+    description: Deployment, observability, reliability and operational constraints.
+capabilities:
+  - id: contributions
+    name: Contributions and review
+    description: Proposing, reviewing and merging context items on main.
+  - id: feature-branches
+    name: Feature branches
+    description: Separate lines of context for features in progress, merged into main as a whole.
+  - id: context-guide
+    name: Context guide
+    description: What to write per category and role, agent instructions, and the relationships Contexta finds.
+  - id: main-context
+    name: Main context
+    description: The rules-engine view and the AI-written main context approved by the PM and the EM.
+  - id: role-instructions
+    name: Role instructions
+    description: Instructions for each role's coding agent, built from the approved main context.
+team:
+  - { person: maya-chen, roles: [product-manager] }
+  - { person: marcus-lee, roles: [engineering-manager] }
+  - { person: daniel-okafor, roles: [backend-developer] }
+  - { person: sofia-rossi, roles: [frontend-developer] }
+  - { person: kenji-watanabe, roles: [qa-engineer] }
+  - { person: lena-park, roles: [designer] }
+  - { person: lucas-meyer, roles: [devops-engineer] }
+created_at: 2026-10-20T09:00:00Z
+created_by: maya-chen

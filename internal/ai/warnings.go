@@ -46,21 +46,30 @@ func (t *MainContextTask) warnings(a domain.DraftAnswer) []domain.DraftWarning {
 }
 
 func (t *MainContextTask) paragraphWarnings(section domain.SectionID, entry, where string, p domain.Paragraph) []domain.DraftWarning {
-	var out []domain.DraftWarning
-	warn := func(kind domain.WarningKind, format string, args ...any) {
-		out = append(out, domain.DraftWarning{Entry: entry, Kind: kind, Message: fmt.Sprintf(format, args...)})
-	}
-
 	var source strings.Builder
 	inSection := false
 	for _, id := range p.Sources {
-		it := t.items[id]
-		writeItemText(&source, it)
+		writeItemText(&source, t.items[id])
 		if t.sectionOf[id] == section {
 			inSection = true
 		}
 	}
-	sourceText := source.String()
+	out := contentWarnings(entry, where, p, source.String(), t.conflicts)
+	if section != domain.SummarySection && !inSection && len(p.Sources) > 0 {
+		out = append(out, domain.DraftWarning{Entry: entry, Kind: domain.WarningOutOfScopeCitation,
+			Message: fmt.Sprintf("%s cites only items from other sections.", where)})
+	}
+	return out
+}
+
+// contentWarnings notices numbers and code spans that none of an entry's
+// cited items contain (sourceText is their text), and an entry naming only
+// some of the values of a conflict it cites.
+func contentWarnings(entry, where string, p domain.Paragraph, sourceText string, conflicts []domain.FactConflict) []domain.DraftWarning {
+	var out []domain.DraftWarning
+	warn := func(kind domain.WarningKind, format string, args ...any) {
+		out = append(out, domain.DraftWarning{Entry: entry, Kind: kind, Message: fmt.Sprintf(format, args...)})
+	}
 	sourceNumbers := map[string]bool{}
 	for _, n := range numberPattern.FindAllString(sourceText, -1) {
 		sourceNumbers[n] = true
@@ -83,7 +92,7 @@ func (t *MainContextTask) paragraphWarnings(section domain.SectionID, entry, whe
 	}
 
 	text := normalize(p.Text)
-	for _, cf := range t.conflicts {
+	for _, cf := range conflicts {
 		if !citesAny(p, cf) {
 			continue
 		}
@@ -106,10 +115,6 @@ func (t *MainContextTask) paragraphWarnings(section domain.SectionID, entry, whe
 				where, strings.Join(named, ", "), cf.Key, strings.Join(missing, ", "))
 		}
 	}
-
-	if section != domain.SummarySection && !inSection && len(p.Sources) > 0 {
-		warn(domain.WarningOutOfScopeCitation, "%s cites only items from other sections.", where)
-	}
 	return out
 }
 
@@ -123,6 +128,22 @@ func writeItemText(b *strings.Builder, it domain.Item) {
 		b.WriteString(f.Key + " = " + f.Value + "\n")
 	}
 	for _, s := range append(append([]string{}, it.Assumptions...), it.OpenQuestions...) {
+		b.WriteString(s)
+		b.WriteByte('\n')
+	}
+}
+
+// writeSummaryText writes what a role request sends of an item it reads or
+// depends on: no body and no assumptions.
+func writeSummaryText(b *strings.Builder, it domain.Item) {
+	for _, s := range []string{it.ID, it.Title, it.Summary} {
+		b.WriteString(s)
+		b.WriteByte('\n')
+	}
+	for _, f := range it.Facts {
+		b.WriteString(f.Key + " = " + f.Value + "\n")
+	}
+	for _, s := range it.OpenQuestions {
 		b.WriteString(s)
 		b.WriteByte('\n')
 	}

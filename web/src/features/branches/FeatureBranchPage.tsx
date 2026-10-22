@@ -2,7 +2,7 @@ import { Archive, CircleCheck, FileUp, GitBranch, GitMerge, GitMergeConflict, Pe
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { apiSend } from '../../api/client';
-import type { ContributionSummary, FeatureChange, FeatureDetail, ItemList } from '../../api/types';
+import type { ContributionSummary, FeatureChange, FeatureDetail, FeatureKind, ItemList } from '../../api/types';
 import { useApi } from '../../api/useApi';
 import { useSubmit } from '../../api/useSubmit';
 import { useActor } from '../../app/actor';
@@ -22,7 +22,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateV
 import { formatDate } from '../../lib/format';
 import { categoryLabel, featureStatusLabel, platformSections, plural } from '../../lib/labels';
 import { MainContextPanel } from '../overview/MainContextPanel';
-import { featureProgress, sectionsOf } from './featureText';
+import { confirmationsText, featureKindLabel, featureProgress, sectionsOf } from './featureText';
 import styles from './FeatureBranches.module.css';
 
 /** Route: /p/:productId/features/:featureId. */
@@ -85,6 +85,7 @@ function FeatureView({ feature: f, onChanged }: { feature: FeatureDetail; onChan
         {f.description && <p className={styles.lead}>{f.description}</p>}
         <div className={styles.headerMeta}>
           <Badge tone={f.status === 'open' ? 'violet' : f.status === 'merged' ? 'ok' : 'neutral'}>{featureStatusLabel[f.status]}</Badge>
+          <Badge tone="neutral">{featureKindLabel[f.kind]}</Badge>
           <span className={styles.person}>
             <Avatar person={f.createdBy} size={22} /> Started by {f.createdBy.name} on {formatDate(f.createdAt)}
           </span>
@@ -134,6 +135,7 @@ function FeatureView({ feature: f, onChanged }: { feature: FeatureDetail; onChan
         </div>
       )}
 
+      {open && f.permissions.canChangeKind && <KindChange feature={f} onChanged={changed} />}
       {open && <MergePanel feature={f} onChanged={changed} />}
 
       <ContributionsBySection feature={f} />
@@ -150,13 +152,54 @@ function FeatureView({ feature: f, onChanged }: { feature: FeatureDetail; onChan
   );
 }
 
-/** What blocks the merge, and the supervisor's merge and close actions. */
+/**
+ * A lead turns a technical feature into a product feature at any time, and
+ * back while it holds no product context.
+ */
+function KindChange({ feature: f, onChanged }: { feature: FeatureDetail; onChanged: (f: FeatureDetail, message: string) => void }) {
+  const { product } = useShell();
+  const submit = useSubmit();
+  const next: FeatureKind = f.kind === 'product' ? 'technical' : 'product';
+  const change = async () => {
+    const result = await submit.run(() =>
+      apiSend<FeatureDetail>('PUT', `/api/products/${product.id}/features/${encodeURIComponent(f.id)}/kind`, { kind: next }),
+    );
+    if (result) onChanged(result, `${f.name} is now a ${featureKindLabel[result.kind].toLowerCase()}.`);
+  };
+  return (
+    <div className={styles.banner} role="note">
+      <GitBranch size={16} aria-hidden="true" />
+      <div>
+        <p>
+          {f.kind === 'product'
+            ? `A product feature can change any context; merging it needs the confirmation of each supervisor whose context it changed. It holds no product context, so it can become a technical feature, which the ${product.supervisorTitle} merges.`
+            : `A technical feature can't change product context; the ${product.supervisorTitle} merges it. Make it a product feature if it needs product context.`}
+        </p>
+        <Button size="sm" onClick={change} busy={submit.submitting}>
+          Make it a {featureKindLabel[next].toLowerCase()}
+        </Button>
+        <FormError message={submit.error?.message} />
+      </div>
+    </div>
+  );
+}
+
+/** What blocks the merge, the confirmations it needs, and the supervisors' merge and close actions. */
 function MergePanel({ feature: f, onChanged }: { feature: FeatureDetail; onChanged: (f: FeatureDetail, message: string) => void }) {
-  const { product, isSupervisor } = useShell();
+  const { product } = useShell();
+  const { actorId } = useActor();
   const [confirming, setConfirming] = useState<'merge' | 'close'>();
   const action = useSubmit();
   const path = `/api/products/${product.id}/features/${encodeURIComponent(f.id)}`;
   const inProgress = f.counts.drafts + f.counts.pendingReview + f.counts.changesRequested + f.counts.approved;
+
+  // The supervisors whose context the feature changed confirm its merge; the last confirmation merges it.
+  const canConfirm = f.confirmations.some((c) => c.person?.id === actorId && !c.confirmed) || f.permissions.canMerge;
+  const waitingFor = (d: FeatureDetail) =>
+    d.confirmations
+      .filter((c) => !c.confirmed)
+      .map((c) => c.person?.name ?? `the ${c.asLabel}`)
+      .join(' and ');
 
   const run = async (kind: 'merge' | 'close') => {
     const result = await action.run(() => apiSend<FeatureDetail>('POST', `${path}/${kind}`));
@@ -164,19 +207,19 @@ function MergePanel({ feature: f, onChanged }: { feature: FeatureDetail; onChang
     setConfirming(undefined);
     onChanged(
       result,
-      kind === 'merge'
-        ? `Merged ${f.name} into main: ${plural(result.changedItems, 'item', 'items')} changed and the rules engine recalculated the main context.`
-        : `Closed ${f.name}. Its work was archived and nothing reached main.`,
+      kind === 'close'
+        ? `Closed ${f.name}. Its work was archived and nothing reached main.`
+        : result.status === 'merged'
+          ? `Merged ${f.name} into main: ${plural(result.changedItems, 'item', 'items')} changed and the rules engine recalculated the main context.`
+          : `Confirmed the merge of ${f.name}. It merges once ${waitingFor(result)} confirms.`,
     );
   };
 
-  if (!isSupervisor && f.mergeBlockers.length === 0 && !f.permissions.canClose) {
+  if (!canConfirm && f.mergeBlockers.length === 0 && !f.permissions.canClose) {
     return (
       <div className={styles.banner} data-tone="info" role="note">
         <GitMerge size={16} aria-hidden="true" />
-        <p>
-          Ready for {product.supervisor.name}, the {product.supervisorTitle}, to merge into main.
-        </p>
+        <p>Ready to merge into main. Merge: {confirmationsText(f)}.</p>
       </div>
     );
   }
@@ -202,13 +245,15 @@ function MergePanel({ feature: f, onChanged }: { feature: FeatureDetail; onChang
         <p className={styles.muted}>
           Merging writes each of the {plural(f.changedItems, 'changed item', 'changed items')} to main as its next version, marks the
           feature's contributions merged; the rules engine recalculates the main context once.
-          {!isSupervisor && ` Only ${product.supervisor.name}, the ${product.supervisorTitle}, can merge.`}
         </p>
       )}
+      {f.confirmations.length > 0 && <p className={styles.muted}>Merge: {confirmationsText(f)}.</p>}
       {confirming === 'merge' ? (
         <div className={styles.confirm}>
           <p>
-            Merge {plural(f.changedItems, 'item', 'items')} from {f.name} into main?
+            {f.permissions.mergesNow
+              ? `Merge ${plural(f.changedItems, 'item', 'items')} from ${f.name} into main?`
+              : `Confirm that ${f.name} may be merged? It merges into main once every supervisor whose context it changed has confirmed.`}
           </p>
           <div className={form.actions}>
             <Button variant="primary" icon={GitMerge} onClick={() => run('merge')} busy={action.submitting}>
@@ -239,9 +284,9 @@ function MergePanel({ feature: f, onChanged }: { feature: FeatureDetail; onChang
         </div>
       ) : (
         <div className={form.actions}>
-          {isSupervisor && (
+          {canConfirm && (
             <Button variant="primary" icon={GitMerge} onClick={() => setConfirming('merge')} disabled={!f.permissions.canMerge}>
-              Merge feature
+              {f.permissions.canMerge && !f.permissions.mergesNow ? 'Confirm merge' : 'Merge feature'}
             </Button>
           )}
           {f.permissions.canClose && (

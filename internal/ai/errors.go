@@ -14,7 +14,7 @@ type Kind string
 const (
 	KindDisabled       Kind = "disabled"        // CONTEXTA_AI_PROVIDER=off
 	KindMisconfigured  Kind = "misconfigured"   // key refused, model not found, region or project not allowed
-	KindUnavailable    Kind = "unavailable"     // network error or provider 5xx, after one retry
+	KindUnavailable    Kind = "unavailable"     // network error or provider 5xx, after the retries
 	KindRateLimited    Kind = "rate_limited"    // per-minute quota
 	KindQuotaExhausted Kind = "quota_exhausted" // daily or project quota
 	KindInputTooLarge  Kind = "input_too_large" // the request is above the model's input limit
@@ -23,8 +23,22 @@ const (
 	KindTruncated      Kind = "truncated"       // the answer hit the output limit
 	KindInvalidOutput  Kind = "invalid_output"  // bad JSON, schema mismatch or failed answer checks
 	KindInternal       Kind = "internal"        // a Contexta bug
-	KindCanceled       Kind = "canceled"        // the page was closed or the server shut down
+	KindCanceled       Kind = "canceled"        // a person canceled the run or the server stopped
 )
+
+// Code is the error code clients get for a failure kind, in an HTTP error
+// and in a run's outcome.
+func (k Kind) Code() string {
+	switch k {
+	case KindTruncated:
+		return "ai_output_truncated"
+	case KindInvalidOutput:
+		return "ai_output_invalid"
+	case KindInternal:
+		return "internal"
+	}
+	return "ai_" + string(k)
+}
 
 // Error is a generation failure. Message and Checks are safe to show to
 // clients: they never contain the key, request headers, URLs, provider
@@ -127,8 +141,9 @@ func truncated() *Error {
 	return newError(KindTruncated, "The answer was cut off at the model's output limit, so nothing was saved. Try again.")
 }
 
-func canceled() *Error {
-	return newError(KindCanceled, "Generation was canceled because the page was closed or the server shut down. Nothing was saved.")
+// Canceled is the error for a run a person canceled, or the server stopped.
+func Canceled() *Error {
+	return newError(KindCanceled, "Generation was canceled, or the server stopped. Nothing was saved.")
 }
 
 // fromContext turns a context error into a timeout or cancellation.
@@ -136,5 +151,5 @@ func fromContext(ctx context.Context, timeout time.Duration) *Error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return timedOut(timeout)
 	}
-	return canceled()
+	return Canceled()
 }

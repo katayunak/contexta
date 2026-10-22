@@ -2,6 +2,7 @@ import {
   Activity,
   ArrowLeft,
   BookOpen,
+  Bot,
   Database,
   FolderTree,
   GitBranch,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router';
 import type { Meta } from '../../api/types';
+import { awaitingYourMerge } from '../../lib/review';
 import { IconButton } from '../ui/Button';
 import { Logo } from './Logo';
 import { ProductSwitcher } from './ProductSwitcher';
@@ -26,8 +28,8 @@ interface NavEntry {
   section: string;
   label: string;
   icon: LucideIcon;
-  /** Only the product's supervisor sees this entry. */
-  supervisorOnly?: boolean;
+  /** Only the Product Manager and the Engineering Manager, who each merge their own group, see this entry. */
+  leadsOnly?: boolean;
 }
 
 const entries: NavEntry[] = [
@@ -36,9 +38,10 @@ const entries: NavEntry[] = [
   { section: 'explorer', label: 'Context Explorer', icon: FolderTree },
   { section: 'contribute', label: 'My work', icon: PencilLine },
   { section: 'guide', label: 'Context guide', icon: BookOpen },
+  { section: 'instructions', label: 'Role instructions', icon: Bot },
   { section: 'features', label: 'Feature branches', icon: GitBranch },
   { section: 'reviews', label: 'Review Queue', icon: GitPullRequest },
-  { section: 'supervisor', label: 'Supervisor panel', icon: GitMerge, supervisorOnly: true },
+  { section: 'supervisor', label: 'Supervisor panel', icon: GitMerge, leadsOnly: true },
   { section: 'impact', label: 'Changes & Impact', icon: Waypoints },
   { section: 'activity', label: 'Activity', icon: Activity },
 ];
@@ -49,12 +52,14 @@ interface SidebarProps {
 }
 
 export function Sidebar({ open, onClose }: SidebarProps) {
-  const { product, summary, meta, isSupervisor } = useShell();
+  const { product, summary, meta, isLead, isProductManager, isSupervisor } = useShell();
+  // Each supervisor's own group: the other group's contributions aren't theirs to merge.
+  const toMerge = awaitingYourMerge(summary, { isProductManager, isSupervisor });
   const location = useLocation();
   // Item pages and the context graph belong to the Explorer.
   const inExplorer =
     location.pathname.startsWith(`/p/${product.id}/items/`) || location.pathname === `/p/${product.id}/graph`;
-  const visible = entries.filter((e) => !e.supervisorOnly || isSupervisor);
+  const visible = entries.filter((e) => !e.leadsOnly || isLead);
 
   return (
     <aside className={styles.sidebar} data-open={open} aria-label="Sidebar">
@@ -98,9 +103,9 @@ export function Sidebar({ open, onClose }: SidebarProps) {
                     {summary.openFeatures}
                   </span>
                 )}
-                {section === 'supervisor' && summary.awaitingMerge > 0 && (
-                  <span className={styles.count} aria-label={`${summary.awaitingMerge} awaiting merge`}>
-                    {summary.awaitingMerge}
+                {section === 'supervisor' && toMerge > 0 && (
+                  <span className={styles.count} aria-label={`${toMerge} awaiting your merge`}>
+                    {toMerge}
                   </span>
                 )}
               </NavLink>

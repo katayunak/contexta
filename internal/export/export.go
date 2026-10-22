@@ -22,7 +22,10 @@ import (
 
 const (
 	// Format is the version of the export format, recorded in every file.
-	Format = 1
+	// Format 2 added the revision of AI documents and the approval of role
+	// instructions, and renamed the rules engine's revision to
+	// source_revision.
+	Format = 2
 	// IdentitySimulated says approvals were recorded against the "acting as"
 	// person, which Contexta cannot verify without sign-in.
 	IdentitySimulated = "simulated"
@@ -58,28 +61,54 @@ func writtenBy(generator string) string { return SourceRulesEngine + " / " + gen
 // frontmatter is the YAML header of every export. Fields that do not apply
 // to a document are left out.
 type frontmatter struct {
-	Contexta          string        `yaml:"contexta"`
-	Format            int           `yaml:"format"`
-	Product           string        `yaml:"product"`
-	Role              string        `yaml:"role,omitempty"`
-	Source            string        `yaml:"source"`
-	Draft             string        `yaml:"draft,omitempty"`
-	Active            *bool         `yaml:"active,omitempty"`
-	Freshness         string        `yaml:"freshness"`
-	OutdatedReasons   []string      `yaml:"outdated_reasons,flow"`
-	ApprovedBy        []string      `yaml:"approved_by,omitempty,flow"`
-	ApprovedAt        *time.Time    `yaml:"approved_at,omitempty"`
-	Identity          string        `yaml:"identity"`
-	Revision          int           `yaml:"revision,omitempty"`
-	SourceFingerprint string        `yaml:"source_fingerprint,omitempty"`
-	ContentHash       string        `yaml:"content_hash,omitempty"`
-	Sections          []sectionHash `yaml:"sections,omitempty,flow"`
-	Coverage          *coverage     `yaml:"coverage,omitempty,flow"`
-	Sources           []string      `yaml:"sources,omitempty,flow"`
-	RoleContext       *itemGroup    `yaml:"role_context,omitempty,flow"`
-	Dependencies      *itemGroup    `yaml:"dependencies,omitempty,flow"`
-	WrittenBy         string        `yaml:"written_by"`
-	ExportedAt        time.Time     `yaml:"exported_at"`
+	Contexta        string   `yaml:"contexta"`
+	Format          int      `yaml:"format"`
+	Product         string   `yaml:"product"`
+	Role            string   `yaml:"role,omitempty"`
+	Source          string   `yaml:"source"`
+	Draft           string   `yaml:"draft,omitempty"`
+	Revision        int      `yaml:"revision,omitempty"`       // the AI document's revision
+	GeneratedFrom   string   `yaml:"generated_from,omitempty"` // role instructions: the main context they were built from
+	Active          *bool    `yaml:"active,omitempty"`
+	Freshness       string   `yaml:"freshness"`
+	OutdatedReasons []string `yaml:"outdated_reasons,flow"`
+	// The active main context's own freshness, next to role instructions.
+	MainContextFreshness       string   `yaml:"main_context_freshness,omitempty"`
+	MainContextOutdatedReasons []string `yaml:"main_context_outdated_reasons,omitempty,flow"`
+	// ApprovedBy lists the main context's approvals as "person-id
+	// (capacity)", or holds the one approvalRef of role instructions.
+	ApprovedBy          any             `yaml:"approved_by,omitempty,flow"`
+	ApprovedAt          *time.Time      `yaml:"approved_at,omitempty"`
+	Identity            string          `yaml:"identity"`
+	SourceRevision      int             `yaml:"source_revision,omitempty"` // the rules engine's revision
+	SourceFingerprint   string          `yaml:"source_fingerprint,omitempty"`
+	ContentHash         string          `yaml:"content_hash,omitempty"`
+	MainContext         *mainContextRef `yaml:"main_context,omitempty,flow"`
+	MainContextSections []sectionHash   `yaml:"main_context_sections,omitempty,flow"`
+	Sections            []sectionHash   `yaml:"sections,omitempty,flow"`
+	Coverage            *coverage       `yaml:"coverage,omitempty,flow"`
+	Sources             []string        `yaml:"sources,omitempty,flow"`
+	RoleContext         *itemGroup      `yaml:"role_context,omitempty,flow"`
+	Reads               *itemGroup      `yaml:"reads,omitempty,flow"`
+	Dependencies        *itemGroup      `yaml:"dependencies,omitempty,flow"`
+	WrittenBy           string          `yaml:"written_by"`
+	ExportedAt          time.Time       `yaml:"exported_at"`
+}
+
+// approvalRef is the approval of role instructions: who, in which
+// capacity (engineering_manager or product_manager) and when.
+type approvalRef struct {
+	Person string    `yaml:"person" json:"person"`
+	As     string    `yaml:"as" json:"as"`
+	At     time.Time `yaml:"at" json:"at"`
+}
+
+// mainContextRef names the main-context version role instructions were
+// built from.
+type mainContextRef struct {
+	Draft             string `yaml:"draft" json:"draft"`
+	ContentHash       string `yaml:"content_hash" json:"content_hash"`
+	SourceFingerprint string `yaml:"source_fingerprint" json:"source_fingerprint"`
 }
 
 type coverage struct {

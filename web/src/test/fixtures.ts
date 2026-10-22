@@ -1,6 +1,7 @@
 import type {
   ActiveVersion,
   ActorRef,
+  AIRun,
   Approval,
   ContextGraph,
   ContributionDetail,
@@ -19,10 +20,17 @@ import type {
   Person,
   ProductDetail,
   ProductSummary,
+  RequestSize,
+  RoleInstructionsRow,
+  RoleInstructionsView,
   RoleView,
 } from '../api/types';
 
-const role = (id: string, name: string, custom = false): RoleView => ({ id, name, description: '', custom, memberCount: 1 });
+const productTeam = ['product-manager', 'associate-product-manager', 'designer'];
+const role = (id: string, name: string, custom = false): RoleView => {
+  const team = productTeam.includes(id) ? 'product' : 'tech';
+  return { id, name, description: '', custom, team, teamTitle: team === 'product' ? 'Product team' : 'Tech team', memberCount: 1 };
+};
 
 export const actors: Record<string, ActorRef> = {
   maya: { id: 'maya-chen', name: 'Maya Chen', kind: 'human' },
@@ -40,12 +48,22 @@ export const billDetail: ProductDetail = {
   productManager: { ...actors.maya!, roleId: 'product-manager', roleName: 'Product Manager' },
   supervisor: { ...actors.marcus!, roleName: 'Engineering Manager' },
   supervisorTitle: 'Engineering Manager',
+  localOnly: false,
   roles: [
     role('product-manager', 'Product Manager'),
     role('engineering-manager', 'Engineering Manager'),
     role('backend-developer', 'Backend Developer'),
     role('qa-engineer', 'QA Engineer'),
     role('designer', 'Product Designer'),
+  ],
+  missingTemplates: [
+    {
+      id: 'associate-product-manager',
+      name: 'Associate Product Manager',
+      description: 'User needs, acceptance criteria and feature-level scope, under the Product Manager.',
+      team: 'product',
+      teamTitle: 'Product team',
+    },
   ],
   capabilities: [
     { id: 'payments', name: 'Payments', description: 'Paying bills.', itemCount: 3 },
@@ -61,11 +79,11 @@ export const billDetail: ProductDetail = {
   createdBy: actors.maya!,
 };
 
-export const rewardsDetail: ProductDetail = {
+export const walletDetail: ProductDetail = {
   ...billDetail,
-  id: 'rewards',
-  name: 'Rewards',
-  description: 'Earn points.',
+  id: 'wallet',
+  name: 'Wallet',
+  description: 'Keep cards in one place.',
   productManager: { ...actors.noah!, roleId: 'product-manager', roleName: 'Product Manager' },
   supervisor: { ...actors.daniel!, roleName: 'Tech Lead' },
   supervisorTitle: 'Tech Lead',
@@ -82,16 +100,18 @@ const summary = (p: ProductDetail, approvedItems: number, pendingReviews: number
   description: p.description,
   productManager: p.productManager,
   supervisor: p.supervisor,
+  localOnly: p.localOnly,
   memberCount: p.team.length,
   capabilityCount: p.capabilities.length,
   approvedItems,
   pendingReviews,
   awaitingMerge,
+  awaitingMergeProduct: 0,
   openFeatures,
   health: { level: 'attention', headline: 'Needs attention', reasons: ['2 conflicting decisions'] },
 });
 
-export const productSummaries: ProductSummary[] = [summary(billDetail, 21, 1), summary(rewardsDetail, 2, 1)];
+export const productSummaries: ProductSummary[] = [summary(billDetail, 21, 1), summary(walletDetail, 2, 1)];
 
 export const people: Person[] = [
   {
@@ -106,7 +126,7 @@ export const people: Person[] = [
     ...actors.daniel!,
     products: [
       { productId: 'bill', productName: 'Bill', roles: [{ id: 'backend-developer', name: 'Backend Developer' }], isProductManager: false, isSupervisor: false },
-      { productId: 'rewards', productName: 'Rewards', roles: [{ id: 'tech-lead', name: 'Tech Lead' }], isProductManager: false, isSupervisor: true },
+      { productId: 'wallet', productName: 'Wallet', roles: [{ id: 'tech-lead', name: 'Tech Lead' }], isProductManager: false, isSupervisor: true },
     ],
   },
   {
@@ -115,7 +135,7 @@ export const people: Person[] = [
   },
   {
     ...actors.noah!,
-    products: [{ productId: 'rewards', productName: 'Rewards', roles: [{ id: 'product-manager', name: 'Product Manager' }], isProductManager: true, isSupervisor: false }],
+    products: [{ productId: 'wallet', productName: 'Wallet', roles: [{ id: 'product-manager', name: 'Product Manager' }], isProductManager: true, isSupervisor: false }],
   },
 ];
 
@@ -130,7 +150,7 @@ export function baseRoutes() {
     'GET /api/people': { people },
     'GET /api/products': { products: productSummaries },
     'GET /api/products/bill': billDetail,
-    'GET /api/products/rewards': rewardsDetail,
+    'GET /api/products/wallet': walletDetail,
     'GET /api/meta': meta,
   };
 }
@@ -199,6 +219,7 @@ export function contributionDetail(partial: Partial<ContributionDetail> = {}): C
     reviews: [],
     factChanges: [],
     relationProposals: [],
+    reviewerCandidates: [],
     permissions: {
       canEdit: true,
       canSubmit: true,
@@ -340,6 +361,7 @@ export function overview(partial: Partial<Overview> = {}): Overview {
       pendingReview: 1,
       changesRequested: 0,
       awaitingMerge: 0,
+      awaitingMergeProduct: 0,
       openFeatures: 0,
       rejected: 0,
       staleLinks: 1,
@@ -366,7 +388,9 @@ export function featureDetail(partial: Partial<FeatureDetail> = {}): FeatureDeta
     id: 'scheduled-payments',
     name: 'Scheduled payments',
     description: 'Pay a bill on a chosen date.',
+    kind: 'product',
     status: 'open',
+    confirmations: [{ as: 'engineering_manager', asLabel: 'Engineering Manager', person: actors.marcus!, confirmed: false }],
     createdBy: actors.daniel!,
     createdAt: '2026-10-14T09:00:00Z',
     updatedAt: '2026-10-14T10:00:00Z',
@@ -381,7 +405,7 @@ export function featureDetail(partial: Partial<FeatureDetail> = {}): FeatureDeta
     context: mainContext({ revision: 0, trigger: 'Main plus the approved changes of Scheduled payments' }),
     mergeBlockers: [],
     activity: [],
-    permissions: { canContribute: true, canMerge: false, canClose: false },
+    permissions: { canContribute: true, canMerge: false, mergesNow: false, canClose: false, canChangeKind: false },
     ...partial,
   };
 }
@@ -496,11 +520,12 @@ export function activeVersion(partial: Partial<ActiveVersion> = {}): ActiveVersi
 export function openDraft(partial: Partial<OpenDraft> = {}): OpenDraft {
   return {
     draft: 'MCD-002',
+    revision: 1,
     label: 'waiting_for_approval',
     freshness: current,
     approvals: [approvals.pm],
     missing: [missingApprovers.supervisor],
-    permissions: { canApprove: false, canReject: true, reason: "You already approved MCD-002; it needs another person's approval." },
+    permissions: { canApprove: false, canFix: true, canUpdate: false, reason: "You already approved MCD-002; it needs another person's approval." },
     ...partial,
   };
 }
@@ -508,6 +533,26 @@ export function openDraft(partial: Partial<OpenDraft> = {}): OpenDraft {
 /** Gemini is on and the acting lead may generate from Bill's three approved items. */
 export function generateStatus(partial: Partial<GenerateStatus> = {}): GenerateStatus {
   return { enabled: true, provider: 'gemini', model: 'gemini-2.5-flash', allowed: true, running: false, items: 3, ...partial };
+}
+
+/** Maya generating Bill's main context on the server, at its first try. */
+export function aiRun(partial: Partial<AIRun> = {}): AIRun {
+  return {
+    id: 'RUN-1a2b3c',
+    document: 'main_context',
+    action: 'generate',
+    what: 'Generating the main context',
+    provider: 'gemini',
+    model: 'gemini-2.5-flash',
+    by: actors.maya!,
+    startedAt: new Date(Date.now() - 72_000).toISOString(),
+    state: 'running',
+    try: 1,
+    maxTries: 4,
+    retries: [],
+    canCancel: true,
+    ...partial,
+  };
 }
 
 const rulesEngine =
@@ -523,6 +568,7 @@ export function draftView(partial: Partial<DraftView> = {}): DraftView {
   return {
     id: 'MCD-002',
     kind: 'main_context',
+    revision: 1,
     status: 'ready',
     label: 'waiting_for_approval',
     active: false,
@@ -574,7 +620,8 @@ export function draftView(partial: Partial<DraftView> = {}): DraftView {
     contentHash: 'c0ffee',
     markdown: '# Bill: main context\n\n## In short\n\nBill lets customers pay their bills from one place. [GOAL-001 v1]\n\n## From the rules engine\n\n' + rulesEngine,
     rulesEngine,
-    permissions: { canApprove: true, canReject: true },
+    permissions: { canApprove: true, canFix: true, canUpdate: false },
+    revisions: [],
     identity: 'simulated',
     identityNote: "Approvals are recorded for the person selected in Acting as. Without sign-in, Contexta can't verify that two different people approved.",
     ...partial,
@@ -615,13 +662,121 @@ export function activeDraft(partial: Partial<DraftView> = {}): DraftView {
       ],
     },
     warnings: [],
-    permissions: { canApprove: false, canReject: false, reason: 'MCD-001 is already approved.' },
+    permissions: { canApprove: false, canFix: false, canUpdate: false, reason: 'MCD-001 is already approved.', fixReason: 'MCD-001 is approved and never changes.' },
     ...partial,
   });
 }
 
 /** The history row of a draft. */
 export function draftSummary(d: DraftView): DraftSummary {
-  const { id, kind, role, status, label, active, freshness, createdAt, createdBy, approvedAt, approvals: a, writtenBy, canApprove } = d;
-  return { id, kind, role, status, label, active, freshness, createdAt, createdBy, approvedAt, approvals: a, writtenBy, canApprove };
+  const { id, kind, role, revision, status, label, active, freshness, createdAt, createdBy, approvedAt, approvals: a, writtenBy, canApprove } = d;
+  return { id, kind, role, revision, status, label, active, freshness, createdAt, createdBy, approvedAt, approvals: a, writtenBy, canApprove };
+}
+
+/** A request's size as the data notice shows it. */
+export function requestSize(partial: Partial<RequestSize> = {}): RequestSize {
+  return {
+    full: 2,
+    summaries: 3,
+    bytes: 9216,
+    text: '2 items in full, 3 as summaries, 9 KB',
+    largest: [{ itemId: 'BR-002', title: 'Duplicate payment detection', bytes: 2850, percent: 31, text: 'BR-002 is 31% of this request' }],
+    ...partial,
+  };
+}
+
+/**
+ * RID-003: the Backend Developer instructions built from the active MCD-001,
+ * waiting for Marcus, the Engineering Manager.
+ */
+export function roleDraftView(partial: Partial<DraftView> = {}): DraftView {
+  return draftView({
+    id: 'RID-003',
+    kind: 'role_instructions',
+    role: 'backend-developer',
+    label: 'waiting_for_approval',
+    writtenBy: 'gemini / gemini-2.5-flash-001 / role-instructions-v3',
+    missing: [{ as: 'supervisor', asLabel: 'Engineering Manager', person: actors.marcus! }],
+    sections: [
+      { id: 'role_scope', title: 'Role and scope', hash: 'h-scope' },
+      { id: 'requirements', title: 'Requirements and decisions', hash: 'h-req' },
+    ],
+    comparison: null,
+    answer: {
+      summary: [],
+      sections: [
+        {
+          id: 'role_scope',
+          title: 'Role and scope',
+          paragraphs: [{ entry: 'role_scope.1', text: 'The backend developer builds the payment APIs of Bill.', sources: ['API-001'] }],
+        },
+        {
+          id: 'requirements',
+          title: 'Requirements and decisions',
+          paragraphs: [
+            { entry: 'requirements.1', text: 'Block duplicate payments within ten minutes.', sources: ['BR-002'] },
+            { entry: 'requirements.2', text: 'Retry failed payments three times.', sources: ['INT-001'] },
+          ],
+        },
+      ],
+    },
+    warnings: [],
+    markdown: '# Bill: Backend Developer instructions\n',
+    roleNote: "AI-written from the approved main context MCD-001; waiting for the Engineering Manager's approval.",
+    permissions: { canApprove: true, canFix: true, canUpdate: false },
+    notice: { provider: 'gemini', model: 'gemini-2.5-flash' },
+    ...partial,
+  });
+}
+
+/** The Backend Developer row: RID-003 waits for Marcus. */
+export function roleRow(partial: Partial<RoleInstructionsRow> = {}): RoleInstructionsRow {
+  return {
+    role: 'backend-developer',
+    name: 'Backend Developer',
+    custom: false,
+    team: 'tech',
+    status: 'waiting_for_approval',
+    hasContext: true,
+    draft: 'RID-003',
+    revision: 1,
+    approver: 'Engineering Manager',
+    canApprove: true,
+    generate: generateStatus({ allowed: false, reason: 'RID-003 already holds the Backend Developer instructions for MCD-001; fix it instead.' }),
+    note: "RID-003 (revision 1) waits for the Engineering Manager's approval.",
+    contextItems: 2,
+    reading: 3,
+    dependencies: 1,
+    file: 'bill-backend-developer-instructions.md',
+    ...partial,
+  };
+}
+
+/** Bill's role instructions as Marcus, the Engineering Manager, sees them: the tech team's roles. */
+export function roleInstructionsView(partial: Partial<RoleInstructionsView> = {}): RoleInstructionsView {
+  return {
+    productId: 'bill',
+    mainContext: { draft: 'MCD-001', approvedAt: '2026-10-16T11:00:00Z', freshness: { current: true, reasons: [] } },
+    ai: { enabled: true, provider: 'gemini', model: 'gemini-2.5-flash' },
+    running: false,
+    roles: [
+      roleRow(),
+      roleRow({
+        role: 'qa-engineer',
+        name: 'QA Engineer',
+        status: 'new_main_context',
+        draft: undefined,
+        revision: undefined,
+        canApprove: false,
+        notice: 'MCD-001 was approved on 2026-10-16. Generate the QA Engineer instructions for it.',
+        generate: generateStatus({ items: 4, request: requestSize({ text: '1 item in full, 3 as summaries, 6 KB' }), basedOn: 'MCD-001' }),
+        note: 'There are no role instructions for MCD-001 yet. The role\'s members or the Engineering Manager can generate them, and the Engineering Manager approves them.',
+        file: 'bill-qa-engineer-instructions.md',
+      }),
+    ],
+    identity: 'simulated',
+    visibility:
+      "Each role's instructions are shown to its members and its team's supervisor: the Product Manager for the product team, the Engineering Manager for the tech team. Without sign-in, anyone can act as anyone, so this only decides what each person is shown.",
+    ...partial,
+  };
 }

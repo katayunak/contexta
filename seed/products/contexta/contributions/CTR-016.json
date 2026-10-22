@@ -1,0 +1,42 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-016",
+  "productId": "contexta",
+  "itemId": "TEST-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "marcus-lee",
+  "reviewerReason": "Engineering Manager reviews technical context",
+  "createdAt": "2026-10-20T10:02:00Z",
+  "updatedAt": "2026-10-20T10:03:00Z",
+  "submittedAt": "2026-10-20T10:03:00Z",
+  "item": {
+    "id": "TEST-001",
+    "title": "Deterministic tests, and the merge gate",
+    "summary": "Go and Vitest tests are deterministic: temporary directories, a fixed clock, mocked HTTP and a fake AI provider, with no network or credentials. A change merges only when every suite passes.",
+    "product": "contexta",
+    "capability": "",
+    "category": "testing_strategy",
+    "owner": {
+      "person": "marcus-lee",
+      "role": "engineering-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Strategy\n\n- **Go:** table and scenario tests per package. `internal/app` and `internal/httpapi` load `seed/`, so they also guard the demo data. The fake provider can block, fail with any error kind or return a fixed answer; the Gemini client is tested against an `httptest` server.\n- **Web:** Vitest and Testing Library with a mocked API.\n- No test needs a real key, the network or the current time.\n\n## Merge gate\n\n```bash\ngo test ./...\ncd web && npm test && npm run typecheck && npm run build\n```\n\nConcurrency-sensitive packages also run with `-race`. `docs/testing.md` lists what each package covers.\n"
+  }
+}

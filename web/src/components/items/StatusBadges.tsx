@@ -34,7 +34,7 @@ export const statusMeta: Record<ContributionStatus, StatusMeta> = {
     label: 'Approved, awaiting merge',
     tone: 'info',
     icon: GitMerge,
-    description: 'Approved by its reviewer and waiting for the supervisor to merge it into main. Not official context yet.',
+    description: "Approved by its reviewer and waiting for its group's supervisor to merge it into main. Not official context yet.",
   },
   pending_review: {
     label: 'Pending review',

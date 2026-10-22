@@ -18,15 +18,18 @@ type OverviewCounts struct {
 	PendingReview    int `json:"pendingReview"`
 	ChangesRequested int `json:"changesRequested"`
 	AwaitingMerge    int `json:"awaitingMerge"` // approved on main, not merged yet
-	OpenFeatures     int `json:"openFeatures"`
-	Rejected         int `json:"rejected"`
-	StaleLinks       int `json:"staleLinks"`
-	OpenQuestions    int `json:"openQuestions"`
-	Assumptions      int `json:"assumptions"`
-	Conflicts        int `json:"conflicts"`
-	MissingSections  int `json:"missingSections"`
-	Gaps             int `json:"gaps"`
-	Issues           int `json:"issues"`
+	// AwaitingMergeProduct counts those that are product-group context, which
+	// the Product Manager merges; the Engineering Manager merges the rest.
+	AwaitingMergeProduct int `json:"awaitingMergeProduct"`
+	OpenFeatures         int `json:"openFeatures"`
+	Rejected             int `json:"rejected"`
+	StaleLinks           int `json:"staleLinks"`
+	OpenQuestions        int `json:"openQuestions"`
+	Assumptions          int `json:"assumptions"`
+	Conflicts            int `json:"conflicts"`
+	MissingSections      int `json:"missingSections"`
+	Gaps                 int `json:"gaps"`
+	Issues               int `json:"issues"`
 }
 
 // Overview is the product's home: brief, team, status and main context.
@@ -49,8 +52,8 @@ func (s *Service) Overview(ctx context.Context, productID string) (Overview, err
 }
 
 // OverviewFor returns the product's home, with what the acting person may
-// do with the AI-written main context: generate it, or approve or reject
-// its open draft.
+// do with the AI-written main context: generate it, or approve, fix or
+// update its open draft.
 func (s *Service) OverviewFor(ctx context.Context, actorID, productID string) (Overview, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -62,7 +65,7 @@ func (s *Service) OverviewFor(ctx context.Context, actorID, productID string) (O
 	if err != nil {
 		return Overview{}, err
 	}
-	drafts, err := s.store.GeneratedDrafts(ctx, productID)
+	dc, err := s.draftContextWith(ctx, snap, mc)
 	if err != nil {
 		return Overview{}, err
 	}
@@ -77,7 +80,7 @@ func (s *Service) OverviewFor(ctx context.Context, actorID, productID string) (O
 		Issues:         []IssueView{},
 		RecentActivity: []ActivityView{},
 	}
-	s.attachDocument(&ov.MainContext, draftContext{snap: snap, mc: mc, drafts: drafts}, actorID)
+	attachDocument(&ov.MainContext, dc, actorID)
 	for _, ct := range snap.contributions {
 		if ct.Status == domain.StatusPendingReview {
 			ov.PendingReviews = append(ov.PendingReviews, v.contributionSummary(ct))
@@ -122,6 +125,9 @@ func countItems(snap snapshot, mc domain.MainContext) OverviewCounts {
 		case domain.StatusAwaitingMerge:
 			if ct.Feature == "" { // feature changes wait for their feature's merge
 				c.AwaitingMerge++
+				if ct.RoutingCategory().IsProductGroup() {
+					c.AwaitingMergeProduct++
+				}
 			}
 		case domain.StatusRejected:
 			c.Rejected++

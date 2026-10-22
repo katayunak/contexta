@@ -8,12 +8,20 @@ import { Markdown } from '../../components/ui/Markdown';
 import { sectionChangeLabel, sectionChangeTone, warningKindLabel } from './documentText';
 import styles from './GeneratedDocument.module.css';
 
+/** Entries a reviewer selected to fix or remove (section 4 of docs/05-one-draft-teams-role-scope.md). */
+export interface EntrySelection {
+  selected: ReadonlySet<string>;
+  onToggle: (entry: string) => void;
+}
+
 interface GeneratedDocumentProps {
   draft: DraftView;
   /** Mark each AI-written section New, Changed or Unchanged against the active version. */
   showChanges?: boolean;
   /** The active version, to compare changed sections side by side. */
   compareWith?: DraftView;
+  /** Set when the acting person may select entries to fix or remove. */
+  selection?: EntrySelection;
 }
 
 interface DocSection {
@@ -22,8 +30,10 @@ interface DocSection {
   paragraphs: DraftParagraph[];
 }
 
-function docSections(d: DraftView): DocSection[] {
-  return [{ id: 'summary', title: 'In short', paragraphs: d.answer.summary }, ...d.answer.sections];
+/** "In short" (main context only) and the AI-written sections, as the reviewer reads them. */
+export function docSections(d: DraftView): DocSection[] {
+  const summary: DocSection[] = d.kind === 'main_context' ? [{ id: 'summary', title: 'In short', paragraphs: d.answer.summary }] : [];
+  return [...summary, ...d.answer.sections];
 }
 
 /**
@@ -32,7 +42,7 @@ function docSections(d: DraftView): DocSection[] {
  * it, then the part Contexta wrote without AI, marked "From the rules
  * engine". The text is shown as stored; nothing here changes it.
  */
-export function GeneratedDocument({ draft, showChanges, compareWith }: GeneratedDocumentProps) {
+export function GeneratedDocument({ draft, showChanges, compareWith, selection }: GeneratedDocumentProps) {
   const id = useId();
   const changes = new Map(draft.sections.map((s) => [s.id, s.change]));
   const warnings = new Map<string, DraftWarning[]>();
@@ -47,6 +57,7 @@ export function GeneratedDocument({ draft, showChanges, compareWith }: Generated
       <p className={styles.origin}>
         <Sparkles size={13} aria-hidden="true" />
         AI-written from approved items. Each paragraph ends with the items it comes from.
+        {selection && ' Select the paragraphs that aren\'t right to fix or remove them.'}
       </p>
       {docSections(draft).map((s) => {
         const change = showChanges ? changes.get(s.id) : undefined;
@@ -62,6 +73,7 @@ export function GeneratedDocument({ draft, showChanges, compareWith }: Generated
             versions={versions}
             previousVersions={compareWith ? new Map(compareWith.sources.map((src) => [src.itemId, src.version])) : undefined}
             warnings={warnings}
+            selection={selection}
           />
         );
       })}
@@ -70,7 +82,10 @@ export function GeneratedDocument({ draft, showChanges, compareWith }: Generated
           <Cog size={14} aria-hidden="true" />
           From the rules engine
         </h3>
-        <p className={styles.rulesIntro}>Written by Contexta from the same approved items, without AI, when the draft was generated.</p>
+        <p className={styles.rulesIntro}>
+          Written by Contexta from the same approved items, without AI, when the draft was generated. It can't be selected: Contexta writes
+          it again for every revision.
+        </p>
         <Markdown source={draft.rulesEngine} />
       </section>
     </div>
@@ -86,9 +101,10 @@ interface DocumentSectionProps {
   versions: Map<string, number>;
   previousVersions?: Map<string, number>;
   warnings: Map<string, DraftWarning[]>;
+  selection?: EntrySelection;
 }
 
-function DocumentSection({ headingId, section, change, previous, previousId, versions, previousVersions, warnings }: DocumentSectionProps) {
+function DocumentSection({ headingId, section, change, previous, previousId, versions, previousVersions, warnings, selection }: DocumentSectionProps) {
   const [comparing, setComparing] = useState(false);
   return (
     <section className={styles.section} aria-labelledby={headingId}>
@@ -111,11 +127,11 @@ function DocumentSection({ headingId, section, change, previous, previousId, ver
           </div>
           <div className={styles.compareColumn} data-side="after">
             <p className={styles.compareLabel}>This draft</p>
-            <Paragraphs paragraphs={section.paragraphs} versions={versions} warnings={warnings} />
+            <Paragraphs paragraphs={section.paragraphs} versions={versions} warnings={warnings} selection={selection} />
           </div>
         </div>
       ) : (
-        <Paragraphs paragraphs={section.paragraphs} versions={versions} warnings={warnings} />
+        <Paragraphs paragraphs={section.paragraphs} versions={versions} warnings={warnings} selection={selection} />
       )}
     </section>
   );
@@ -125,15 +141,33 @@ function Paragraphs({
   paragraphs,
   versions,
   warnings,
+  selection,
 }: {
   paragraphs: DraftParagraph[];
   versions: Map<string, number>;
   warnings?: Map<string, DraftWarning[]>;
+  selection?: EntrySelection;
 }) {
   return (
     <div className={styles.paragraphs}>
       {paragraphs.map((p) => (
-        <div key={p.entry} className={styles.paragraph} data-entry={p.entry}>
+        <div
+          key={p.entry}
+          className={styles.paragraph}
+          data-entry={p.entry}
+          data-selected={selection?.selected.has(p.entry) || undefined}
+        >
+          {selection && (
+            <label className={styles.select}>
+              <input
+                type="checkbox"
+                aria-label={`Select ${p.entry}`}
+                checked={selection.selected.has(p.entry)}
+                onChange={() => selection.onToggle(p.entry)}
+              />
+              <code aria-hidden="true">{p.entry}</code>
+            </label>
+          )}
           <p>
             {p.text}{' '}
             <span className={styles.cites}>

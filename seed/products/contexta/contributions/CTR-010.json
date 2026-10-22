@@ -1,0 +1,42 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-010",
+  "productId": "contexta",
+  "itemId": "DEC-002",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "maya-chen",
+  "reviewerReason": "Product Manager reviews product and business context",
+  "createdAt": "2026-10-20T09:50:00Z",
+  "updatedAt": "2026-10-20T09:51:00Z",
+  "submittedAt": "2026-10-20T09:51:00Z",
+  "item": {
+    "id": "DEC-002",
+    "title": "The rules engine stays deterministic; AI only writes text on top",
+    "summary": "Source selection, conflicts, gaps, stale links, coverage, impact and role scope are computed deterministically. AI never decides a finding; it writes readable text that cites approved items.",
+    "product": "contexta",
+    "capability": "main-context",
+    "category": "product_decision",
+    "owner": {
+      "person": "maya-chen",
+      "role": "product-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Decision\n\nThe rules engine decides what is in the main context and what is wrong with it:\n\n- which items count (BR-001), the sections they build, and coverage;\n- **conflicts:** approved items stating different values for the same fact key, shown with every value and never settled;\n- **gaps:** empty sections, capabilities without context, missing or outdated QA coverage;\n- stale links, impact analysis and each role's scope.\n\nThe same files always give the same result, and each finding says why it exists.\n\nAn AI provider only writes readable text on top, citing the items it was given (BR-003). Contexta checks every answer and saves nothing that fails.\n\n## Why\n\nWrong context is worse than no context. Deterministic findings can be tested, explained and trusted by the AI that builds on them.\n"
+  }
+}

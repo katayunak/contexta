@@ -1,0 +1,55 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-018",
+  "productId": "contexta",
+  "itemId": "INT-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "marcus-lee",
+  "reviewerReason": "Engineering Manager reviews technical context",
+  "createdAt": "2026-10-20T10:06:00Z",
+  "updatedAt": "2026-10-20T10:07:00Z",
+  "submittedAt": "2026-10-20T10:07:00Z",
+  "item": {
+    "id": "INT-001",
+    "title": "AI provider: Gemini over plain net/http",
+    "summary": "AI is off by default. With CONTEXTA_AI_PROVIDER=gemini, Contexta calls the Gemini REST API with plain net/http, checks the input size first, and maps every failure to an error kind and HTTP status.",
+    "product": "contexta",
+    "capability": "main-context",
+    "category": "integration",
+    "owner": {
+      "person": "daniel-okafor",
+      "role": "backend-developer"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Configuration\n\n| Variable | Default | Purpose |\n|---|---|---|\n| `CONTEXTA_AI_PROVIDER` | `off` | `off`, `gemini` or `fake` |\n| `GEMINI_API_KEY`, `GEMINI_MODEL` | | Required for `gemini` |\n| `CONTEXTA_AI_TIMEOUT` | `120s` | One generation, including the size check |\n\n## Calls\n\n- Providers sit behind `ai.Provider`; no vendor SDK when plain `net/http` is enough.\n- Before generating, Contexta reads the model's input limit and counts the request's tokens; a request that is too large is refused, never truncated.\n- One automatic retry after 2 seconds, only when the provider is unavailable.\n- Error kinds map to statuses: disabled and misconfigured 503, rate limited and quota exhausted 429, input too large 413, timeout 504, blocked, truncated or invalid output 502.\n\nThe key is sent only in the `x-goog-api-key` header (SEC-001).\n",
+    "platforms": [
+      "backend"
+    ],
+    "facts": [
+      {
+        "key": "ai.default_provider",
+        "value": "off"
+      },
+      {
+        "key": "ai.timeout_seconds",
+        "value": "120"
+      }
+    ]
+  }
+}

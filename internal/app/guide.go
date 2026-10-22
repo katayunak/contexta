@@ -38,6 +38,7 @@ type RoleGuideView struct {
 	Role       RoleRef           `json:"role"`
 	Fallback   bool              `json:"fallback"`
 	Categories []domain.Category `json:"categories"`
+	Reads      []domain.Category `json:"reads"` // categories of other roles' context this role reads
 	Start      []string          `json:"start"`
 }
 
@@ -160,12 +161,18 @@ func (s *Service) RoleGuide(ctx context.Context, actorID, productID, roleID stri
 	if pr, ok := snap.people[actorID]; ok && p.IsMember(actorID) {
 		person = pr.Name
 	}
+	sc := domain.ScopeRole(snap.main, s.gen.Generate(snap.main), g, role)
+	linked := append([]domain.Item(nil), sc.Context...)
+	for _, d := range sc.Reading {
+		linked = append(linked, d.Item)
+	}
 	out.Instructions = guide.Instructions(guide.InstructionsInput{
 		Product:    p,
 		Role:       role,
 		PersonName: person,
 		Categories: guides,
 		Items:      snap.main.ActiveItems(),
+		Linked:     linked,
 	})
 	out.FileName = fmt.Sprintf("contexta-%s-%s-agent-instructions.md", p.ID, role.ID)
 	return out, nil
@@ -177,6 +184,7 @@ func roleGuideView(g domain.Guide, r domain.RoleDef) RoleGuideView {
 		Role:       RoleRef{ID: r.ID, Name: r.Name},
 		Fallback:   fallback,
 		Categories: orEmpty(rg.Categories),
+		Reads:      orEmpty(rg.Reads),
 		Start:      orEmpty(rg.Start),
 	}
 }

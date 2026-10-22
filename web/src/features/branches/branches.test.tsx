@@ -54,13 +54,19 @@ describe('feature branches list', () => {
     expect(screen.getByText('Name the feature.')).toBeInTheDocument();
     expect(api.callsTo('POST', '/api/products/bill/features')).toHaveLength(0);
 
+    expect(screen.getByText('Choose a product feature or a technical feature.')).toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: /Name/ }), 'Scheduled payments');
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Pay a bill on a chosen date.');
+    await user.click(screen.getByRole('button', { name: 'Start feature branch' }));
+    expect(api.callsTo('POST', '/api/products/bill/features')).toHaveLength(0);
+
+    await user.selectOptions(screen.getByRole('combobox', { name: /Kind/ }), 'product');
     await user.click(screen.getByRole('button', { name: 'Start feature branch' }));
     await waitFor(() => expect(api.callsTo('POST', '/api/products/bill/features')).toHaveLength(1));
     expect(api.callsTo('POST', '/api/products/bill/features')[0]!.body).toEqual({
       name: 'Scheduled payments',
       description: 'Pay a bill on a chosen date.',
+      kind: 'product',
     });
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/p/bill/features/scheduled-payments'));
   });
@@ -151,7 +157,7 @@ describe('feature branch page', () => {
   it('lets the supervisor merge the feature after confirming', async () => {
     const api = mockApi({
       ...baseRoutes(),
-      [`GET ${featurePath}`]: featureDetail({ permissions: { canContribute: true, canMerge: true, canClose: true } }),
+      [`GET ${featurePath}`]: featureDetail({ permissions: { canContribute: true, canMerge: true, mergesNow: true, canClose: true, canChangeKind: true } }),
       [`POST ${featurePath}/merge`]: () => ({
         body: featureDetail({ status: 'merged', mergedBy: actors.marcus!, mergedAt: '2026-10-15T09:00:00Z', context: undefined }),
       }),
@@ -171,7 +177,7 @@ describe('feature branch page', () => {
   it('closes the feature and archives its work', async () => {
     const api = mockApi({
       ...baseRoutes(),
-      [`GET ${featurePath}`]: featureDetail({ permissions: { canContribute: true, canMerge: true, canClose: true } }),
+      [`GET ${featurePath}`]: featureDetail({ permissions: { canContribute: true, canMerge: true, mergesNow: true, canClose: true, canChangeKind: true } }),
       [`POST ${featurePath}/close`]: () => ({ body: featureDetail({ status: 'closed', closedBy: actors.marcus!, context: undefined }) }),
       'GET /api/products/bill/items': { items: [], total: 0 },
     });
@@ -183,10 +189,58 @@ describe('feature branch page', () => {
     expect(await screen.findByText(/Closed Scheduled payments\. Its work was archived/)).toBeInTheDocument();
   });
 
-  it('tells members who merges a ready feature', async () => {
+  it("records one supervisor's confirmation and says whose is still missing", async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      [`GET ${featurePath}`]: featureDetail({ permissions: { canContribute: true, canMerge: true, mergesNow: false, canClose: false, canChangeKind: true } }),
+      [`POST ${featurePath}/merge`]: () => ({
+        status: 202,
+        body: featureDetail({
+          confirmations: [
+            { as: 'product_manager', asLabel: 'Product Manager', person: actors.maya!, confirmed: false },
+            { as: 'engineering_manager', asLabel: 'Engineering Manager', person: actors.marcus!, confirmed: true, at: '2026-10-15T09:00:00Z' },
+          ],
+        }),
+      }),
+      'GET /api/products/bill/items': { items: [], total: 0 },
+    });
+    const { user } = renderApp('/p/bill/features/scheduled-payments', 'marcus-lee');
+    await user.click(await screen.findByRole('button', { name: 'Confirm merge' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm merge' }));
+    await waitFor(() => expect(api.callsTo('POST', `${featurePath}/merge`)).toHaveLength(1));
+    expect(await screen.findByText(/Confirmed the merge of Scheduled payments\. It merges once Maya Chen confirms\./)).toBeInTheDocument();
+  });
+
+  it('tells members whose confirmations a ready feature waits for', async () => {
     mockApi({ ...baseRoutes(), [`GET ${featurePath}`]: featureDetail(), 'GET /api/products/bill/items': { items: [], total: 0 } });
     renderApp('/p/bill/features/scheduled-payments', 'amara-nwosu');
-    expect(await screen.findByText(/Ready for Marcus Lee, the Engineering Manager, to merge into main/)).toBeInTheDocument();
+    expect(await screen.findByText('Ready to merge into main. Merge: Engineering Manager: waiting.')).toBeInTheDocument();
+    expect(screen.getByText('Product feature')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Merge feature' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Make it a/ })).not.toBeInTheDocument();
+  });
+
+  it('shows each confirmation, and lets a lead change the kind', async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      [`GET ${featurePath}`]: featureDetail({
+        confirmations: [
+          { as: 'product_manager', asLabel: 'Product Manager', person: actors.maya!, confirmed: true, at: '2026-10-15T09:00:00Z' },
+          { as: 'engineering_manager', asLabel: 'Engineering Manager', person: actors.marcus!, confirmed: false },
+        ],
+        permissions: { canContribute: true, canMerge: false, mergesNow: false, canClose: true, canChangeKind: true },
+      }),
+      [`PUT ${featurePath}/kind`]: () => ({ body: featureDetail({ kind: 'technical' }) }),
+      'GET /api/products/bill/items': { items: [], total: 0 },
+    });
+    const { user } = renderApp('/p/bill/features/scheduled-payments', 'maya-chen');
+    const merge = await screen.findByRole('region', { name: 'Merge into main' });
+    expect(merge).toHaveTextContent('Merge: Product Manager ✓ · Engineering Manager: waiting.');
+    // Maya has confirmed; only Marcus's confirmation is missing.
+    expect(within(merge).queryByRole('button', { name: /Merge feature|Confirm merge/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Make it a technical feature' }));
+    expect(api.callsTo('PUT', `${featurePath}/kind`)[0]!.body).toEqual({ kind: 'technical' });
+    expect(await screen.findByText('Scheduled payments is now a technical feature.')).toBeInTheDocument();
   });
 });

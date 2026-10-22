@@ -53,11 +53,10 @@ func (s *Service) ExportMainContext(ctx context.Context, actorID, productID, dra
 	if err != nil {
 		return ExportFile{}, err
 	}
-	drafts, err := s.store.GeneratedDrafts(ctx, productID)
+	dc, err := s.draftContextWith(ctx, snap, mc)
 	if err != nil {
 		return ExportFile{}, err
 	}
-	dc := draftContext{snap: snap, mc: mc, drafts: drafts}
 	name := export.MainContextFileName(snap.product.ID)
 	active, hasActive := dc.activeMainContext()
 
@@ -91,9 +90,14 @@ func (s *Service) ExportMainContext(ctx context.Context, actorID, productID, dra
 	return ExportFile{Name: name, ContentType: markdownType, Data: data}, nil
 }
 
-// ExportRoleView exports the rules-engine view for one role: its approved
-// context, its dependencies and the findings about them.
-func (s *Service) ExportRoleView(ctx context.Context, actorID, productID, roleID string) (ExportFile, error) {
+// ExportRole exports one role's instructions, for the people shown them
+// (its members and its team's supervisor): the approved instructions built
+// from the active main context, exactly as approved, with their freshness
+// and the active main context's computed now, or the rules-engine role
+// view, with the reason, when the role has none. draftID asks for specific
+// approved instructions of the role, which are outdated when they were
+// built from an earlier main context.
+func (s *Service) ExportRole(ctx context.Context, actorID, productID, roleID, draftID string) (ExportFile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	snap, mc, err := s.exportSnapshot(ctx, actorID, productID)
@@ -104,25 +108,57 @@ func (s *Service) ExportRoleView(ctx context.Context, actorID, productID, roleID
 	if !ok {
 		return ExportFile{}, fmt.Errorf("role %q of %s: %w", roleID, snap.product.Name, domain.ErrNotFound)
 	}
-	g, _, _, err := s.productGuide(ctx, snap.product)
+	dc, err := s.draftContextWith(ctx, snap, mc)
 	if err != nil {
 		return ExportFile{}, err
 	}
+	if err := dc.checkRoleVisible(role.ID, actorID); err != nil {
+		return ExportFile{}, err
+	}
+	sc, _ := dc.scope(role.ID)
+	name := export.RoleFileName(snap.product.ID, role.ID)
+	st := dc.roleState(sc)
+
+	doc, ok := st.Current()
+	if draftID != "" {
+		d, err := dc.find(draftID)
+		if err != nil || d.Kind != domain.DraftRoleInstructions || d.Role != role.ID {
+			return ExportFile{}, fmt.Errorf("%s instructions %q of %s: %w", role.Name, draftID, snap.product.Name, domain.ErrNotFound)
+		}
+		if d.Status != domain.DraftApproved {
+			return ExportFile{}, fmt.Errorf("%w: %s is not approved; only approved role instructions are exported", domain.ErrConflict, d.ID)
+		}
+		doc, ok = d, true
+	}
+	if ok {
+		in := export.RoleDocumentInput{Product: snap.product, Draft: doc, Freshness: dc.freshness(doc), ExportedAt: s.now()}
+		if a, ok := dc.activeMainContext(); ok {
+			in.MainContextFreshness = dc.freshness(a)
+		}
+		data, err := export.ApprovedRoleInstructions(in)
+		if err != nil {
+			return ExportFile{}, err
+		}
+		return ExportFile{Name: name, ContentType: markdownType, Data: data}, nil
+	}
+
 	data, err := export.Role(export.RoleInput{
 		Catalog:     snap.main,
 		MainContext: mc,
-		Scope:       domain.ScopeRole(snap.main, mc, g, role),
+		Scope:       sc,
 		People:      snap.people,
+		Reason:      dc.fallbackReason(sc, st),
 		ExportedAt:  s.now(),
 	})
 	if err != nil {
 		return ExportFile{}, err
 	}
-	return ExportFile{Name: export.RoleFileName(snap.product.ID, role.ID), ContentType: markdownType, Data: data}, nil
+	return ExportFile{Name: name, ContentType: markdownType, Data: data}, nil
 }
 
-// ExportManifest lists every document of the product with its status,
-// freshness and fingerprints.
+// ExportManifest lists the product's documents with their status,
+// freshness and fingerprints: the main context and the roles whose
+// instructions the acting person is shown.
 func (s *Service) ExportManifest(ctx context.Context, actorID, productID string) (ExportFile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -130,29 +166,35 @@ func (s *Service) ExportManifest(ctx context.Context, actorID, productID string)
 	if err != nil {
 		return ExportFile{}, err
 	}
-	g, _, _, err := s.productGuide(ctx, snap.product)
+	dc, err := s.draftContextWith(ctx, snap, mc)
 	if err != nil {
 		return ExportFile{}, err
 	}
-	scopes := make([]domain.RoleScope, len(snap.product.Roles))
-	for i, r := range snap.product.Roles {
-		scopes[i] = domain.ScopeRole(snap.main, mc, g, r)
-	}
-	drafts, err := s.store.GeneratedDrafts(ctx, productID)
-	if err != nil {
-		return ExportFile{}, err
-	}
-	dc := draftContext{snap: snap, mc: mc, drafts: drafts}
 	var mainDoc export.DocumentState
-	h := domain.History(drafts, domain.DraftMainContext, "")
+	var activeFreshness *domain.Freshness
+	h := dc.mainHistory()
 	if a, ok := h.Active(); ok {
-		mainDoc.Active, mainDoc.ActiveFreshness = &a, dc.freshness(a)
+		f := dc.freshness(a)
+		mainDoc.Active, mainDoc.ActiveFreshness, activeFreshness = &a, f, &f
 	}
 	if d, ok := h.OpenDraft(); ok {
 		mainDoc.OpenDraft, mainDoc.OpenLabel = &d, dc.label(d)
 	}
+	var scopes []domain.RoleScope
+	var roleDocs []export.RoleDocState
+	for _, sc := range dc.scopes {
+		if !snap.product.CanSeeRoleInstructions(actorID, sc.Role.ID) {
+			continue
+		}
+		st := dc.roleState(sc)
+		doc := export.RoleDocState{State: st, MainContextFreshness: activeFreshness}
+		if cur, ok := st.Current(); ok {
+			doc.Freshness = dc.freshness(cur)
+		}
+		scopes, roleDocs = append(scopes, sc), append(roleDocs, doc)
+	}
 	data, err := export.BuildManifest(export.ManifestInput{
-		Catalog: snap.main, MainContext: mc, MainDoc: mainDoc, Roles: scopes, ExportedAt: s.now(),
+		Catalog: snap.main, MainContext: mc, MainDoc: mainDoc, Roles: scopes, RoleDocs: roleDocs, ExportedAt: s.now(),
 	})
 	if err != nil {
 		return ExportFile{}, err

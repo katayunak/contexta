@@ -89,10 +89,12 @@ export type ActivityKind =
   | 'product_created'
   | 'brief_updated'
   | 'leadership_changed'
+  | 'local_only_changed'
   | 'member_added'
   | 'member_updated'
   | 'member_removed'
   | 'role_created'
+  | 'role_team_set'
   | 'capability_added'
   | 'contribution_created'
   | 'contribution_submitted'
@@ -104,6 +106,8 @@ export type ActivityKind =
   | 'contribution_merged'
   | 'contribution_sent_back'
   | 'feature_created'
+  | 'feature_kind_changed'
+  | 'feature_merge_confirmed'
   | 'feature_merged'
   | 'feature_closed'
   | 'item_archived'
@@ -115,8 +119,13 @@ export type ActivityKind =
   | 'generated_draft_created'
   | 'generation_failed'
   | 'generated_draft_approved'
+  | 'generated_draft_fixed'
+  | 'generated_draft_updated'
+  | 'generated_document_approved'
+  | 'role_instructions_generated'
+  // Recorded before fixes replaced Reject and role instructions were generated on request.
   | 'generated_draft_rejected'
-  | 'generated_document_approved';
+  | 'role_instructions_started';
 
 export interface ActorRef {
   id: string;
@@ -170,11 +179,15 @@ export interface ProductSummary {
   description: string;
   productManager: ActorRef;
   supervisor: ActorRef;
+  /** Never sent to an AI provider; keeps the server on this machine. */
+  localOnly: boolean;
   memberCount: number;
   capabilityCount: number;
   approvedItems: number;
   pendingReviews: number;
   awaitingMerge: number;
+  /** Of those awaiting merge, the product-group contributions the Product Manager merges; the Engineering Manager merges the rest. */
+  awaitingMergeProduct: number;
   openFeatures: number;
   health: Health;
 }
@@ -187,12 +200,27 @@ export interface Brief {
   nonGoals: string[];
 }
 
+/** The part of the team a role belongs to: the PM supervises the product team, the EM the tech team. */
+export type Team = 'product' | 'tech';
+
 export interface RoleView {
   id: string;
   name: string;
   description: string;
   custom: boolean;
+  /** Empty for a custom role saved before teams existed. */
+  team: Team | '';
+  teamTitle: string;
   memberCount: number;
+}
+
+/** A template role the product doesn't have yet, which a lead can add. */
+export interface RoleTemplate {
+  id: string;
+  name: string;
+  description: string;
+  team: Team;
+  teamTitle: string;
 }
 
 export interface CapabilityView {
@@ -218,7 +246,10 @@ export interface ProductDetail {
   productManager: ActorRef;
   supervisor: ActorRef;
   supervisorTitle: string;
+  localOnly: boolean;
   roles: RoleView[];
+  /** Template roles the product doesn't have, such as the Associate Product Manager for older products. */
+  missingTemplates: RoleTemplate[];
   capabilities: CapabilityView[];
   team: Member[];
   createdAt: string;
@@ -396,6 +427,8 @@ export interface ContributionSummary {
   decidedBy?: ActorRef;
   mergedAt?: string;
   mergedBy?: ActorRef;
+  /** Who merges an approved contribution on main: the PM for product context, the EM otherwise. */
+  merger?: ActorRef;
   /** Why an approved contribution cannot be merged into main right now. */
   mergeConflict?: string;
   /** Relationships found in the contribution that wait for the PM or the supervisor. It cannot be merged until they are decided. */
@@ -409,11 +442,14 @@ export interface ContributionDetail extends ContributionSummary {
   baseItem?: ItemFields;
   currentVersion: number;
   outdated: boolean;
-  reviews: { reviewer: ActorRef; decision: ReviewDecision; feedback?: string; at: string }[];
+  /** byAuthor: the PM's decision on their own product context ("approved by its author, the Product Manager"). */
+  reviews: { reviewer: ActorRef; decision: ReviewDecision; feedback?: string; at: string; byAuthor?: boolean }[];
   factChanges: { key: string; before?: string; after?: string }[];
   reviewerPreview?: ActorRef;
   reviewerPreviewReason?: string;
   relationProposals: RelationProposal[];
+  /** Who the review may be reassigned to, when the acting person may reassign it (never the EM for product context). */
+  reviewerCandidates: ActorRef[];
   permissions: {
     canEdit: boolean;
     canSubmit: boolean;
@@ -487,6 +523,8 @@ export interface MainContext {
   openDraft?: OpenDraft | null;
   /** Whether the acting person can generate a new main-context draft now. */
   generate?: GenerateStatus;
+  /** The running or latest main-context run, unless it is done (its draft shows what it saved). */
+  run?: AIRun;
 }
 
 // AI-written documents (docs/04-ai-main-context.md)
@@ -498,13 +536,16 @@ export interface AIStatus {
 }
 
 export type DraftKind = 'main_context' | 'role_instructions';
+/** "rejected" only for drafts rejected before fixes replaced Reject. */
 export type DraftStatus = 'ready' | 'approved' | 'rejected';
-/** What people see for a draft (section 3 of the proposal). */
-export type DraftLabel = 'active' | 'superseded' | 'waiting_for_approval' | 'draft_outdated' | 'rejected';
-export type ApproverRole = 'product_manager' | 'supervisor' | 'role_member';
+/** What people see for a draft (docs/05, section 4); current and outdated are for role instructions. */
+export type DraftLabel = 'active' | 'superseded' | 'waiting_for_approval' | 'draft_outdated' | 'rejected' | 'current' | 'outdated';
+export type ApproverRole = 'product_manager' | 'supervisor';
 export type WarningKind = 'uncited_item' | 'unsupported_number' | 'unsupported_code' | 'conflict_side' | 'out_of_scope_citation';
-/** A main-context section ID, or "summary" for "In short". */
-export type DraftSectionId = SectionId | 'summary';
+/** The sections of role instructions that the AI writes. */
+export type RoleSectionId = 'role_scope' | 'requirements' | 'responsibilities' | 'dependencies' | 'constraints' | 'tests';
+/** A main-context section ID, "summary" for "In short", or a role-instructions section ID. */
+export type DraftSectionId = SectionId | RoleSectionId | 'summary';
 
 /** Computed on every read: whether recorded inputs still match approved context. */
 export interface Freshness {
@@ -535,9 +576,48 @@ export interface Rejection {
 
 export interface DraftPermissions {
   canApprove: boolean;
-  canReject: boolean;
   /** Why the acting person can't approve, when they can't. */
   reason?: string;
+  /** The acting person may select entries to fix or remove. */
+  canFix: boolean;
+  fixReason?: string;
+  /** The acting person may update an outdated open main-context draft. */
+  canUpdate: boolean;
+  updateReason?: string;
+  /** Why entries can be removed but not fixed now (AI off, local-only, a generation running). */
+  aiReason?: string;
+  /** The acting person's approval would make the draft the active main context. */
+  activates?: boolean;
+}
+
+/**
+ * The data notice for Fix and Update. A draft carries the provider and model;
+ * the sizes come from GET …/generated/{d}/notice when the notice is opened.
+ */
+export interface DataNotice {
+  provider: string;
+  model?: string;
+  update?: RequestSize;
+  /** A fix that keeps every entry; a real fix sends less. */
+  fix?: RequestSize;
+}
+
+export type RevisionKind = 'generated' | 'fix' | 'update';
+
+/** One revision of a draft: how it came about, what it changed and the approvals given to it. */
+export interface DraftRevision {
+  revision: number;
+  kind: RevisionKind;
+  at: string;
+  by: ActorRef;
+  /** The active version a new main context was built from. */
+  basedOn?: string;
+  sections: { id: DraftSectionId; title: string }[];
+  dropped: { id: DraftSectionId; title: string }[];
+  entries: { ref: string; action: 'fix' | 'remove' | 'rewrite'; note?: string; before: DraftParagraph }[];
+  generation?: DraftView['generation'];
+  approvals: Approval[];
+  current: boolean;
 }
 
 export interface ActiveVersion {
@@ -551,11 +631,12 @@ export interface ActiveVersion {
 
 export interface OpenDraft {
   draft: string;
+  revision: number;
   label: DraftLabel;
   freshness: Freshness;
+  /** Of the current revision. */
   approvals: Approval[];
   missing: MissingApprover[];
-  rejection?: Rejection;
   permissions: DraftPermissions;
 }
 
@@ -569,6 +650,71 @@ export interface GenerateStatus {
   running: boolean;
   /** Approved items that would be sent, for the data notice. */
   items?: number;
+  /** The size of the request Generate would send, for the data notice. */
+  request?: RequestSize;
+  /** A new main context starts from the active version: what it keeps exactly and what the AI rewrites. */
+  basedOn?: string;
+  keep?: { id: DraftSectionId; title: string }[];
+  rewrite?: { id: DraftSectionId; title: string }[];
+}
+
+export type RunState = 'running' | 'done' | 'failed' | 'canceled' | 'interrupted';
+
+/**
+ * A generation a person asked for (Generate, Fix with AI or Update). It runs on the server, so the
+ * page that started it can be closed (docs/05 section 13).
+ */
+export interface AIRun {
+  id: string;
+  document: DraftKind;
+  action: 'generate' | 'fix' | 'update';
+  /** What the run does, e.g. "Updating MCD-002". */
+  what: string;
+  draft?: string;
+  role?: string;
+  revision?: number;
+  provider: string;
+  model?: string;
+  by: ActorRef;
+  startedAt: string;
+  state: RunState;
+  /** The current or last try, from 1, and the most a run makes. */
+  try: number;
+  maxTries: number;
+  /** The failed tries that were tried again. */
+  retries: { at: string; kind: string; httpStatus?: number }[];
+  /** While the run waits to try again. */
+  nextTryAt?: string;
+  endedAt?: string;
+  /** Who canceled it. */
+  endedBy?: ActorRef;
+  /** What a done run saved. */
+  result?: { draft: string; revision: number };
+  /** Why a failed run saved nothing, shaped like the API's error body. */
+  error?: { code: string; message: string; checks?: string[]; retryAfterSeconds?: number };
+  canCancel: boolean;
+}
+
+/** A request's size before it is sent: what Contexta can compute without the provider. */
+export interface RequestSize {
+  /** Items sent in full. */
+  full: number;
+  /** Items sent as summaries, without their body. */
+  summaries: number;
+  bytes: number;
+  /** E.g. "6 items in full, 9 as summaries, 42 KB". */
+  text: string;
+  /** The items taking the largest share, largest first. */
+  largest: ItemShare[];
+}
+
+export interface ItemShare {
+  itemId: string;
+  title: string;
+  bytes: number;
+  percent: number;
+  /** E.g. "BR-001 is 31% of this request". */
+  text: string;
 }
 
 /** One row of a document's history. */
@@ -576,6 +722,7 @@ export interface DraftSummary {
   id: string;
   kind: DraftKind;
   role?: string;
+  revision: number;
   status: DraftStatus;
   label: DraftLabel;
   active: boolean;
@@ -619,8 +766,9 @@ export interface DraftView extends DraftSummary {
   /** Set when the draft is compared with an active version that isn't itself. */
   comparison: { against: string; sourceChanges: string[]; removedSections: { id: SectionId; title: string }[] } | null;
   answer: {
+    /** "In short"; empty for role instructions. */
     summary: DraftParagraph[];
-    sections: { id: SectionId; title: string; paragraphs: DraftParagraph[] }[];
+    sections: { id: DraftSectionId; title: string; paragraphs: DraftParagraph[] }[];
   };
   warnings: DraftWarning[];
   /** What the rules engine found when the draft was generated. */
@@ -645,8 +793,80 @@ export interface DraftView extends DraftSummary {
   /** The part of markdown that Contexta wrote without AI. */
   rulesEngine: string;
   permissions: DraftPermissions;
+  /** The data notice for Fix and Update (provider and model), when the acting person may do either with AI. */
+  notice?: DataNotice;
+  /** A run is running for the product: nothing can be fixed or updated until it ends. */
+  running?: boolean;
+  /** A fix or an update of this draft, running or ended without saving. */
+  run?: AIRun;
+  /** Oldest first. */
+  revisions: DraftRevision[];
   identity: 'simulated';
   identityNote: string;
+  /** Role instructions: the main context and sections they were built from. */
+  roleInputs?: {
+    mainContext: { draft: string; contentHash: string; sourceFingerprint: string; promptVersion: string };
+    mainContextSections: { id: DraftSectionId; title: string; hash: string }[];
+    roleFingerprint: string;
+    readingFingerprint?: string;
+    dependencyFingerprint: string;
+  };
+  /** Role instructions: the active main context's own freshness. */
+  mainContextFreshness?: Freshness;
+  /** Role instructions: what they are and who approves them. */
+  roleNote?: string;
+}
+
+// Role instructions (docs/05-one-draft-teams-role-scope.md, sections 4 and 5)
+
+/** What people see for one role's instructions. */
+export type RoleStatus = 'none' | 'no_context' | 'new_main_context' | 'waiting_for_approval' | 'approved_current' | 'approved_outdated';
+
+/** One role on the Role instructions page. */
+export interface RoleInstructionsRow {
+  role: string;
+  name: string;
+  custom: boolean;
+  /** Empty for a custom role saved before teams existed. */
+  team: Team | '';
+  status: RoleStatus;
+  hasContext: boolean;
+  /** The role's draft for the active main context, at revision. */
+  draft?: string;
+  revision?: number;
+  /** The newest approved instructions, and the main context they were built from. */
+  approved?: string;
+  builtFrom?: string;
+  /** Who approves the role's instructions: its team's supervisor. */
+  approver?: string;
+  canApprove: boolean;
+  /** Shown with Generate when the active main context has no draft for the role. */
+  notice?: string;
+  generate: GenerateStatus;
+  /** What the export is, or why the role gets the rules-engine view. */
+  note: string;
+  contextItems: number;
+  /** Items the role reads from other roles, sent as summaries. */
+  reading: number;
+  dependencies: number;
+  /** The export's file name. */
+  file: string;
+}
+
+export interface RoleInstructionsView {
+  productId: string;
+  /** The active main context; null while none is approved. */
+  mainContext: { draft: string; approvedAt: string; freshness: Freshness } | null;
+  ai: AIStatus;
+  /** A run is running for the product. */
+  running: boolean;
+  /** The latest role-instructions run of a role you are shown, unless it is done. */
+  run?: AIRun;
+  /** Only the roles you are shown. */
+  roles: RoleInstructionsRow[];
+  identity: 'simulated';
+  /** Says that the list isn't access control without sign-in. */
+  visibility: string;
 }
 
 export interface ActivityEvent {
@@ -660,6 +880,8 @@ export interface ActivityEvent {
   feature?: FeatureRef;
   /** The AI-written draft the event is about, e.g. MCD-004. */
   draftId?: string;
+  /** The role whose instructions the event is about. */
+  role?: string;
   summary: string;
 }
 
@@ -671,6 +893,7 @@ export interface OverviewCounts {
   pendingReview: number;
   changesRequested: number;
   awaitingMerge: number;
+  awaitingMergeProduct: number;
   openFeatures: number;
   rejected: number;
   staleLinks: number;
@@ -694,6 +917,8 @@ export interface Overview {
 
 export interface MergeResult {
   merged: ContributionSummary[];
+  /** Contributions awaiting merge that belong to the other supervisor's group. */
+  leftAlone: ContributionSummary[];
   mainContextRevision: number;
 }
 
@@ -756,6 +981,18 @@ export interface ImportResult {
 
 export type FeatureStatus = 'open' | 'merged' | 'closed';
 
+/** A product feature may change any context; a technical feature never changes product context. */
+export type FeatureKind = 'product' | 'technical';
+
+/** One confirmation a feature's merge needs ("PM ✓ · EM: waiting"). */
+export interface FeatureConfirmation {
+  as: 'product_manager' | 'engineering_manager';
+  asLabel: string;
+  person?: ActorRef;
+  confirmed: boolean;
+  at?: string;
+}
+
 export interface FeatureRef {
   id: string;
   name: string;
@@ -766,7 +1003,10 @@ export interface FeatureSummary {
   id: string;
   name: string;
   description: string;
+  kind: FeatureKind;
   status: FeatureStatus;
+  /** Open: the confirmations its merge needs. Merged: those that merged it. */
+  confirmations: FeatureConfirmation[];
   createdBy: ActorRef;
   createdAt: string;
   updatedAt: string;
@@ -791,6 +1031,8 @@ export interface FeatureSummary {
   conflicts: number;
   platforms: Platform[];
   contributors: ActorRef[];
+  /** canMerge: may confirm the merge now; mergesNow: that confirmation is the last one needed. */
+  permissions: { canContribute: boolean; canMerge: boolean; mergesNow: boolean; canClose: boolean; canChangeKind: boolean };
 }
 
 /** One item a feature changes, compared with main. */
@@ -820,7 +1062,6 @@ export interface FeatureDetail extends FeatureSummary {
   context?: MainContext;
   mergeBlockers: string[];
   activity: ActivityEvent[];
-  permissions: { canContribute: boolean; canMerge: boolean; canClose: boolean };
 }
 
 export interface RelationRef {
@@ -883,6 +1124,8 @@ export interface RoleGuide {
   /** The role has no guide of its own and uses the general guide. */
   fallback: boolean;
   categories: Category[];
+  /** Categories of other roles' context this role reads, as summaries. */
+  reads: Category[];
   start: string[];
 }
 

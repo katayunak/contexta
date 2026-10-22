@@ -143,12 +143,18 @@ func instructionsInput(t *testing.T, role string) guide.InstructionsInput {
 		Role:       def,
 		PersonName: "Daniel Okafor",
 		Categories: guides,
-		Items: []domain.Item{
-			{ID: "BR-002", Title: "Duplicate | payment window", Category: domain.CategoryBusinessRule, Capability: "payments"},
-			{ID: "API-002", Title: "Submit payment", Category: domain.CategoryAPIContract, Capability: "payments", Platforms: []domain.Platform{domain.PlatformBackend}},
-			{ID: "DATA-001", Title: "Payment", Category: domain.CategoryDataModel},
-		},
+		Items:      items,
+		// R and N of the backend developer: its API contract and data
+		// model, and the business rule it reads.
+		Linked: []domain.Item{items[1], items[2], items[0]},
 	}
+}
+
+var items = []domain.Item{
+	{ID: "BR-002", Title: "Duplicate payment window", Summary: "A second payment within 10 minutes needs confirmation.", Category: domain.CategoryBusinessRule, Capability: "payments"},
+	{ID: "API-002", Title: "Submit payment", Summary: "Submits one payment to the provider.", Category: domain.CategoryAPIContract, Capability: "payments", Platforms: []domain.Platform{domain.PlatformBackend}},
+	{ID: "DATA-001", Title: "Payment", Summary: "A payment and its states.", Category: domain.CategoryDataModel},
+	{ID: "DES-001", Title: "Checkout screen", Summary: "DESIGN-SUMMARY-TEXT", Category: domain.CategoryUXDesign},
 }
 
 func TestAgentInstructionsAreBuiltFromData(t *testing.T) {
@@ -166,10 +172,12 @@ func TestAgentInstructionsAreBuiltFromData(t *testing.T) {
 		// The role's categories, in priority order, with their questions.
 		"### 1. API contract (`api_contract`)", "Which errors can it return, with status codes and error codes?",
 		"### 4. Third-party integration (`integration`)",
-		// The approved items to link to, with platforms, and table cells kept intact.
-		"| API-002 | Submit payment | `api_contract` | payments | backend |",
-		"| BR-002 | Duplicate \\| payment window | `business_rule` | payments | shared |",
-		"| DATA-001 | Payment | `data_model` | whole product | shared |",
+		// The items the role links to, with their summaries; every other item on one line.
+		"### Link your items to these",
+		"- **API-002** Submit payment (`api_contract`, payments, backend): Submits one payment to the provider.",
+		"- **DATA-001** Payment (`data_model`, whole product, shared): A payment and its states.",
+		"- **BR-002** Duplicate payment window (`business_rule`, payments, shared): A second payment within 10 minutes needs confirmation.",
+		"### Every other approved item\n\n- DES-001 Checkout screen\n",
 		// The rules.
 		"One rule, endpoint, screen, decision or scenario per file", "Never invent values", "open question",
 		"stable, lowercase key",
@@ -181,6 +189,9 @@ func TestAgentInstructionsAreBuiltFromData(t *testing.T) {
 	}
 	if strings.Index(text, "### 1. API contract") > strings.Index(text, "### 2. Data model") {
 		t.Fatal("categories follow the role's priority order")
+	}
+	if strings.Contains(text, "DESIGN-SUMMARY-TEXT") {
+		t.Fatal("items the role neither writes nor reads are listed by ID and title only")
 	}
 	if guide.Instructions(in) != text {
 		t.Fatal("the same data always gives the same instructions")
@@ -211,11 +222,35 @@ func TestAgentInstructionsExampleCanBeImported(t *testing.T) {
 
 func TestAgentInstructionsWithoutApprovedItems(t *testing.T) {
 	in := instructionsInput(t, "qa-engineer")
-	in.Items, in.PersonName, in.Product.Capabilities = nil, "", nil
+	in.Items, in.Linked, in.PersonName, in.Product.Capabilities = nil, nil, "", nil
 	text := guide.Instructions(in)
 	for _, want := range []string{"a QA Engineer on Bill", "Bill has no approved items yet", "The product has no capabilities yet"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the instructions should contain %q", want)
 		}
+	}
+}
+
+func TestAgentInstructionsWithNothingToLinkTo(t *testing.T) {
+	in := instructionsInput(t, "designer")
+	in.Linked = nil
+	text := guide.Instructions(in)
+	if !strings.Contains(text, "None yet: no approved item is in this role's categories or what it reads.") || !strings.Contains(text, "- DES-001 Checkout screen") {
+		t.Fatalf("every approved item is still listed on one line:\n%s", text[strings.Index(text, "## Approved items"):])
+	}
+}
+
+func TestBaseRoleGuidesSayWhatEachRoleReads(t *testing.T) {
+	g, err := guide.Base()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range append(guide.TemplateRoles(), domain.GeneralRole) {
+		if rg, _ := g.Role(role); len(rg.Reads) == 0 {
+			t.Errorf("%s reads nothing in the base guide", role)
+		}
+	}
+	if rg, _ := g.Role("backend-developer"); rg.Reads[0] != domain.CategoryBusinessRule {
+		t.Errorf("the backend developer reads business rules first: %v", rg.Reads)
 	}
 }

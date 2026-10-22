@@ -54,11 +54,11 @@ func TestExportsNeedAProductMember(t *testing.T) {
 	svc := backendOnlyBill(t)
 	_, err := svc.ExportMainContext(ctx, "", "bill", "")
 	requireErr(t, err, domain.ErrUnauthenticated)
-	_, err = svc.ExportRoleView(ctx, "noah", "bill", "backend-developer")
+	_, err = svc.ExportRole(ctx, "noah", "bill", "backend-developer", "")
 	requireErr(t, err, domain.ErrForbidden)
 	_, err = svc.ExportManifest(ctx, "noah", "bill")
 	requireErr(t, err, domain.ErrForbidden)
-	_, err = svc.ExportRoleView(ctx, "lena", "bill", "astronaut")
+	_, err = svc.ExportRole(ctx, "lena", "bill", "astronaut", "")
 	requireErr(t, err, domain.ErrNotFound)
 	_, err = svc.ExportMainContext(ctx, "lena", "bill", "MCD-001")
 	requireErr(t, err, domain.ErrNotFound) // no AI drafts exist yet
@@ -79,7 +79,9 @@ func TestExportsContainOnlyMergedContext(t *testing.T) {
 	if mc.Name != "bill-main-context.md" || !strings.HasPrefix(mc.ContentType, "text/markdown") {
 		t.Fatalf("main context file: %s %s", mc.Name, mc.ContentType)
 	}
-	role, err := svc.ExportRoleView(ctx, "lena", "bill", "backend-developer")
+	_, err = svc.ExportRole(ctx, "lena", "bill", "backend-developer", "")
+	requireErr(t, err, domain.ErrForbidden) // a designer isn't shown the backend developer's instructions
+	role, err := svc.ExportRole(ctx, "daniel", "bill", "backend-developer", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,45 +102,71 @@ func TestExportsContainOnlyMergedContext(t *testing.T) {
 	}
 }
 
-func TestManifestListsEveryRoleAsNotApproved(t *testing.T) {
+func TestManifestListsTheRolesYouAreShownAsNotApproved(t *testing.T) {
 	svc := backendOnlyBill(t)
-	f, err := svc.ExportManifest(ctx, "daniel", "bill")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.Name != "bill-contexta-manifest.json" || !strings.HasPrefix(f.ContentType, "application/json") {
-		t.Fatalf("manifest file: %s %s", f.Name, f.ContentType)
-	}
-	var m struct {
-		Identity  string `json:"identity"`
-		Documents []struct {
-			Kind       string  `json:"kind"`
-			Role       string  `json:"role"`
-			Status     string  `json:"status"`
-			Source     string  `json:"source"`
-			Active     *string `json:"active"`
-			HasContext *bool   `json:"has_context"`
-		} `json:"documents"`
-	}
-	if err := json.Unmarshal(f.Data, &m); err != nil {
-		t.Fatal(err)
-	}
 	p, err := svc.GetProduct(ctx, "bill")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Identity != "simulated" || len(m.Documents) != 1+len(p.Roles) || m.Documents[0].Kind != "main_context" {
-		t.Fatalf("manifest: %+v", m)
+	team := map[string]domain.Team{}
+	for _, r := range p.Roles {
+		team[r.ID] = r.Team
 	}
-	for _, d := range m.Documents {
-		if d.Status != "none" || d.Source != "rules-engine" || d.Active != nil {
-			t.Fatalf("nothing is approved yet: %+v", d)
+	for _, tc := range []struct {
+		actor string
+		want  func(role string) bool
+	}{
+		{"marcus", func(role string) bool { return team[role] == domain.TeamTech }},  // the EM: every tech-team role
+		{"maya", func(role string) bool { return team[role] == domain.TeamProduct }}, // the PM: every product-team role
+		{"daniel", func(role string) bool { return role == "backend-developer" }},    // a member: their own
+	} {
+		f, err := svc.ExportManifest(ctx, tc.actor, "bill")
+		if err != nil {
+			t.Fatal(err)
 		}
-		if d.Role == "backend-developer" && (d.HasContext == nil || !*d.HasContext) {
-			t.Fatalf("the backend developer has context: %+v", d)
+		if f.Name != "bill-contexta-manifest.json" || !strings.HasPrefix(f.ContentType, "application/json") {
+			t.Fatalf("manifest file: %s %s", f.Name, f.ContentType)
 		}
-		if d.Role == "designer" && (d.HasContext == nil || *d.HasContext) {
-			t.Fatalf("the designer has none: %+v", d)
+		var m struct {
+			Identity  string `json:"identity"`
+			Documents []struct {
+				Kind       string  `json:"kind"`
+				Role       string  `json:"role"`
+				Status     string  `json:"status"`
+				Source     string  `json:"source"`
+				Active     *string `json:"active"`
+				HasContext *bool   `json:"has_context"`
+			} `json:"documents"`
+		}
+		if err := json.Unmarshal(f.Data, &m); err != nil {
+			t.Fatal(err)
+		}
+		wantRoles := 0
+		for _, r := range p.Roles {
+			if tc.want(r.ID) {
+				wantRoles++
+			}
+		}
+		if m.Identity != "simulated" || len(m.Documents) != 1+wantRoles || m.Documents[0].Kind != "main_context" {
+			t.Fatalf("%s's manifest: %+v", tc.actor, m)
+		}
+		for _, d := range m.Documents[1:] {
+			if !tc.want(d.Role) {
+				t.Fatalf("%s isn't shown %s's instructions: %+v", tc.actor, d.Role, m.Documents)
+			}
+			status := "none"
+			if d.HasContext != nil && !*d.HasContext {
+				status = "no_context" // a role without approved context gets no role instructions
+			}
+			if d.Status != status || d.Source != "rules-engine" || d.Active != nil {
+				t.Fatalf("nothing is approved yet: %+v", d)
+			}
+			if d.Role == "backend-developer" && (d.HasContext == nil || !*d.HasContext) {
+				t.Fatalf("the backend developer has context: %+v", d)
+			}
+			if d.Role == "designer" && (d.HasContext == nil || *d.HasContext) {
+				t.Fatalf("the designer has none: %+v", d)
+			}
 		}
 	}
 }

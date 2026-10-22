@@ -84,9 +84,10 @@ func testRequest() ai.Request {
 	return ai.Request{Task: "test", System: "Be precise.", Prompt: "Describe BR-001.", Schema: json.RawMessage(`{"type":"object"}`)}
 }
 
+// runner is a runner that doesn't wait before retries.
 func runner(p ai.Provider) *ai.Runner {
 	r := ai.NewRunner(p, 5*time.Second)
-	r.RetryDelay = 0
+	r.Sleep = func(ctx context.Context, d time.Duration) bool { return ctx.Err() == nil }
 	return r
 }
 
@@ -95,7 +96,7 @@ func TestGeminiSendsTheCompleteRequestAndReadsTheAnswer(t *testing.T) {
 	if info := g.Info(); info.Provider != "gemini" || info.Model != "gemini-test" {
 		t.Fatalf("info: %+v", info)
 	}
-	res, err := runner(g).Generate(context.Background(), testRequest())
+	res, err := runner(g).Generate(context.Background(), testRequest(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,14 +172,15 @@ func TestGeminiErrorKinds(t *testing.T) {
 		{"model not found", geminiError(404, `{"error":{"code":404,"message":"models/x is not found","status":"NOT_FOUND"}}`), ai.KindMisconfigured, 0, 1},
 		{"per-minute quota", geminiError(429, `{"error":{"code":429,"message":"`+providerText+`","status":"RESOURCE_EXHAUSTED","details":[
 			{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests","quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]},
-			{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"17s"}]}}`), ai.KindRateLimited, 17 * time.Second, 1},
+			{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"17s"}]}}`), ai.KindRateLimited, 17 * time.Second, 4},
 		{"daily quota", geminiError(429, `{"error":{"code":429,"message":"`+providerText+`","status":"RESOURCE_EXHAUSTED","details":[
 			{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]},
 			{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"3600s"}]}}`), ai.KindQuotaExhausted, 0, 1},
-		{"429 with Retry-After", geminiError(429, `not json`, "Retry-After", "30"), ai.KindRateLimited, 30 * time.Second, 1},
-		{"unavailable", geminiError(503, `{"error":{"code":503,"status":"UNAVAILABLE"}}`), ai.KindUnavailable, 0, 2},
-		{"internal", geminiError(500, `{"error":{"code":500,"status":"INTERNAL"}}`), ai.KindUnavailable, 0, 2},
-		{"gateway timeout", geminiError(504, ``), ai.KindUnavailable, 0, 2},
+		{"429 with Retry-After", geminiError(429, `not json`, "Retry-After", "30"), ai.KindRateLimited, 30 * time.Second, 4},
+		{"429 waiting too long", geminiError(429, `not json`, "Retry-After", "300"), ai.KindRateLimited, 300 * time.Second, 1},
+		{"unavailable", geminiError(503, `{"error":{"code":503,"status":"UNAVAILABLE"}}`), ai.KindUnavailable, 0, 4},
+		{"internal", geminiError(500, `{"error":{"code":500,"status":"INTERNAL"}}`), ai.KindUnavailable, 0, 4},
+		{"gateway timeout", geminiError(504, ``), ai.KindUnavailable, 0, 4},
 		{"prompt blocked", func(w http.ResponseWriter, _ map[string]any) {
 			w.Write([]byte(`{"promptFeedback":{"blockReason":"SAFETY"}}`))
 		}, ai.KindBlocked, 0, 1},
@@ -196,7 +198,7 @@ func TestGeminiErrorKinds(t *testing.T) {
 				calls++
 				tc.respond(w, body)
 			})
-			_, err := runner(g).Generate(context.Background(), testRequest())
+			_, err := runner(g).Generate(context.Background(), testRequest(), nil)
 			var e *ai.Error
 			if !errors.As(err, &e) || e.Kind != tc.kind {
 				t.Fatalf("expected %s, got %v", tc.kind, err)
@@ -205,7 +207,7 @@ func TestGeminiErrorKinds(t *testing.T) {
 				t.Fatalf("retry after: want %s, got %s", tc.retryAfter, e.RetryAfter)
 			}
 			if calls != tc.calls {
-				t.Fatalf("only unavailable is retried, once: %d calls", calls)
+				t.Fatalf("only unavailable and short rate limits are retried, three times: %d calls", calls)
 			}
 			for _, leak := range []string{testKey, "internal-detail-xyz", "API key not valid", "http://", "location is not supported"} {
 				if strings.Contains(e.Message, leak) || strings.Contains(strings.Join(e.Checks, " "), leak) {
@@ -224,7 +226,7 @@ func TestGeminiNetworkErrorsAreUnavailableWithoutTheURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = runner(g).Generate(context.Background(), testRequest())
+	_, err = runner(g).Generate(context.Background(), testRequest(), nil)
 	var e *ai.Error
 	if !errors.As(err, &e) || e.Kind != ai.KindUnavailable {
 		t.Fatalf("expected unavailable, got %v", err)
@@ -237,7 +239,7 @@ func TestGeminiNetworkErrorsAreUnavailableWithoutTheURL(t *testing.T) {
 func TestGeminiReadsLimitsOnce(t *testing.T) {
 	g, gs := newGemini(t, answerWith(`{}`, "STOP"))
 	for range 2 {
-		if _, err := runner(g).Generate(context.Background(), testRequest()); err != nil {
+		if _, err := runner(g).Generate(context.Background(), testRequest(), nil); err != nil {
 			t.Fatal(err)
 		}
 	}

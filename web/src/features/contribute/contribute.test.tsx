@@ -171,7 +171,7 @@ describe('my work', () => {
 
     const waiting = await screen.findByRole('region', { name: 'Approved, awaiting merge (1)' });
     expect(within(waiting).getByRole('link', { name: /CTR-010/ })).toHaveAttribute('href', '/p/bill/reviews/CTR-010');
-    expect(within(waiting).getByText(/Marcus Lee merges them into main/)).toBeInTheDocument();
+    expect(within(waiting).getByText(/Their group's supervisor merges them into main \(the Product Manager for product context, the Engineering Manager for the rest\)/)).toBeInTheDocument();
     const merged = screen.getByRole('region', { name: 'Merged or rejected (1)' });
     expect(within(merged).getByText('Merged')).toBeInTheDocument();
     expect(within(merged).getByText(/merged by Marcus Lee/)).toBeInTheDocument();
@@ -195,6 +195,19 @@ describe('my work', () => {
       'href',
       '/p/bill/supervisor',
     );
+  });
+
+  it("points each supervisor only to their own group's contributions", async () => {
+    mockApi({
+      ...baseRoutes(),
+      // One product contribution for the PM, none for the EM.
+      'GET /api/products': { products: productSummaries.map((p) => (p.id === 'bill' ? { ...p, awaitingMerge: 1, awaitingMergeProduct: 1 } : p)) },
+      'GET /api/products/bill/contributions': { contributions: [] },
+    });
+    renderApp('/p/bill/contribute', 'marcus-lee');
+    await screen.findByRole('heading', { level: 1, name: 'My work' });
+    expect(screen.queryByRole('region', { name: 'Assigned to you' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: 'Bill sections' })).queryByLabelText(/awaiting your merge/)).not.toBeInTheDocument();
   });
 });
 

@@ -35,10 +35,11 @@
   font-weight: 600;
 }
 
-.roleSelect {
-  width: auto;
-  min-width: 180px;
-  max-width: 100%;
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
 }
 
 .status {

@@ -100,10 +100,10 @@ The replay test gives a first answer within weeks; bug counts take months to mov
 
 ## Built to be trusted
 
-- **AI drafts, people approve.** AI never changes a decision, and every paragraph it writes names its sources. Contexta checks each answer and warns when the AI takes a side in a contradiction or states something its sources don't. Nothing counts until people approve it.
+- **AI drafts, people approve.** AI never changes a decision, and every paragraph it writes names its sources. Contexta checks each answer and warns when the AI takes a side in a contradiction or states something its sources don't. The main context counts only once people approve it, and everything else AI writes is built from it and says so.
 - **Out of date is labelled out of date.** When the knowledge behind the main context changes, Contexta says so and why. It never presents an old version as current.
 - **Your data stays under control.** AI is optional and off by default, and Contexta works fully without it. When it is on, only approved product knowledge is sent: never people's names or emails, drafts or reviews. Free AI plans may let the provider use what you send, so confidential products need a paid plan your company has approved.
-- **Predictable AI costs.** AI runs only when a lead clicks **Generate**, never in the background.
+- **Predictable AI costs.** AI runs only when someone clicks **Generate**, **Fix** or **Update**: a lead for the main context, a role's member or its team lead for that role's instructions. It never runs on its own because knowledge changed.
 - **No lock-in.** Knowledge is stored as plain text files. Contexta uses Google Gemini today and is built so other AI providers can be added.
 
 ## How it fits with the tools you already use
@@ -118,7 +118,7 @@ Contexta doesn't replace your tools. It feeds them.
 
 ## Where we are today
 
-- **A working prototype** with two demo products, Bill and Rewards. Everything described above works today.
+- **A working prototype** with a demo product, Bill, and Contexta's own product context, waiting for review in Contexta itself. Everything described above works today.
 - **AI writing** works with Google Gemini, or in a demo mode that needs no AI account.
 - **Not ready for a whole team yet.** There is no sign-in: you pick who you are "acting as", which is fine for a demo but means approvals can't be verified. Sign-in and secure hosting come before any team pilot.
 
@@ -130,7 +130,7 @@ Where this is heading: a decision made in the morning reaches every person and e
 
 **Next**
 
-- **AI instructions for each role.** Short, focused instructions for each role's AI assistant (backend, iOS, QA and so on), written by AI from the approved main context and approved by the engineering lead and a second person. Already designed.
+- **AI instructions for each role.** Short, focused instructions for each role's AI assistant (backend, iOS, QA and so on), written by AI from the approved main context when the role asks, and approved by the team's lead: the Product Manager for the product team, the Engineering Manager for the tech team. When a part isn't right, the lead selects it and the AI fixes only that part. Being built.
 - **Ready for team use.** Sign-in, secure hosting and an approved AI plan, so a whole team can work in Contexta together.
 
 **Planned**

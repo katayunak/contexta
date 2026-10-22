@@ -62,7 +62,7 @@ func TestAIIsOffByDefaultEvenWithAKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.AIProvider != config.AIOff || cfg.GeminiAPIKey != "" || cfg.AITimeout != 120*time.Second {
+	if cfg.AIProvider != config.AIOff || cfg.GeminiAPIKey != "" || cfg.AITimeout != 300*time.Second {
 		t.Fatalf("a key alone does not turn AI on: %+v", cfg)
 	}
 }

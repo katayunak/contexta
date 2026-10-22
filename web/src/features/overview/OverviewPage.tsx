@@ -52,7 +52,7 @@ export function OverviewPage() {
         />
       )}
       <div className={styles.columns}>
-        <MainContextPanel mainContext={data.mainContext} />
+        <MainContextPanel mainContext={data.mainContext} onChanged={refresh} />
         <div className={styles.aside}>
           <BriefCard
             onSaved={() => {

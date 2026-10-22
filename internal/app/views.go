@@ -169,6 +169,9 @@ type ReviewView struct {
 	Decision domain.ReviewDecision `json:"decision"`
 	Feedback string                `json:"feedback,omitempty"`
 	At       time.Time             `json:"at"`
+	// ByAuthor marks the Product Manager's decision on their own product
+	// context: "approved by its author, the Product Manager".
+	ByAuthor bool `json:"byAuthor,omitempty"`
 }
 
 type PullRequestView struct {
@@ -203,7 +206,12 @@ type ContributionSummary struct {
 	DecidedBy        *ActorRef                 `json:"decidedBy,omitempty"`
 	MergedAt         *time.Time                `json:"mergedAt,omitempty"`
 	MergedBy         *ActorRef                 `json:"mergedBy,omitempty"`
-	MergeConflict    string                    `json:"mergeConflict,omitempty"` // why an approved contribution cannot be merged into main now
+	// Merger is who merges the contribution into main or sends it back: the
+	// Product Manager for product-group context, the Engineering Manager
+	// otherwise. Set while a contribution to main is pending review or
+	// awaits merge.
+	Merger        *ActorRef `json:"merger,omitempty"`
+	MergeConflict string    `json:"mergeConflict,omitempty"` // why an approved contribution cannot be merged into main now
 	// UndecidedRelations counts relationships found in the contribution that
 	// wait for the Product Manager or the supervisor; it cannot be merged until they are decided.
 	UndecidedRelations int              `json:"undecidedRelations"`
@@ -231,17 +239,22 @@ type ContributionPermissions struct {
 
 type ContributionDetail struct {
 	ContributionSummary
-	RequestedReviewerID   string                  `json:"requestedReviewerId,omitempty"`
-	Item                  ItemFields              `json:"item"`
-	BaseItem              *ItemFields             `json:"baseItem,omitempty"`
-	CurrentVersion        int                     `json:"currentVersion"` // official version today; differs from baseVersion when outdated
-	Outdated              bool                    `json:"outdated"`
-	Reviews               []ReviewView            `json:"reviews"`
-	FactChanges           []FactChangeView        `json:"factChanges"`
-	ReviewerPreview       *ActorRef               `json:"reviewerPreview,omitempty"`
-	ReviewerPreviewReason string                  `json:"reviewerPreviewReason,omitempty"`
-	RelationProposals     []RelationProposalView  `json:"relationProposals"`
-	Permissions           ContributionPermissions `json:"permissions"`
+	RequestedReviewerID   string                 `json:"requestedReviewerId,omitempty"`
+	Item                  ItemFields             `json:"item"`
+	BaseItem              *ItemFields            `json:"baseItem,omitempty"`
+	CurrentVersion        int                    `json:"currentVersion"` // official version today; differs from baseVersion when outdated
+	Outdated              bool                   `json:"outdated"`
+	Reviews               []ReviewView           `json:"reviews"`
+	FactChanges           []FactChangeView       `json:"factChanges"`
+	ReviewerPreview       *ActorRef              `json:"reviewerPreview,omitempty"`
+	ReviewerPreviewReason string                 `json:"reviewerPreviewReason,omitempty"`
+	RelationProposals     []RelationProposalView `json:"relationProposals"`
+	// ReviewerCandidates are the members the review may be reassigned to,
+	// when the acting person may reassign it: never the contributor or the
+	// current reviewer, and for product context only the Product Manager or
+	// a product-team member.
+	ReviewerCandidates []ActorRef              `json:"reviewerCandidates"`
+	Permissions        ContributionPermissions `json:"permissions"`
 }
 
 type ActivityView struct {
@@ -254,6 +267,7 @@ type ActivityView struct {
 	ContributionID string              `json:"contributionId,omitempty"`
 	Feature        *FeatureRef         `json:"feature,omitempty"`
 	DraftID        string              `json:"draftId,omitempty"`
+	Role           string              `json:"role,omitempty"`
 	Summary        string              `json:"summary"`
 }
 
@@ -447,6 +461,12 @@ func (v views) contributionSummary(ct domain.Contribution) ContributionSummary {
 		m := v.person(ct.MergedBy)
 		s.MergedAt, s.MergedBy = ct.MergedAt, &m
 	}
+	if (ct.Status == domain.StatusAwaitingMerge || ct.Status == domain.StatusPendingReview) && ct.Feature == "" {
+		p := v.snap.product
+		m := v.person(p.GroupSupervisor(ct.RoutingCategory()))
+		m.RoleName = p.GroupSupervisorTitle(ct.RoutingCategory())
+		s.Merger = &m
+	}
 	if ct.Status == domain.StatusAwaitingMerge && ct.Feature == "" {
 		s.MergeConflict = mergeConflict(v.snap, ct)
 	}
@@ -470,6 +490,7 @@ func (v views) activity(e domain.ActivityEvent) ActivityView {
 		ContributionID: e.ContributionID,
 		Feature:        v.featureRef(e.FeatureID),
 		DraftID:        e.DraftID,
+		Role:           e.Role,
 		Summary:        e.Summary,
 	}
 	if it, ok := v.snap.catalog.Item(e.ItemID); ok {

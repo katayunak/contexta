@@ -4,15 +4,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"contexta/internal/app"
 	"contexta/internal/domain"
 )
-
-// generationGrace is added to the generation timeout for the size check's
-// bookkeeping and writing the response.
-const generationGrace = 30 * time.Second
 
 func actor(r *http.Request) string {
 	return strings.TrimSpace(r.Header.Get(ActorHeader))
@@ -73,6 +68,15 @@ func (h *handler) setLeadership(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, product, err)
 }
 
+func (h *handler) setLocalOnly(w http.ResponseWriter, r *http.Request) {
+	var in app.LocalOnlyInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	product, err := h.svc.SetLocalOnly(r.Context(), actor(r), r.PathValue("product"), in)
+	h.respond(w, r, http.StatusOK, product, err)
+}
+
 func (h *handler) createRole(w http.ResponseWriter, r *http.Request) {
 	var in app.RoleInput
 	if !h.decode(w, r, &in) {
@@ -80,6 +84,16 @@ func (h *handler) createRole(w http.ResponseWriter, r *http.Request) {
 	}
 	product, err := h.svc.CreateRole(r.Context(), actor(r), r.PathValue("product"), in)
 	h.respond(w, r, http.StatusCreated, product, err)
+}
+
+// setRoleTeam picks the team of a custom role saved without one.
+func (h *handler) setRoleTeam(w http.ResponseWriter, r *http.Request) {
+	var in app.RoleTeamInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	product, err := h.svc.SetRoleTeam(r.Context(), actor(r), r.PathValue("product"), r.PathValue("role"), in)
+	h.respond(w, r, http.StatusOK, product, err)
 }
 
 func (h *handler) addCapability(w http.ResponseWriter, r *http.Request) {
@@ -119,18 +133,74 @@ func (h *handler) mainContext(w http.ResponseWriter, r *http.Request) {
 
 // AI-written documents
 
-// generateMainContext runs one generation synchronously. The server's read
-// and write deadlines are extended for this request only, so a generation
-// may take up to CONTEXTA_AI_TIMEOUT; closing the page cancels it.
-func (h *handler) generateMainContext(w http.ResponseWriter, r *http.Request) {
-	if t := h.svc.GenerationTimeout(); t > 0 {
-		deadline := time.Now().Add(t + generationGrace)
-		rc := http.NewResponseController(w)
-		_ = rc.SetReadDeadline(deadline) // not supported by test recorders
-		_ = rc.SetWriteDeadline(deadline)
+// The generating routes check the request and answer 202 with the run
+// that calls the provider (docs/05 section 13); the run's outcome carries
+// any AI error. Location points to the product's run.
+
+func (h *handler) startedRun(w http.ResponseWriter, r *http.Request, run app.RunView, err error) {
+	if err != nil {
+		h.writeError(w, r, err)
+		return
 	}
-	d, err := h.svc.GenerateMainContext(r.Context(), actor(r), r.PathValue("product"))
-	h.respond(w, r, http.StatusCreated, d, err)
+	w.Header().Set("Location", "/api/products/"+r.PathValue("product")+"/ai-run")
+	writeJSON(w, http.StatusAccepted, run)
+}
+
+func (h *handler) generateMainContext(w http.ResponseWriter, r *http.Request) {
+	run, err := h.svc.GenerateMainContext(r.Context(), actor(r), r.PathValue("product"))
+	h.startedRun(w, r, run, err)
+}
+
+func (h *handler) generateRoleInstructions(w http.ResponseWriter, r *http.Request) {
+	run, err := h.svc.GenerateRoleInstructions(r.Context(), actor(r), r.PathValue("product"), r.PathValue("role"))
+	h.startedRun(w, r, run, err)
+}
+
+// fixDraft fixes or removes the selected entries: removals alone answer
+// 200 with the next revision, fixes 202 with their run.
+func (h *handler) fixDraft(w http.ResponseWriter, r *http.Request) {
+	var in app.FixInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	res, err := h.svc.FixDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"), in)
+	switch {
+	case err != nil:
+		h.writeError(w, r, err)
+	case res.Run != nil:
+		h.startedRun(w, r, *res.Run, nil)
+	default:
+		writeJSON(w, http.StatusOK, res.Draft)
+	}
+}
+
+// updateDraft rewrites the changed sections of an outdated open
+// main-context draft. The body, {"revision": n}, is optional.
+func (h *handler) updateDraft(w http.ResponseWriter, r *http.Request) {
+	var in app.RevisionInput
+	if !h.decodeOptional(w, r, &in) {
+		return
+	}
+	run, err := h.svc.UpdateDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"), in)
+	h.startedRun(w, r, run, err)
+}
+
+// getRun answers {"run": …}, the product's running or latest run, null
+// when there was none.
+func (h *handler) getRun(w http.ResponseWriter, r *http.Request) {
+	run, err := h.svc.Run(r.Context(), actor(r), r.PathValue("product"))
+	h.respond(w, r, http.StatusOK, map[string]*app.RunView{"run": run}, err)
+}
+
+// cancelRun cancels the running run named in the body and answers once it
+// has stopped.
+func (h *handler) cancelRun(w http.ResponseWriter, r *http.Request) {
+	var in app.CancelRunInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	run, err := h.svc.CancelRun(r.Context(), actor(r), r.PathValue("product"), in)
+	h.respond(w, r, http.StatusOK, run, err)
 }
 
 func (h *handler) listDrafts(w http.ResponseWriter, r *http.Request) {
@@ -139,23 +209,35 @@ func (h *handler) listDrafts(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, map[string]any{"drafts": drafts}, err)
 }
 
+// draftNotice answers the data notice for fixing or updating a draft, with
+// the size of each request.
+func (h *handler) draftNotice(w http.ResponseWriter, r *http.Request) {
+	n, err := h.svc.DraftNotice(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"))
+	h.respond(w, r, http.StatusOK, n, err)
+}
+
 func (h *handler) getDraft(w http.ResponseWriter, r *http.Request) {
 	d, err := h.svc.Draft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"))
 	h.respond(w, r, http.StatusOK, d, err)
 }
 
+// approveDraft approves the draft's current revision. The body,
+// {"revision": n}, is optional; with it, a draft that changed since is
+// refused.
 func (h *handler) approveDraft(w http.ResponseWriter, r *http.Request) {
-	d, err := h.svc.ApproveDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"))
+	var in app.RevisionInput
+	if !h.decodeOptional(w, r, &in) {
+		return
+	}
+	d, err := h.svc.ApproveDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"), in)
 	h.respond(w, r, http.StatusOK, d, err)
 }
 
-func (h *handler) rejectDraft(w http.ResponseWriter, r *http.Request) {
-	var in app.RejectInput
-	if !h.decode(w, r, &in) {
-		return
-	}
-	d, err := h.svc.RejectDraft(r.Context(), actor(r), r.PathValue("product"), r.PathValue("draft"), in)
-	h.respond(w, r, http.StatusOK, d, err)
+// roleInstructions lists the instructions of the roles the acting person
+// is shown, each with its label.
+func (h *handler) roleInstructions(w http.ResponseWriter, r *http.Request) {
+	v, err := h.svc.RoleInstructions(r.Context(), actor(r), r.PathValue("product"))
+	h.respond(w, r, http.StatusOK, v, err)
 }
 
 func (h *handler) regenerateMainContext(w http.ResponseWriter, r *http.Request) {
@@ -385,14 +467,16 @@ func (h *handler) exportMainContext(w http.ResponseWriter, r *http.Request) {
 	h.writeFile(w, r, f, err)
 }
 
-// exportRoleView downloads one role's view, e.g. roles/backend-developer.md.
-func (h *handler) exportRoleView(w http.ResponseWriter, r *http.Request) {
+// exportRole downloads one role's instructions, e.g.
+// roles/backend-developer.md: the current role instructions or the
+// rules-engine role view; draft= asks for specific role instructions.
+func (h *handler) exportRole(w http.ResponseWriter, r *http.Request) {
 	role, ok := strings.CutSuffix(r.PathValue("file"), ".md")
 	if !ok || role == "" {
 		writeErrorBody(w, http.StatusNotFound, "not_found", "Role exports are Markdown files, e.g. roles/backend-developer.md.", nil)
 		return
 	}
-	f, err := h.svc.ExportRoleView(r.Context(), actor(r), r.PathValue("product"), role)
+	f, err := h.svc.ExportRole(r.Context(), actor(r), r.PathValue("product"), role, r.URL.Query().Get("draft"))
 	h.writeFile(w, r, f, err)
 }
 
@@ -404,7 +488,7 @@ func (h *handler) exportManifest(w http.ResponseWriter, r *http.Request) {
 // Feature branches
 
 func (h *handler) listFeatures(w http.ResponseWriter, r *http.Request) {
-	features, err := h.svc.ListFeatures(r.Context(), r.PathValue("product"))
+	features, err := h.svc.ListFeatures(r.Context(), actor(r), r.PathValue("product"))
 	h.respond(w, r, http.StatusOK, map[string]any{"features": features}, err)
 }
 
@@ -422,9 +506,25 @@ func (h *handler) getFeature(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, f, err)
 }
 
+func (h *handler) setFeatureKind(w http.ResponseWriter, r *http.Request) {
+	var in app.FeatureKindInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	f, err := h.svc.SetFeatureKind(r.Context(), actor(r), r.PathValue("product"), r.PathValue("feature"), in)
+	h.respond(w, r, http.StatusOK, f, err)
+}
+
+// mergeFeature records the acting supervisor's merge confirmation. The last
+// confirmation needed merges the feature (200); otherwise the feature is
+// returned with the confirmations still missing (202).
 func (h *handler) mergeFeature(w http.ResponseWriter, r *http.Request) {
 	f, err := h.svc.MergeFeature(r.Context(), actor(r), r.PathValue("product"), r.PathValue("feature"))
-	h.respond(w, r, http.StatusOK, f, err)
+	status := http.StatusOK
+	if err == nil && f.Status != domain.FeatureMerged {
+		status = http.StatusAccepted
+	}
+	h.respond(w, r, status, f, err)
 }
 
 func (h *handler) closeFeature(w http.ResponseWriter, r *http.Request) {

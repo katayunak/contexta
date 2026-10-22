@@ -35,14 +35,17 @@ type Product struct {
 	Name             string
 	Description      string
 	Brief            Brief
-	ProductManagerID string // owns product direction and reviews business context
-	SupervisorID     string // governs context and reviews technical context
-	SupervisorTitle  string // e.g. "Engineering Manager"
-	Roles            []RoleDef
-	Capabilities     []Capability
-	Team             []Membership
-	CreatedAt        time.Time
-	CreatedBy        string
+	ProductManagerID string // owns product direction; supervises the product team and approves and merges product context
+	SupervisorID     string // the Engineering Manager: supervises the tech team and approves and merges every other context
+	SupervisorTitle  string // the supervisor's display title, e.g. "Engineering Manager"
+	// LocalOnly keeps the product on this machine: it is never sent to an
+	// AI provider, and the server refuses to listen beyond loopback.
+	LocalOnly    bool
+	Roles        []RoleDef
+	Capabilities []Capability
+	Team         []Membership
+	CreatedAt    time.Time
+	CreatedBy    string
 }
 
 func (p Product) Member(personID string) (Membership, bool) {
@@ -96,6 +99,84 @@ func (p Product) IsLead(personID string) bool {
 	return p.IsProductManager(personID) || p.IsSupervisor(personID)
 }
 
+// HoldsTeamRole reports whether the person holds a role of the team.
+func (p Product) HoldsTeamRole(personID string, t Team) bool {
+	m, ok := p.Member(personID)
+	if !ok {
+		return false
+	}
+	for _, r := range m.Roles {
+		if p.RoleTeam(r) == t {
+			return true
+		}
+	}
+	return false
+}
+
+// RoleTeam is the team of one of the product's roles: the template's fixed
+// team for a template role, the team a lead picked for a custom role, and
+// TeamNone for a custom role saved before teams existed.
+func (p Product) RoleTeam(roleID string) Team {
+	r, ok := p.Role(roleID)
+	if !ok {
+		return TeamNone
+	}
+	if t := TemplateTeam(r.ID); !r.Custom && t != TeamNone {
+		return t
+	}
+	return r.Team
+}
+
+// TeamSupervisor is who supervises a team: the Product Manager the product
+// team, the Engineering Manager (the product's supervisor) the tech team.
+func (p Product) TeamSupervisor(t Team) string {
+	switch t {
+	case TeamProduct:
+		return p.ProductManagerID
+	case TeamTech:
+		return p.SupervisorID
+	}
+	return ""
+}
+
+// GroupSupervisor is who approves and merges context of a category's group:
+// the Product Manager for the product group, the Engineering Manager for
+// every other group. The Engineering Manager never approves or merges
+// product-group context.
+func (p Product) GroupSupervisor(c Category) string {
+	if c.IsProductGroup() {
+		return p.ProductManagerID
+	}
+	return p.SupervisorID
+}
+
+// GroupSupervisorTitle names the GroupSupervisor's position.
+func (p Product) GroupSupervisorTitle(c Category) string {
+	if c.IsProductGroup() {
+		return "Product Manager"
+	}
+	return p.SupervisorTitle
+}
+
+// SupervisesGroup reports whether the person approves and merges context of
+// the category's group.
+func (p Product) SupervisesGroup(personID string, c Category) bool {
+	return personID != "" && personID == p.GroupSupervisor(c)
+}
+
+// CanSeeRoleInstructions reports whether the person is shown a role's
+// instructions: the role's members and its team's supervisor (the Product
+// Manager for the product team, the Engineering Manager for the tech team).
+// Identities are simulated, so this decides what each person is shown; it
+// is not access control.
+func (p Product) CanSeeRoleInstructions(personID, roleID string) bool {
+	if p.HasRole(personID, roleID) {
+		return true
+	}
+	sup := p.TeamSupervisor(p.RoleTeam(roleID))
+	return sup != "" && personID == sup
+}
+
 // Validate checks the product definition and its governance invariants.
 func (p Product) Validate() error {
 	var errs ValidationError
@@ -128,6 +209,9 @@ func (p Product) Validate() error {
 		}
 		roleIDs[r.ID] = true
 		requireText(&errs, fmt.Sprintf("roles[%d].name", i), r.Name, 60)
+		if r.Team != TeamNone && !r.Team.Valid() {
+			errs.Add(fmt.Sprintf("roles[%d].team", i), "must be product or tech")
+		}
 	}
 	if !roleIDs[RoleProductManager] {
 		errs.Add("roles", "the Product Manager role is required")
@@ -174,6 +258,8 @@ func (p Product) Validate() error {
 		errs.Add("supervisorId", "the supervisor must be a different person from the Product Manager")
 	case !p.IsMember(p.SupervisorID):
 		errs.Add("supervisorId", "the supervisor must be a member of the product")
+	case !p.HasRole(p.SupervisorID, RoleEngineeringManager):
+		errs.Add("supervisorId", "the supervisor must be a member with the Engineering Manager role")
 	}
 	requireText(&errs, "supervisorTitle", p.SupervisorTitle, 60)
 	return errs.OrNil()

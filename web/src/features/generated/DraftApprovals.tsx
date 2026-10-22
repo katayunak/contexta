@@ -1,61 +1,54 @@
-import { CircleCheck, CircleDashed, CircleX, ShieldAlert } from 'lucide-react';
+import { CircleCheck, CircleDashed, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import { apiSend } from '../../api/client';
 import type { DraftView } from '../../api/types';
 import { useSubmit } from '../../api/useSubmit';
 import { useShell } from '../../components/layout/shellContext';
 import { Button } from '../../components/ui/Button';
-import { Field, FormError, TextArea } from '../../components/ui/Field';
+import { FormError } from '../../components/ui/Field';
 import { formatDateTime, formatRelative } from '../../lib/format';
-import { identityNote, requiredApprovals } from './documentText';
+import { approvalsNeeded, identityNote } from './documentText';
 import styles from './DraftPage.module.css';
-
-const missingFeedbackMessage = 'Write feedback before rejecting the draft.';
 
 interface DraftApprovalsProps {
   draft: DraftView;
   onDecided: (draft: DraftView, message: string) => void;
+  /** A fix or an update of this draft is running: its next revision clears approvals anyway. */
+  revising?: boolean;
 }
 
 /**
- * Who approved the draft and who is still missing, with Approve and Reject
- * for the acting person when they may. Approving asks for confirmation and
- * says that identities are simulated; rejecting requires feedback, which is
- * shown to people and never sent to the model.
+ * Who approved the draft's current revision and who is still missing, with
+ * Approve for the acting person when they may. Approving asks for
+ * confirmation, says that identities are simulated and names the revision
+ * reviewed, so a draft fixed meanwhile is refused. A draft that isn't right
+ * is fixed in place; there is no Reject. The main context needs the Product
+ * Manager and the supervisor; role instructions their team's supervisor.
  */
-export function DraftApprovals({ draft: d, onDecided }: DraftApprovalsProps) {
+export function DraftApprovals({ draft: d, onDecided, revising }: DraftApprovalsProps) {
   const { product, isProductManager, isSupervisor } = useShell();
-  const [step, setStep] = useState<'approve' | 'reject'>();
-  const [feedback, setFeedback] = useState('');
-  const [missingFeedback, setMissingFeedback] = useState(false);
+  const [step, setStep] = useState<'approve'>();
   const submit = useSubmit();
   const path = `/api/products/${product.id}/generated/${encodeURIComponent(d.id)}`;
-  // The capacity the acting person approves in, as the server decides it: the PM first.
-  const capacity = isProductManager ? 'Product Manager' : isSupervisor ? product.supervisorTitle : undefined;
+  const role = d.kind === 'role_instructions';
+  const roleName = role ? (product.roles.find((r) => r.id === d.role)?.name ?? d.role) : undefined;
+  // The capacity the acting person approves in, as the server decides it: the PM first for the main
+  // context; the team's supervisor for role instructions.
+  const capacity = role ? d.missing[0]?.asLabel : isProductManager ? 'Product Manager' : isSupervisor ? product.supervisorTitle : undefined;
+  const needed = approvalsNeeded(d.kind);
 
   const approve = async () => {
-    const result = await submit.run(() => apiSend<DraftView>('POST', `${path}/approve`));
+    const result = await submit.run(() => apiSend<DraftView>('POST', `${path}/approve`, { revision: d.revision }));
     if (!result) return;
     setStep(undefined);
     onDecided(
       result,
-      result.status === 'approved'
-        ? `${result.id} is now the active main context.`
-        : `Approved ${result.id} (${result.approvals.length} of ${requiredApprovals}). It needs one more approval.`,
+      role
+        ? `Approved ${result.id}. The ${roleName} export now uses these instructions.`
+        : result.status === 'approved'
+          ? `${result.id} is now the active main context.`
+          : `Approved ${result.id} (${result.approvals.length} of ${needed}). It needs one more approval.`,
     );
-  };
-
-  const reject = async () => {
-    if (!feedback.trim()) {
-      setMissingFeedback(true);
-      return;
-    }
-    setMissingFeedback(false);
-    const result = await submit.run(() => apiSend<DraftView>('POST', `${path}/reject`, { feedback }));
-    if (!result) return;
-    setStep(undefined);
-    setFeedback('');
-    onDecided(result, `Rejected ${result.id}.`);
   };
 
   return (
@@ -90,6 +83,7 @@ export function DraftApprovals({ draft: d, onDecided }: DraftApprovalsProps) {
       </p>
 
       {d.status === 'ready' && !d.approvable && d.notApprovable && <p className={styles.blocked}>Can't be approved: {d.notApprovable}</p>}
+      {d.status === 'ready' && revising && <p className={styles.blocked}>{d.id} is being revised; approve its next revision.</p>}
       {d.status === 'ready' && d.approvable && !d.permissions.canApprove && d.permissions.reason && (
         <p className={styles.muted}>{d.permissions.reason}</p>
       )}
@@ -102,7 +96,9 @@ export function DraftApprovals({ draft: d, onDecided }: DraftApprovalsProps) {
           </p>
           <p className={styles.muted}>{identityNote}</p>
           <p className={styles.muted}>
-            With both approvals it becomes the active main context, exactly as shown, and can't be changed afterwards.
+            {role
+              ? `Once approved, the ${roleName} export uses these instructions exactly as shown (revision ${d.revision}); they can't be changed afterwards.`
+              : `With both approvals it becomes the active main context, exactly as shown (revision ${d.revision}), and can't be changed afterwards.`}
           </p>
           <FormError message={submit.error?.message} />
           <div className={styles.buttons}>
@@ -116,31 +112,7 @@ export function DraftApprovals({ draft: d, onDecided }: DraftApprovalsProps) {
         </div>
       )}
 
-      {step === 'reject' && (
-        <div className={styles.confirm} role="group" aria-labelledby="reject-title">
-          <p id="reject-title" className={styles.confirmTitle}>
-            Reject {d.id}
-          </p>
-          <Field
-            label="Feedback"
-            hint="Shown to the team. It is never sent to the AI provider."
-            error={missingFeedback ? missingFeedbackMessage : submit.error?.fieldMessage('feedback')}
-          >
-            {(p) => <TextArea {...p} rows={3} value={feedback} onChange={(e) => setFeedback(e.target.value)} />}
-          </Field>
-          <FormError message={submit.error && submit.error.fields.length === 0 ? submit.error.message : undefined} />
-          <div className={styles.buttons}>
-            <Button variant="danger" size="sm" icon={CircleX} onClick={reject} busy={submit.submitting}>
-              Reject draft
-            </Button>
-            <Button size="sm" onClick={() => setStep(undefined)} disabled={submit.submitting}>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {d.status === 'ready' && !step && (d.permissions.canApprove || d.permissions.canReject) && (
+      {d.status === 'ready' && !step && (d.permissions.canApprove || d.permissions.canFix || d.permissions.canUpdate) && (
         <div className={styles.buttons}>
           <Button
             variant="primary"
@@ -150,24 +122,11 @@ export function DraftApprovals({ draft: d, onDecided }: DraftApprovalsProps) {
               submit.clearError();
               setStep('approve');
             }}
-            disabled={!d.permissions.canApprove}
+            disabled={!d.permissions.canApprove || revising}
             title={d.permissions.canApprove ? undefined : d.permissions.reason}
           >
             Approve
           </Button>
-          {d.permissions.canReject && (
-            <Button
-              variant="danger"
-              size="sm"
-              icon={CircleX}
-              onClick={() => {
-                submit.clearError();
-                setStep('reject');
-              }}
-            >
-              Reject
-            </Button>
-          )}
         </div>
       )}
     </section>

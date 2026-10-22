@@ -1,0 +1,48 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-015",
+  "productId": "contexta",
+  "itemId": "TD-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "marcus-lee",
+  "reviewerReason": "Engineering Manager reviews technical context",
+  "createdAt": "2026-10-20T10:00:00Z",
+  "updatedAt": "2026-10-20T10:01:00Z",
+  "submittedAt": "2026-10-20T10:01:00Z",
+  "item": {
+    "id": "TD-001",
+    "title": "Files instead of a database",
+    "summary": "Items are Markdown files with YAML frontmatter, contributions and drafts JSON, activity an append-only JSONL log. Every write is atomic, and one server process runs per data directory.",
+    "product": "contexta",
+    "capability": "",
+    "category": "technical_decision",
+    "owner": {
+      "person": "marcus-lee",
+      "role": "engineering-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Decision\n\n```\n<data>/people.yaml\n<data>/products/<id>/product.yaml          brief, leadership, roles, team, capabilities\n<data>/products/<id>/guide.yaml            the product's copy of the base guide\n<data>/products/<id>/items/<ITEM-ID>.md    official items\n<data>/products/<id>/contributions/*.json  drafts, reviews, decisions\n<data>/products/<id>/features/*.yaml       feature branches\n<data>/products/<id>/generated/*.json      AI drafts and their approvals\n<data>/products/<id>/events.jsonl          activity\n```\n\n- Every write is a temp file plus rename. Multi-file operations run under one in-process mutex.\n- One server process per data directory; there is no distributed lock.\n- A product of a few hundred items is read and indexed in memory per request.\n\n## Options not taken\n\n- A database, graph database or vector database: not needed at this scale, and files stay readable and Git-friendly. Changing this needs an approved proposal.\n",
+    "facts": [
+      {
+        "key": "storage.instances_per_data_dir",
+        "value": "1"
+      }
+    ]
+  }
+}

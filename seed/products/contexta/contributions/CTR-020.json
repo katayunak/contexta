@@ -1,0 +1,51 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-020",
+  "productId": "contexta",
+  "itemId": "OPS-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "marcus-lee",
+  "reviewerReason": "Engineering Manager reviews technical context",
+  "createdAt": "2026-10-20T10:10:00Z",
+  "updatedAt": "2026-10-20T10:11:00Z",
+  "submittedAt": "2026-10-20T10:11:00Z",
+  "item": {
+    "id": "OPS-001",
+    "title": "Running Contexta locally",
+    "summary": "The API listens on 127.0.0.1:8080 and the web dev server on 5173. The first start copies seed/ into an empty .contexta/. One process per data directory; no sign-in, so the server stays on loopback.",
+    "product": "contexta",
+    "capability": "",
+    "category": "operations",
+    "owner": {
+      "person": "lucas-meyer",
+      "role": "devops-engineer"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Start\n\n```bash\ngo run ./cmd/contexta\ncd web && npm run dev\n```\n\n- Data lives in `.contexta/` (gitignored). The first start copies `seed/` into it when it is empty; restarts never overwrite existing data.\n- AI is off by default (INT-001); everything else works without any integration.\n\n## Rules\n\n- One server process per data directory (TD-001).\n- The server binds to loopback by default and logs a warning when it listens beyond it, because identities are simulated (DEC-001).\n- It refuses to start beyond loopback while a local-only product exists (BR-005).\n- Shutdown cancels running AI generations; nothing partial is saved.\n",
+    "platforms": [
+      "backend"
+    ],
+    "facts": [
+      {
+        "key": "server.default_addr",
+        "value": "127.0.0.1:8080"
+      }
+    ]
+  }
+}

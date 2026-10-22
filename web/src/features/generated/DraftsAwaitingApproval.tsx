@@ -7,13 +7,16 @@ import { useShell } from '../../components/layout/shellContext';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import { formatRelative } from '../../lib/format';
-import { draftKindLabel, draftLabelText, draftLabelTone, requiredApprovals } from './documentText';
+import { rolePath } from '../instructions/RoleInstructionsPage';
+import { approvalsNeeded, draftKindLabel, draftLabelText, draftLabelTone } from './documentText';
 import styles from './DraftsAwaitingApproval.module.css';
 
 /**
  * "Waiting for your approval": the AI-written drafts the acting person may
- * approve now, as the server decides it. Nothing is shown when there are
- * none, or for people outside the product.
+ * approve now, as the server decides it: main-context drafts for the
+ * Product Manager and the supervisor, and role instructions for their
+ * team's supervisor. Nothing is shown when there are none, or for people
+ * outside the product.
  */
 export function DraftsAwaitingApproval() {
   const { product, membership } = useShell();
@@ -28,12 +31,21 @@ export function DraftsAwaitingApproval() {
         {waiting.map((d) => (
           <li key={d.id} className={styles.row}>
             <div className={styles.main}>
-              <Link to={`/p/${product.id}/generated/${encodeURIComponent(d.id)}`} className={styles.title}>
+              <Link
+                to={
+                  d.kind === 'role_instructions' && d.role
+                    ? `${rolePath(product.id, d.role)}?draft=${encodeURIComponent(d.id)}`
+                    : `/p/${product.id}/generated/${encodeURIComponent(d.id)}`
+                }
+                className={styles.title}
+              >
                 <Sparkles size={14} aria-hidden="true" />
-                <span className={styles.id}>{d.id}</span> {draftKindLabel[d.kind]}
+                <span className={styles.id}>{d.id}</span>{' '}
+                {d.kind === 'role_instructions' ? `${product.roles.find((r) => r.id === d.role)?.name ?? d.role} instructions` : draftKindLabel[d.kind]}
               </Link>
               <p className={styles.meta}>
-                Generated {formatRelative(d.createdAt)} by {d.createdBy.name} · {d.approvals.length} of {requiredApprovals} approvals
+                Generated {formatRelative(d.createdAt)} by {d.createdBy.name} · revision {d.revision} · {d.approvals.length} of{' '}
+                {approvalsNeeded(d.kind)} {approvalsNeeded(d.kind) === 1 ? 'approval' : 'approvals'}
                 {d.approvals.length > 0 && <> ({d.approvals.map((a) => `${a.person.name}, ${a.asLabel}`).join('; ')})</>}
               </p>
             </div>

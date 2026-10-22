@@ -1,0 +1,42 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-004",
+  "productId": "contexta",
+  "itemId": "BR-001",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "maya-chen",
+  "reviewerReason": "Product Manager reviews product and business context",
+  "createdAt": "2026-10-20T09:38:00Z",
+  "updatedAt": "2026-10-20T09:39:00Z",
+  "submittedAt": "2026-10-20T09:39:00Z",
+  "item": {
+    "id": "BR-001",
+    "title": "Only approved, merged, active items are official context",
+    "summary": "Drafts, pending reviews, contributions awaiting merge, rejected, archived and feature-branch work never influence the main context, exports, the graph's counts or anything sent to an AI provider.",
+    "product": "contexta",
+    "capability": "contributions",
+    "category": "business_rule",
+    "owner": {
+      "person": "maya-chen",
+      "role": "product-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Rule\n\nA product's official knowledge is its approved, merged, active items. Everything else may be shown, always with its status, but never counts:\n\n- drafts, pending reviews and changes requested;\n- contributions approved and awaiting merge;\n- rejected and archived work;\n- work in an open feature branch.\n\n## Why\n\nContexta is only useful if people and agents can trust that what they read is decided and current. One leak of unapproved content breaks that trust everywhere.\n\n## Consequences\n\n- Approval does not change main; only the merge does (BR-002).\n- Every derived view (main context, role views, exports, the graph) traces back to the item IDs, versions and content hashes it was built from.\n"
+  }
+}

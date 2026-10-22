@@ -1,11 +1,12 @@
-import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DraftView, MainContext } from '../../api/types';
 import { saveTextFile } from '../../lib/download';
 import {
   activeDraft,
   activeVersion,
   actors,
+  aiRun,
   approvals,
   baseRoutes,
   draftSummary,
@@ -15,10 +16,13 @@ import {
   missingApprovers,
   openDraft,
   overview,
+  requestSize,
+  roleDraftView,
 } from '../../test/fixtures';
 import { mockApi } from '../../test/mockApi';
 import { renderApp } from '../../test/renderApp';
 import { rulesEngineCopy } from '../overview/MainContextPanel';
+import { runPollMs } from './AIRunStatus';
 import { aiDocumentCopy, aiErrorTitle, identityNote } from './documentText';
 
 vi.mock('../../lib/download', () => ({ saveTextFile: vi.fn() }));
@@ -147,16 +151,6 @@ describe('main context: approved AI document and rules-engine view', () => {
       label: 'Draft outdated',
       detail: 'BR-002 v3 → v4',
     },
-    {
-      name: 'rejected',
-      draft: openDraft({
-        label: 'rejected',
-        missing: [],
-        rejection: { person: actors.marcus!, at: '2026-10-17T09:00:00Z', feedback: 'The QA section picks a side in the conflict.' },
-      }),
-      label: 'Rejected',
-      detail: 'Marcus Lee: The QA section picks a side in the conflict.',
-    },
   ])('labels the newest draft when it is $name', async ({ draft, label, detail }) => {
     mockApi({
       ...baseRoutes(),
@@ -188,12 +182,24 @@ describe('main context: approved AI document and rules-engine view', () => {
   });
 });
 
+/** Lets the page check its run once more. */
+async function nextRunCheck() {
+  await act(() => vi.advanceTimersByTimeAsync(runPollMs));
+}
+
 describe('generate main context', () => {
-  it('shows what will be sent where before sending anything, then opens the new draft', async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows what will be sent where before sending anything, then follows the run and opens the new draft', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let run = aiRun();
     const api = mockApi({
       ...draftRoutes(),
       ...overviewWith({ active: null, openDraft: null, generate: generateStatus() }),
-      'POST /api/products/bill/main-context/drafts': () => ({ status: 201, body: draftView() }),
+      'POST /api/products/bill/main-context/drafts': () => ({ status: 202, body: run }),
+      'GET /api/products/bill/ai-run': () => ({ body: { run } }),
     });
     const { user } = renderApp('/p/bill/overview', 'maya-chen');
 
@@ -208,9 +214,67 @@ describe('generate main context', () => {
     expect(api.callsTo('POST', '/api/products/bill/main-context/drafts')).toHaveLength(0);
 
     await user.click(within(notice).getByRole('button', { name: 'Send and generate' }));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/p/bill/generated/MCD-002'));
     expect(api.callsTo('POST', '/api/products/bill/main-context/drafts')[0]!.actor).toBe('maya-chen');
+    const status = await screen.findByText(/Generating the main context with gemini \(gemini-2\.5-flash\) · 1 min 1\d s · started by Maya Chen/);
+    expect(status).toHaveAttribute('role', 'status');
+    expect(screen.getByText(/The run continues on the server: you can leave this page/)).toBeInTheDocument();
+    expect(screen.queryByText(/Keep this page open/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Generate main context' })).toBeDisabled();
+
+    // Waiting to try again.
+    run = aiRun({ try: 2, retries: [{ at: run.startedAt, kind: 'unavailable', httpStatus: 503 }], nextTryAt: new Date(Date.now() + 60_000).toISOString() });
+    await nextRunCheck();
+    expect(await screen.findByText(/The AI provider is unavailable\. Trying again at .* \(try 2 of 4\)\./)).toBeInTheDocument();
+
+    run = aiRun({ state: 'done', try: 2, endedAt: new Date().toISOString(), result: { draft: 'MCD-002', revision: 1 } });
+    await nextRunCheck();
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/p/bill/generated/MCD-002'));
     expect(await screen.findByRole('heading', { level: 1, name: 'Main-context draft MCD-002' })).toBeInTheDocument();
+  });
+
+  it('shows a run started elsewhere, which leads may cancel', async () => {
+    const running = aiRun({ by: actors.marcus!, canCancel: true });
+    const api = mockApi({
+      ...baseRoutes(),
+      ...overviewWith({ active: null, openDraft: null, generate: generateStatus({ allowed: false, running: true, reason: 'Generating the main context is running for Bill, started by Marcus Lee.' }), run: running }),
+      'POST /api/products/bill/ai-run/cancel': () => ({ body: { ...running, state: 'canceled', canCancel: false, endedAt: new Date().toISOString(), endedBy: actors.maya } }),
+    });
+    const { user } = renderApp('/p/bill/overview', 'maya-chen');
+    const panel = await findPanel();
+    expect(within(panel).getByText(/Generating the main context with gemini .* started by Marcus Lee/)).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Generate main context' })).toBeDisabled();
+
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    expect(api.callsTo('POST', '/api/products/bill/ai-run/cancel')[0]!.body).toEqual({ id: running.id });
+    expect(await within(panel).findByText(/Generating the main context was canceled by Maya Chen .*\. Nothing was saved\./)).toBeInTheDocument();
+  });
+
+  it('shows why the latest run failed, and waits as long as the provider asked', async () => {
+    const failed = aiRun({
+      state: 'failed',
+      try: 1,
+      endedAt: new Date().toISOString(),
+      error: { code: 'ai_rate_limited', message: 'The AI provider\'s per-minute limit was reached. Try again in 180 seconds.', retryAfterSeconds: 180 },
+    });
+    mockApi({ ...baseRoutes(), ...overviewWith({ active: null, openDraft: null, generate: generateStatus(), run: failed }) });
+    renderApp('/p/bill/overview', 'maya-chen');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(aiErrorTitle.ai_rate_limited!);
+    expect(alert).toHaveTextContent('Try again in 180 seconds.');
+    expect(alert).toHaveTextContent('Generating the main context failed just now, after 1 try.');
+    expect(alert).toHaveTextContent('Nothing was saved, and the approved main context is unchanged.');
+    expect(screen.getByText(/Try again in 1[78]\d s\./, { selector: '[role="status"]' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Generate main context' })).toBeDisabled();
+  });
+
+  it('says that a run the server stopped saved nothing', async () => {
+    mockApi({
+      ...baseRoutes(),
+      ...overviewWith({ active: null, openDraft: null, generate: generateStatus(), run: aiRun({ state: 'interrupted', canCancel: false, endedAt: new Date().toISOString() }) }),
+    });
+    renderApp('/p/bill/overview', 'marcus-lee');
+    expect(await screen.findByText(/Generating the main context was interrupted: the server stopped .*\. Nothing was saved\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Generate main context' })).toBeEnabled();
   });
 
   it('can be canceled at the data notice', async () => {
@@ -239,52 +303,72 @@ describe('generate main context', () => {
     expect(within(panel).getByRole('region', { name: 'Export' })).toBeInTheDocument();
   });
 
-  it.each([
-    ['ai_disabled', 503, 'AI generation is off. An administrator can turn it on with CONTEXTA_AI_PROVIDER (see the README).'],
-    ['ai_misconfigured', 503, "The AI provider refused Contexta's configuration (key, model, region or project)."],
-    ['ai_unavailable', 503, 'The AI provider is unavailable right now. Try again later.'],
-    ['ai_quota_exhausted', 429, "The AI provider's quota is used up. Try again after it resets, or ask an administrator to change the plan."],
-    ['ai_input_too_large', 413, 'The approved context is too large for the model: 2000000 tokens, the model accepts 1048576.'],
-    ['ai_timeout', 504, 'The AI provider did not answer within 2m0s. Try again.'],
-    ['ai_blocked', 502, "The AI provider's safety filters blocked the request or the answer. Trying again will likely give the same result."],
-    ['ai_output_truncated', 502, "The answer was cut off at the model's output limit, so nothing was saved. Try again."],
-  ])('explains %s', async (code, status, message) => {
-    mockApi({
-      ...baseRoutes(),
-      ...overviewWith({ active: null, openDraft: null, generate: generateStatus() }),
-      'POST /api/products/bill/main-context/drafts': () => ({ status, body: { error: { code, message } } }),
-    });
-    const { user } = renderApp('/p/bill/overview', 'maya-chen');
-    await user.click(await screen.findByRole('button', { name: 'Generate main context' }));
-    await user.click(screen.getByRole('button', { name: 'Send and generate' }));
-
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(aiErrorTitle[code]!);
-    expect(alert).toHaveTextContent(message);
-    expect(alert).toHaveTextContent('No draft was saved, and the approved main context is unchanged.');
-    expect(screen.getByTestId('location')).toHaveTextContent('/p/bill/overview');
-    expect(screen.getByRole('button', { name: 'Generate main context' })).toBeEnabled();
-  });
-
-  it('lists the checks an invalid answer failed', async () => {
+  it('explains why the request was refused', async () => {
     mockApi({
       ...baseRoutes(),
       ...overviewWith({ active: null, openDraft: null, generate: generateStatus() }),
       'POST /api/products/bill/main-context/drafts': () => ({
-        status: 502,
-        body: {
-          error: {
-            code: 'ai_output_invalid',
-            message: "The AI answer failed Contexta's checks, so nothing was saved. Generating again may help.",
-            checks: ['backend.2: cites BR-999, which is not an approved item', 'section qa_acceptance is missing'],
-          },
-        },
+        status: 503,
+        body: { error: { code: 'ai_disabled', message: 'AI generation is off. An administrator can turn it on with CONTEXTA_AI_PROVIDER (see the README).' } },
       }),
     });
     const { user } = renderApp('/p/bill/overview', 'maya-chen');
     await user.click(await screen.findByRole('button', { name: 'Generate main context' }));
     await user.click(screen.getByRole('button', { name: 'Send and generate' }));
 
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(aiErrorTitle.ai_disabled!);
+    expect(alert).toHaveTextContent('AI generation is off. An administrator can turn it on with CONTEXTA_AI_PROVIDER (see the README).');
+    expect(alert).toHaveTextContent('Nothing was saved, and the approved main context is unchanged.');
+    expect(screen.getByTestId('location')).toHaveTextContent('/p/bill/overview');
+    expect(screen.getByRole('button', { name: 'Generate main context' })).toBeEnabled();
+  });
+
+  it.each([
+    ['ai_misconfigured', "The AI provider refused Contexta's configuration (key, model, region or project)."],
+    ['ai_unavailable', 'The AI provider is unavailable right now. Try again later.'],
+    ['ai_quota_exhausted', "The AI provider's quota is used up. Try again after it resets, or ask an administrator to change the plan."],
+    ['ai_input_too_large', 'The approved context is too large for the model: 2000000 tokens, the model accepts 1048576.'],
+    ['ai_timeout', 'The AI provider did not answer within 5m0s. Try again.'],
+    ['ai_blocked', "The AI provider's safety filters blocked the request or the answer. Trying again will likely give the same result."],
+    ['ai_output_truncated', "The answer was cut off at the model's output limit, so nothing was saved. Try again."],
+  ])('explains a run that failed with %s', async (code, message) => {
+    mockApi({
+      ...baseRoutes(),
+      ...overviewWith({
+        active: null,
+        openDraft: null,
+        generate: generateStatus(),
+        run: aiRun({ state: 'failed', try: code === 'ai_unavailable' ? 4 : 1, endedAt: new Date().toISOString(), error: { code, message } }),
+      }),
+    });
+    renderApp('/p/bill/overview', 'maya-chen');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(aiErrorTitle[code]!);
+    expect(alert).toHaveTextContent(message);
+    expect(alert).toHaveTextContent(code === 'ai_unavailable' ? 'after 4 tries' : 'after 1 try');
+    expect(screen.getByRole('button', { name: 'Generate main context' })).toBeEnabled();
+  });
+
+  it('lists the checks an invalid answer failed', async () => {
+    mockApi({
+      ...baseRoutes(),
+      ...overviewWith({
+        active: null,
+        openDraft: null,
+        generate: generateStatus(),
+        run: aiRun({
+          state: 'failed',
+          endedAt: new Date().toISOString(),
+          error: {
+            code: 'ai_output_invalid',
+            message: "The AI answer failed Contexta's checks, so nothing was saved. Generating again may help.",
+            checks: ['backend.2: cites BR-999, which is not an approved item', 'section qa_acceptance is missing'],
+          },
+        }),
+      }),
+    });
+    renderApp('/p/bill/overview', 'maya-chen');
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent("The answer failed Contexta's checks");
     expect(within(alert).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
@@ -293,31 +377,13 @@ describe('generate main context', () => {
     ]);
   });
 
-  it('waits as long as the provider asks after a rate limit', async () => {
-    mockApi({
-      ...baseRoutes(),
-      ...overviewWith({ active: null, openDraft: null, generate: generateStatus() }),
-      'POST /api/products/bill/main-context/drafts': () => ({
-        status: 429,
-        body: { error: { code: 'ai_rate_limited', message: 'The AI provider is rate-limiting requests. Try again in 30 s.', retryAfterSeconds: 30 } },
-      }),
-    });
-    const { user } = renderApp('/p/bill/overview', 'maya-chen');
-    await user.click(await screen.findByRole('button', { name: 'Generate main context' }));
-    await user.click(screen.getByRole('button', { name: 'Send and generate' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(aiErrorTitle.ai_rate_limited!);
-    expect(screen.getByText(/Try again in 30 s\./, { selector: '[role="status"]' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Generate main context' })).toBeDisabled();
-  });
-
   it('shows a precondition failure as it is', async () => {
     mockApi({
       ...baseRoutes(),
       ...overviewWith({ active: null, openDraft: null, generate: generateStatus() }),
       'POST /api/products/bill/main-context/drafts': () => ({
         status: 409,
-        body: { error: { code: 'conflict', message: 'A generation is already running for Bill; wait for it to finish.' } },
+        body: { error: { code: 'conflict', message: 'Generating the main context is running for Bill, started by Marcus Lee; wait for it to finish or cancel it.' } },
       }),
     });
     const { user } = renderApp('/p/bill/overview', 'maya-chen');
@@ -325,11 +391,29 @@ describe('generate main context', () => {
     await user.click(screen.getByRole('button', { name: 'Send and generate' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Generation failed');
-    expect(alert).toHaveTextContent('A generation is already running for Bill; wait for it to finish.');
+    expect(alert).toHaveTextContent('Generating the main context is running for Bill, started by Marcus Lee; wait for it to finish or cancel it.');
   });
 });
 
 describe('draft page', () => {
+  it('shows a fix running on the draft, and approval waits for it', async () => {
+    const fixing = aiRun({ action: 'fix', what: 'Fixing MCD-002', draft: 'MCD-002', revision: 1, by: actors.marcus!, canCancel: false });
+    mockApi(
+      draftRoutes(
+        draftView({
+          run: fixing,
+          canApprove: false,
+          permissions: { canApprove: false, canFix: true, canUpdate: false, reason: 'MCD-002 is being fixed; approve its next revision.' },
+        }),
+      ),
+    );
+    renderApp('/p/bill/generated/MCD-002', 'maya-chen');
+    expect(await screen.findByText(/Fixing MCD-002 with gemini \(gemini-2\.5-flash\) · .* · started by Marcus Lee/)).toBeInTheDocument();
+    expect(screen.getByText('MCD-002 is being fixed; approve its next revision.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+
   it('shows the draft with its citations, warnings, changes, findings and history', async () => {
     mockApi(draftRoutes());
     const { user } = renderApp('/p/bill/generated/MCD-002', 'marcus-lee');
@@ -380,7 +464,7 @@ describe('draft page', () => {
       approvals: [approvals.supervisor],
       missing: [missingApprovers.pm],
       canApprove: false,
-      permissions: { canApprove: false, canReject: true, reason: "You already approved MCD-002; it needs another person's approval." },
+      permissions: { canApprove: false, canFix: true, canUpdate: false, reason: "You already approved MCD-002; it needs another person's approval." },
     });
     const api = mockApi(draftRoutes(draftView(), { 'POST /api/products/bill/generated/MCD-002/approve': () => ({ body: after }) }));
     const { user } = renderApp('/p/bill/generated/MCD-002', 'marcus-lee');
@@ -398,6 +482,7 @@ describe('draft page', () => {
 
     expect(await screen.findByText('Approved MCD-002 (1 of 2). It needs one more approval.')).toBeInTheDocument();
     expect(api.callsTo('POST', '/api/products/bill/generated/MCD-002/approve')[0]!.actor).toBe('marcus-lee');
+    expect(api.callsTo('POST', '/api/products/bill/generated/MCD-002/approve')[0]!.body).toEqual({ revision: 1 });
     expect(panel).toHaveTextContent('Engineering Manager ✓ Marcus Lee');
     expect(panel).toHaveTextContent('Product Manager: waiting (Maya Chen)');
     expect(within(panel).getByRole('button', { name: 'Approve' })).toBeDisabled();
@@ -406,15 +491,40 @@ describe('draft page', () => {
 
   it('says when the second approval made the draft active', async () => {
     const before = draftView({ approvals: [approvals.pm], missing: [missingApprovers.supervisor], comparison: null, sections: draftView().sections.map((s) => ({ ...s, change: undefined })) });
-    const after = { ...before, status: 'approved' as const, label: 'active' as const, active: true, approvedAt: '2026-10-17T10:00:00Z', approvals: [approvals.pm, approvals.supervisor], missing: [] };
-    mockApi(draftRoutes(before, { 'POST /api/products/bill/generated/MCD-002/approve': () => ({ body: after }) }));
+    const after: DraftView = {
+      ...before,
+      status: 'approved',
+      label: 'active',
+      active: true,
+      approvedAt: '2026-10-17T10:00:00Z',
+      approvals: [approvals.pm, approvals.supervisor],
+      missing: [],
+      canApprove: false,
+      approvable: false,
+      permissions: { canApprove: false, canFix: false, canUpdate: false },
+    };
+    let current = before;
+    mockApi(
+      draftRoutes(before, {
+        'GET /api/products/bill/generated/MCD-002': () => ({ body: current }),
+        'POST /api/products/bill/generated/MCD-002/approve': () => {
+          current = after;
+          return { body: after };
+        },
+      }),
+    );
     const { user } = renderApp('/p/bill/generated/MCD-002', 'marcus-lee');
 
     const panel = await screen.findByRole('region', { name: 'Approvals' });
+    expect(within(pageHeader()).getByText('Waiting for approval')).toBeInTheDocument();
     await user.click(within(panel).getByRole('button', { name: 'Approve' }));
     await user.click(within(panel).getByRole('button', { name: 'Confirm approval' }));
     expect(await screen.findByText('MCD-002 is now the active main context.')).toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    // The page header follows: the label, the description and the download of the approved version.
+    expect(await within(pageHeader()).findByText('Active · current')).toBeInTheDocument();
+    expect(pageHeader()).toHaveTextContent('Approved by Maya Chen (Product Manager) and Marcus Lee (Engineering Manager).');
+    expect(screen.getByRole('button', { name: 'Download MCD-002 (.md)' })).toBeInTheDocument();
   });
 
   it("can't approve a draft that isn't approvable, and says why", async () => {
@@ -422,9 +532,9 @@ describe('draft page', () => {
       label: 'draft_outdated',
       freshness: { current: false, reasons: ['BR-002 v3 → v4'] },
       approvable: false,
-      notApprovable: 'MCD-002 is outdated (BR-002 v3 → v4); generate a new draft.',
+      notApprovable: 'MCD-002 is outdated (BR-002 v3 → v4); update it first.',
       canApprove: false,
-      permissions: { canApprove: false, canReject: true, reason: 'MCD-002 is outdated (BR-002 v3 → v4); generate a new draft.' },
+      permissions: { canApprove: false, canFix: false, canUpdate: true, reason: 'MCD-002 is outdated (BR-002 v3 → v4); update it first.' },
     });
     const api = mockApi(draftRoutes(outdated));
     renderApp('/p/bill/generated/MCD-002', 'maya-chen');
@@ -432,21 +542,28 @@ describe('draft page', () => {
     const panel = await screen.findByRole('region', { name: 'Approvals' });
     expect(within(pageHeader()).getByText('Draft outdated')).toBeInTheDocument();
     expect(within(pageHeader()).getByText('Outdated')).toBeInTheDocument();
-    expect(document.body).toHaveTextContent('Outdated: BR-002 v3 → v4. Generate a new draft from the current context.');
-    expect(panel).toHaveTextContent("Can't be approved: MCD-002 is outdated (BR-002 v3 → v4); generate a new draft.");
+    expect(document.body).toHaveTextContent('Outdated: BR-002 v3 → v4. The Product Manager or the Engineering Manager can update it from the current context.');
+    expect(panel).toHaveTextContent("Can't be approved: MCD-002 is outdated (BR-002 v3 → v4); update it first.");
     expect(within(panel).getByRole('button', { name: 'Approve' })).toBeDisabled();
     expect(api.callsTo('POST', '/api/products/bill/generated/MCD-002/approve')).toHaveLength(0);
   });
 
-  it('offers no decision to people who may not approve or reject', async () => {
-    mockApi(draftRoutes(draftView({ canApprove: false, permissions: { canApprove: false, canReject: false, reason: 'Only the Product Manager and the Engineering Manager approve the main context.' } })));
+  it('offers no decision to people who may not approve or fix', async () => {
+    mockApi(
+      draftRoutes(
+        draftView({
+          canApprove: false,
+          permissions: { canApprove: false, canFix: false, canUpdate: false, reason: 'Only the Product Manager and the Engineering Manager approve the main context.' },
+        }),
+      ),
+    );
     renderApp('/p/bill/generated/MCD-002', 'daniel-okafor');
     const panel = await screen.findByRole('region', { name: 'Approvals' });
     expect(within(panel).queryByRole('button')).not.toBeInTheDocument();
     expect(panel).toHaveTextContent('Only the Product Manager and the Engineering Manager approve the main context.');
   });
 
-  it('rejects only with feedback', async () => {
+  it('shows a draft rejected before fixes replaced Reject, with no decision left', async () => {
     const rejected = draftView({
       status: 'rejected',
       label: 'rejected',
@@ -454,24 +571,16 @@ describe('draft page', () => {
       approvable: false,
       canApprove: false,
       rejection: { person: actors.maya!, at: '2026-10-17T09:00:00Z', feedback: 'QA picks a side in the conflict.' },
-      permissions: { canApprove: false, canReject: false, reason: 'MCD-002 was rejected and can\'t be approved.' },
+      permissions: { canApprove: false, canFix: false, canUpdate: false, reason: "MCD-002 was rejected and can't be approved." },
     });
-    const api = mockApi(draftRoutes(draftView(), { 'POST /api/products/bill/generated/MCD-002/reject': () => ({ body: rejected }) }));
-    const { user } = renderApp('/p/bill/generated/MCD-002', 'maya-chen');
+    mockApi(draftRoutes(rejected));
+    renderApp('/p/bill/generated/MCD-002', 'maya-chen');
 
     const panel = await screen.findByRole('region', { name: 'Approvals' });
-    await user.click(within(panel).getByRole('button', { name: 'Reject' }));
-    await user.click(within(panel).getByRole('button', { name: 'Reject draft' }));
-    expect(within(panel).getByText('Write feedback before rejecting the draft.')).toBeInTheDocument();
-    expect(api.callsTo('POST', '/api/products/bill/generated/MCD-002/reject')).toHaveLength(0);
-
-    await user.type(within(panel).getByRole('textbox', { name: /Feedback/ }), 'QA picks a side in the conflict.');
-    await user.click(within(panel).getByRole('button', { name: 'Reject draft' }));
-    expect(await screen.findByText('Rejected MCD-002.')).toBeInTheDocument();
-    expect(api.callsTo('POST', '/api/products/bill/generated/MCD-002/reject')[0]!.body).toEqual({ feedback: 'QA picks a side in the conflict.' });
     expect(document.body).toHaveTextContent('Rejected by Maya Chen');
     expect(document.body).toHaveTextContent('QA picks a side in the conflict.');
-    expect(within(panel).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reject/ })).not.toBeInTheDocument();
   });
 
   it('labels a superseded version and downloads it as approved', async () => {
@@ -535,5 +644,112 @@ describe('waiting for your approval', () => {
     await screen.findByRole('heading', { level: 1, name: 'My work' });
     await waitFor(() => expect(api.callsTo('GET', '/api/products/bill/generated')).toHaveLength(1));
     expect(screen.queryByRole('region', { name: 'Waiting for your approval' })).not.toBeInTheDocument();
+  });
+});
+
+describe('update an outdated draft', () => {
+  it('shows the data notice, then updates in a run; approval waits for it', async () => {
+    const outdated = draftView({
+      label: 'draft_outdated',
+      freshness: { current: false, reasons: ['BR-002 v3 → v4'] },
+      approvable: false,
+      notApprovable: 'MCD-002 is outdated (BR-002 v3 → v4); update it first.',
+      permissions: { canApprove: false, canFix: true, canUpdate: true, reason: 'MCD-002 is outdated; update it first.' },
+      notice: { provider: 'gemini', model: 'gemini-2.5-flash' },
+    });
+    const run = aiRun({ action: 'update', what: 'Updating MCD-002', draft: 'MCD-002', revision: 1 });
+    const api = mockApi(
+      draftRoutes(outdated, {
+        // Sizes are measured only when the notice opens.
+        'GET /api/products/bill/generated/MCD-002/notice': {
+          provider: 'gemini',
+          model: 'gemini-2.5-flash',
+          update: requestSize({ text: '6 items in full, 0 as summaries, 31 KB' }),
+        },
+        'POST /api/products/bill/generated/MCD-002/update': () => ({ status: 202, body: run }),
+        'GET /api/products/bill/ai-run': { run },
+      }),
+    );
+    const { user } = renderApp('/p/bill/generated/MCD-002', 'maya-chen');
+
+    expect((await screen.findByText('Outdated:')).parentElement).toHaveTextContent('BR-002 v3 → v4');
+    expect(api.callsTo('GET', '/api/products/bill/generated/MCD-002/notice')).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Update MCD-002' }));
+    const notice = screen.getByRole('region', { name: 'Before you update' });
+    expect(await within(notice).findByText(/Request:/)).toBeInTheDocument();
+    expect(notice).toHaveTextContent('Request: 6 items in full, 0 as summaries, 31 KB');
+    expect(notice).toHaveTextContent('The AI rewrites only the sections whose sources changed and "In short"');
+    expect(notice).toHaveTextContent('approvals given to revision 1 are cleared');
+    expect(api.callsTo('POST', '/api/products/bill/generated/MCD-002/update')).toHaveLength(0);
+
+    await user.click(within(notice).getByRole('button', { name: 'Send and update' }));
+    expect(api.callsTo('POST', '/api/products/bill/generated/MCD-002/update')[0]!.body).toEqual({ revision: 1 });
+    expect(await screen.findByText(/Updating MCD-002 with gemini/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update MCD-002' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Fix selected parts' })).not.toBeInTheDocument();
+  });
+
+  it('says why a person may not update', async () => {
+    mockApi(
+      draftRoutes(
+        draftView({
+          label: 'draft_outdated',
+          freshness: { current: false, reasons: ['BR-002 v3 → v4'] },
+          permissions: { canApprove: false, canFix: false, canUpdate: false, updateReason: 'Only the Product Manager or the Engineering Manager can update the main context.' },
+        }),
+      ),
+    );
+    renderApp('/p/bill/generated/MCD-002', 'daniel-okafor');
+    expect(await screen.findByText('Only the Product Manager or the Engineering Manager can update the main context.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Update/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+});
+
+describe('data notice for a new main context', () => {
+  it('shows the request size, the largest items, and what a draft based on the active version keeps', async () => {
+    mockApi({
+      ...baseRoutes(),
+      ...overviewWith({
+        active: activeVersion({ freshness: { current: false, reasons: ['BR-002 v2 → v3'] } }),
+        openDraft: null,
+        generate: generateStatus({
+          request: requestSize({ text: '5 items in full, 0 as summaries, 24 KB' }),
+          basedOn: 'MCD-001',
+          keep: [{ id: 'purpose', title: 'Purpose and goals' }],
+          rewrite: [
+            { id: 'summary', title: 'In short' },
+            { id: 'business_rules', title: 'Business rules and decisions' },
+          ],
+        }),
+      }),
+      'GET /api/products/bill/generated/MCD-001': activeDraft(),
+    });
+    const { user } = renderApp('/p/bill/overview', 'maya-chen');
+    await user.click(await screen.findByRole('button', { name: 'Generate main context' }));
+    const notice = screen.getByRole('region', { name: 'Before you generate' });
+    expect(notice).toHaveTextContent('Request: 5 items in full, 0 as summaries, 24 KB, computed by Contexta before sending.');
+    expect(notice).toHaveTextContent('BR-002 is 31% of this request');
+    expect(notice).toHaveTextContent('The new draft starts from the active version MCD-001. Kept exactly as approved: Purpose and goals. The AI rewrites: In short, Business rules and decisions.');
+  });
+});
+
+describe('waiting for your approval: role instructions', () => {
+  it("lists role instructions for their team's supervisor, linked to the role's page", async () => {
+    mockApi({
+      ...baseRoutes(),
+      'GET /api/products/bill/generated': { drafts: [draftSummary(roleDraftView())] },
+      'GET /api/products/bill/contributions': { contributions: [] },
+      'GET /api/products/bill/main-context': mainContext(),
+      'GET /api/products/bill/features': { features: [] },
+    });
+    renderApp('/p/bill/supervisor', 'marcus-lee');
+    const card = await screen.findByRole('region', { name: 'Waiting for your approval' });
+    const row = within(card).getByRole('listitem');
+    expect(within(row).getByRole('link', { name: /RID-003 Backend Developer instructions/ })).toHaveAttribute(
+      'href',
+      '/p/bill/instructions/backend-developer?draft=RID-003',
+    );
+    expect(row).toHaveTextContent('revision 1 · 0 of 1 approval');
   });
 });

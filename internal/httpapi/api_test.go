@@ -19,6 +19,7 @@ import (
 type apiClient struct {
 	t       *testing.T
 	handler http.Handler
+	svc     *app.Service // for waiting on background work
 }
 
 func newAPI(t *testing.T) *apiClient {
@@ -140,6 +141,27 @@ func TestPermissionsAreEnforced(t *testing.T) {
 	expectError(t, api.do("POST", "/api/products/bill/contributions", "noah-kim", newRule), http.StatusForbidden, "forbidden")
 }
 
+func TestLocalOnlyOverHTTP(t *testing.T) {
+	api := newAPI(t)
+	expectError(t, api.do("PUT", "/api/products/bill/local-only", "daniel-okafor", `{"localOnly":true}`), http.StatusForbidden, "forbidden")
+	rec := api.do("PUT", "/api/products/bill/local-only", "maya-chen", `{"localOnly":true}`)
+	if rec.Code != http.StatusOK || !decode[app.ProductDetail](t, rec).LocalOnly {
+		t.Fatalf("a lead makes Bill local-only: %d %s", rec.Code, rec.Body)
+	}
+	products := decode[map[string][]app.ProductSummary](t, api.do("GET", "/api/products", "", ""))["products"]
+	if len(products) != 2 || products[0].ID != "bill" || !products[0].LocalOnly || products[1].LocalOnly {
+		t.Fatalf("the catalog shows which products are local-only: %+v", products)
+	}
+}
+
+func TestRoleTeamOverHTTP(t *testing.T) {
+	api := newAPI(t)
+	expectError(t, api.do("PUT", "/api/products/bill/roles/backend-developer/team", "daniel-okafor", `{"team":"tech"}`), http.StatusForbidden, "forbidden")
+	// Template roles have a fixed team.
+	expectError(t, api.do("PUT", "/api/products/bill/roles/backend-developer/team", "maya-chen", `{"team":"product"}`), http.StatusConflict, "conflict")
+	expectError(t, api.do("PUT", "/api/products/bill/roles/astronaut/team", "maya-chen", `{"team":"tech"}`), http.StatusNotFound, "not_found")
+}
+
 func TestValidationErrorsListFields(t *testing.T) {
 	api := newAPI(t)
 	body := `{"item":{"title":"","category":"business_rule","capability":"nope","references":[{"label":"x","url":"javascript:alert(1)"}]}}`
@@ -195,8 +217,8 @@ func TestContributionWorkflowOverHTTP(t *testing.T) {
 
 	rec = api.do("POST", "/api/products/bill/contributions/"+created.ID+"/submit", "maya-chen", "")
 	submitted := decode[app.ContributionDetail](t, rec)
-	if rec.Code != http.StatusOK || submitted.Reviewer == nil || submitted.Reviewer.ID != "marcus-lee" {
-		t.Fatalf("the PM's own business rule goes to the supervisor: %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK || submitted.Reviewer == nil || submitted.Reviewer.ID != "maya-chen" {
+		t.Fatalf("the PM's own business rule goes to the PM: %d %s", rec.Code, rec.Body.String())
 	}
 
 	rec = api.do("GET", "/api/products/bill/items?status=approved&capability=biller-management", "", "")
@@ -204,22 +226,27 @@ func TestContributionWorkflowOverHTTP(t *testing.T) {
 		t.Fatalf("pending items are not approved context: %+v", list.Items)
 	}
 
-	rec = api.do("POST", "/api/products/bill/contributions/"+created.ID+"/review", "marcus-lee", `{"decision":"approve"}`)
-	if rec.Code != http.StatusOK || decode[app.ContributionDetail](t, rec).Status != "awaiting_merge" {
-		t.Fatalf("approve: %d %s", rec.Code, rec.Body.String())
+	expectError(t, api.do("POST", "/api/products/bill/contributions/"+created.ID+"/review", "marcus-lee", `{"decision":"approve"}`), http.StatusForbidden, "forbidden")
+	rec = api.do("POST", "/api/products/bill/contributions/"+created.ID+"/review", "maya-chen", `{"decision":"approve"}`)
+	approved := decode[app.ContributionDetail](t, rec)
+	if rec.Code != http.StatusOK || approved.Status != "awaiting_merge" || len(approved.Reviews) != 1 || !approved.Reviews[0].ByAuthor {
+		t.Fatalf("approved by its author, the Product Manager: %d %s", rec.Code, rec.Body.String())
+	}
+	if approved.Merger == nil || approved.Merger.ID != "maya-chen" {
+		t.Fatalf("the PM merges product context: %+v", approved.Merger)
 	}
 	if item := decode[app.ItemDetail](t, api.do("GET", "/api/products/bill/items/BR-005", "maya-chen", "")); item.Official {
 		t.Fatalf("BR-005 is not official before it is merged: %+v", item.ItemSummary)
 	}
 
-	expectError(t, api.do("POST", "/api/products/bill/contributions/"+created.ID+"/merge", "maya-chen", ""), http.StatusForbidden, "forbidden")
-	rec = api.do("POST", "/api/products/bill/contributions/"+created.ID+"/merge", "marcus-lee", "")
-	if merged := decode[app.ContributionDetail](t, rec); rec.Code != http.StatusOK || merged.Status != "approved" || merged.MergedBy == nil {
+	expectError(t, api.do("POST", "/api/products/bill/contributions/"+created.ID+"/merge", "marcus-lee", ""), http.StatusForbidden, "forbidden")
+	rec = api.do("POST", "/api/products/bill/contributions/"+created.ID+"/merge", "maya-chen", "")
+	if merged := decode[app.ContributionDetail](t, rec); rec.Code != http.StatusOK || merged.Status != "approved" || merged.MergedBy == nil || merged.MergedBy.ID != "maya-chen" {
 		t.Fatalf("merge: %d %s", rec.Code, rec.Body.String())
 	}
 
 	item := decode[app.ItemDetail](t, api.do("GET", "/api/products/bill/items/BR-005", "maya-chen", ""))
-	if !item.Official || item.Version != 1 || item.Approved == nil || item.Approved.By.ID != "marcus-lee" {
+	if !item.Official || item.Version != 1 || item.Approved == nil || item.Approved.By.ID != "maya-chen" {
 		t.Fatalf("BR-005 should be official: %+v", item.ItemSummary)
 	}
 	mc := decode[app.MainContextView](t, api.do("GET", "/api/products/bill/main-context", "", ""))
@@ -330,15 +357,19 @@ func TestImportOverHTTP(t *testing.T) {
 
 func TestFeatureBranchesOverHTTP(t *testing.T) {
 	api := newAPI(t)
-	rec := api.do("POST", "/api/products/bill/features", "kenji-watanabe", `{"name":"Scheduled payments","description":"Pay on a chosen date."}`)
+	e := expectError(t, api.do("POST", "/api/products/bill/features", "kenji-watanabe", `{"name":"Scheduled payments"}`), http.StatusUnprocessableEntity, "validation_failed")
+	if len(e.Error.Fields) != 1 || e.Error.Fields[0].Field != "kind" {
+		t.Fatalf("the kind is required: %+v", e.Error.Fields)
+	}
+	rec := api.do("POST", "/api/products/bill/features", "kenji-watanabe", `{"name":"Scheduled payments","description":"Pay on a chosen date.","kind":"product"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create feature: %d %s", rec.Code, rec.Body.String())
 	}
 	f := decode[app.FeatureDetail](t, rec)
-	if f.ID != "scheduled-payments" || f.Status != "open" || f.Context == nil {
+	if f.ID != "scheduled-payments" || f.Status != "open" || f.Kind != "product" || f.Context == nil {
 		t.Fatalf("unexpected feature %+v", f.FeatureSummary)
 	}
-	expectError(t, api.do("POST", "/api/products/bill/features", "noah-kim", `{"name":"Other"}`), http.StatusForbidden, "forbidden")
+	expectError(t, api.do("POST", "/api/products/bill/features", "noah-kim", `{"name":"Other","kind":"product"}`), http.StatusForbidden, "forbidden")
 	expectError(t, api.do("GET", "/api/products/bill/features/missing", "", ""), http.StatusNotFound, "not_found")
 
 	body := `{"feature":"scheduled-payments","item":{"title":"Schedule screen","summary":"Pick a date.","body":"Screen","capability":"payments","category":"client_behavior","platforms":["ios"]}}`
@@ -358,17 +389,65 @@ func TestFeatureBranchesOverHTTP(t *testing.T) {
 		t.Fatalf("features list: %+v", list)
 	}
 
-	// Open work blocks the merge; only the supervisor merges or closes it now.
+	// Open work blocks the merge. It changes no product context, so only the
+	// EM confirms its merge; the PM closes a product feature.
 	expectError(t, api.do("POST", "/api/products/bill/features/scheduled-payments/merge", "marcus-lee", ""), http.StatusConflict, "conflict")
 	expectError(t, api.do("POST", "/api/products/bill/features/scheduled-payments/merge", "maya-chen", ""), http.StatusForbidden, "forbidden")
+	expectError(t, api.do("PUT", "/api/products/bill/features/scheduled-payments/kind", "kenji-watanabe", `{"kind":"technical"}`), http.StatusForbidden, "forbidden")
+	rec = api.do("PUT", "/api/products/bill/features/scheduled-payments/kind", "marcus-lee", `{"kind":"technical"}`)
+	if k := decode[app.FeatureDetail](t, rec); rec.Code != http.StatusOK || k.Kind != "technical" {
+		t.Fatalf("a lead makes it a technical feature: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = api.do("PUT", "/api/products/bill/features/scheduled-payments/kind", "maya-chen", `{"kind":"product"}`)
+	if k := decode[app.FeatureDetail](t, rec); rec.Code != http.StatusOK || k.Kind != "product" {
+		t.Fatalf("and back: %d %s", rec.Code, rec.Body.String())
+	}
 	expectError(t, api.do("POST", "/api/products/bill/features/scheduled-payments/close", "kenji-watanabe", ""), http.StatusForbidden, "forbidden")
-	rec = api.do("POST", "/api/products/bill/features/scheduled-payments/close", "marcus-lee", "")
+	expectError(t, api.do("POST", "/api/products/bill/features/scheduled-payments/close", "marcus-lee", ""), http.StatusForbidden, "forbidden")
+	rec = api.do("POST", "/api/products/bill/features/scheduled-payments/close", "maya-chen", "")
 	if closed := decode[app.FeatureDetail](t, rec); rec.Code != http.StatusOK || closed.Status != "closed" || closed.Counts.Archived != 1 {
 		t.Fatalf("close: %d %s", rec.Code, rec.Body.String())
 	}
 	events := decode[map[string][]app.ActivityView](t, api.do("GET", "/api/products/bill/activity?feature=scheduled-payments", "", ""))["events"]
-	if len(events) != 3 || events[0].Kind != "feature_closed" {
+	if len(events) != 5 || events[0].Kind != "feature_closed" || events[1].Kind != "feature_kind_changed" {
 		t.Fatalf("feature activity: %+v", events)
+	}
+}
+
+func TestFeatureMergeConfirmationsOverHTTP(t *testing.T) {
+	api := newAPI(t)
+	if rec := api.do("POST", "/api/products/bill/features", "daniel-okafor", `{"name":"Scheduled payments","kind":"product"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("create feature: %d %s", rec.Code, rec.Body.String())
+	}
+	approveIn := func(category, title, reviewer string) {
+		t.Helper()
+		body := `{"feature":"scheduled-payments","item":{"title":"` + title + `","summary":"` + title + `.","body":"` + title + `","capability":"payments","category":"` + category + `"}}`
+		rec := api.do("POST", "/api/products/bill/contributions", "daniel-okafor", body)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("contribute: %d %s", rec.Code, rec.Body.String())
+		}
+		id := decode[app.ContributionDetail](t, rec).ID
+		if rec := api.do("POST", "/api/products/bill/contributions/"+id+"/submit", "daniel-okafor", ""); rec.Code != http.StatusOK {
+			t.Fatalf("submit: %d %s", rec.Code, rec.Body.String())
+		}
+		if rec := api.do("POST", "/api/products/bill/contributions/"+id+"/review", reviewer, `{"decision":"approve"}`); rec.Code != http.StatusOK {
+			t.Fatalf("approve as %s: %d %s", reviewer, rec.Code, rec.Body.String())
+		}
+	}
+	approveIn("business_rule", "Schedule window", "maya-chen")
+	approveIn("api_contract", "Schedule a payment", "marcus-lee")
+
+	const merge = "/api/products/bill/features/scheduled-payments/merge"
+	expectError(t, api.do("POST", merge, "daniel-okafor", ""), http.StatusForbidden, "forbidden")
+	rec := api.do("POST", merge, "marcus-lee", "")
+	f := decode[app.FeatureDetail](t, rec)
+	if rec.Code != http.StatusAccepted || f.Status != "open" || len(f.Confirmations) != 2 || f.Confirmations[0].Confirmed || !f.Confirmations[1].Confirmed {
+		t.Fatalf("the EM's confirmation waits for the PM's (202): %d %s", rec.Code, rec.Body.String())
+	}
+	expectError(t, api.do("POST", merge, "marcus-lee", ""), http.StatusConflict, "conflict")
+	rec = api.do("POST", merge, "maya-chen", "")
+	if f := decode[app.FeatureDetail](t, rec); rec.Code != http.StatusOK || f.Status != "merged" || f.MergedBy == nil || f.MergedBy.ID != "maya-chen" {
+		t.Fatalf("the PM's confirmation merges it (200): %d %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -497,7 +576,8 @@ func TestExportsDownloadAsFiles(t *testing.T) {
 		t.Fatalf("main context export body:\n%s", body)
 	}
 
-	rec = api.do("GET", "/api/products/bill/exports/roles/backend-developer.md", "maya-chen", "")
+	expectError(t, api.do("GET", "/api/products/bill/exports/roles/backend-developer.md", "maya-chen", ""), http.StatusForbidden, "forbidden")
+	rec = api.do("GET", "/api/products/bill/exports/roles/backend-developer.md", "marcus-lee", "")
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Disposition") != `attachment; filename=bill-backend-developer-instructions.md` ||
 		!strings.Contains(rec.Body.String(), "role: backend-developer\n") {
 		t.Fatalf("role export: %d %v\n%s", rec.Code, rec.Header(), rec.Body.String())

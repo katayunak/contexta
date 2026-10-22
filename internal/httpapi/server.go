@@ -51,7 +51,9 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /api/products/{product}", h.getProduct)
 	mux.HandleFunc("PUT /api/products/{product}/brief", h.updateBrief)
 	mux.HandleFunc("PUT /api/products/{product}/leadership", h.setLeadership)
+	mux.HandleFunc("PUT /api/products/{product}/local-only", h.setLocalOnly)
 	mux.HandleFunc("POST /api/products/{product}/roles", h.createRole)
+	mux.HandleFunc("PUT /api/products/{product}/roles/{role}/team", h.setRoleTeam)
 	mux.HandleFunc("POST /api/products/{product}/capabilities", h.addCapability)
 	mux.HandleFunc("PUT /api/products/{product}/members/{person}", h.setMember)
 	mux.HandleFunc("DELETE /api/products/{product}/members/{person}", h.removeMember)
@@ -62,8 +64,14 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 	mux.HandleFunc("POST /api/products/{product}/main-context/drafts", h.generateMainContext)
 	mux.HandleFunc("GET /api/products/{product}/generated", h.listDrafts)
 	mux.HandleFunc("GET /api/products/{product}/generated/{draft}", h.getDraft)
+	mux.HandleFunc("GET /api/products/{product}/generated/{draft}/notice", h.draftNotice)
 	mux.HandleFunc("POST /api/products/{product}/generated/{draft}/approve", h.approveDraft)
-	mux.HandleFunc("POST /api/products/{product}/generated/{draft}/reject", h.rejectDraft)
+	mux.HandleFunc("POST /api/products/{product}/generated/{draft}/fixes", h.fixDraft)
+	mux.HandleFunc("POST /api/products/{product}/generated/{draft}/update", h.updateDraft)
+	mux.HandleFunc("GET /api/products/{product}/ai-run", h.getRun)
+	mux.HandleFunc("POST /api/products/{product}/ai-run/cancel", h.cancelRun)
+	mux.HandleFunc("GET /api/products/{product}/role-instructions", h.roleInstructions)
+	mux.HandleFunc("POST /api/products/{product}/role-instructions/{role}/drafts", h.generateRoleInstructions)
 	mux.HandleFunc("GET /api/products/{product}/graph", h.graph)
 	mux.HandleFunc("GET /api/products/{product}/context-graph", h.contextGraph)
 
@@ -94,6 +102,7 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /api/products/{product}/features", h.listFeatures)
 	mux.HandleFunc("POST /api/products/{product}/features", h.createFeature)
 	mux.HandleFunc("GET /api/products/{product}/features/{feature}", h.getFeature)
+	mux.HandleFunc("PUT /api/products/{product}/features/{feature}/kind", h.setFeatureKind)
 	mux.HandleFunc("POST /api/products/{product}/features/{feature}/merge", h.mergeFeature)
 	mux.HandleFunc("POST /api/products/{product}/features/{feature}/close", h.closeFeature)
 
@@ -101,7 +110,7 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 	mux.HandleFunc("POST /api/products/{product}/imports", h.importDrafts)
 
 	mux.HandleFunc("GET /api/products/{product}/exports/main-context.md", h.exportMainContext)
-	mux.HandleFunc("GET /api/products/{product}/exports/roles/{file}", h.exportRoleView)
+	mux.HandleFunc("GET /api/products/{product}/exports/roles/{file}", h.exportRole)
 	mux.HandleFunc("GET /api/products/{product}/exports/manifest.json", h.exportManifest)
 
 	mux.HandleFunc("GET /api/products/{product}/impact", h.impact)

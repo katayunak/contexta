@@ -25,6 +25,7 @@ type contributionRecord struct {
 	Feature             string               `json:"feature,omitempty"`
 	BaseVersion         int                  `json:"baseVersion"`
 	BaseContributionID  string               `json:"baseContributionId,omitempty"`
+	BaseCategory        string               `json:"baseCategory,omitempty"`
 	Summary             string               `json:"summary"`
 	ContributorID       string               `json:"contributorId"`
 	ContributorRole     string               `json:"contributorRole"`
@@ -79,6 +80,7 @@ type eventRecord struct {
 	ContributionID string    `json:"contributionId,omitempty"`
 	FeatureID      string    `json:"featureId,omitempty"`
 	DraftID        string    `json:"draftId,omitempty"`
+	Role           string    `json:"role,omitempty"`
 	Summary        string    `json:"summary"`
 }
 
@@ -175,6 +177,7 @@ func contributionFromDomain(c domain.Contribution) contributionRecord {
 		Feature:             c.Feature,
 		BaseVersion:         c.BaseVersion,
 		BaseContributionID:  c.BaseContributionID,
+		BaseCategory:        string(c.BaseCategory),
 		Summary:             c.Summary,
 		ContributorID:       c.ContributorID,
 		ContributorRole:     c.ContributorRole,
@@ -221,6 +224,7 @@ func (rec contributionRecord) toDomain() (domain.Contribution, error) {
 		Feature:             rec.Feature,
 		BaseVersion:         rec.BaseVersion,
 		BaseContributionID:  rec.BaseContributionID,
+		BaseCategory:        domain.Category(rec.BaseCategory),
 		Summary:             rec.Summary,
 		ContributorID:       rec.ContributorID,
 		ContributorRole:     rec.ContributorRole,
@@ -292,6 +296,7 @@ func (s *FS) AppendEvent(ctx context.Context, productID string, e domain.Activit
 		ContributionID: e.ContributionID,
 		FeatureID:      e.FeatureID,
 		DraftID:        e.DraftID,
+		Role:           e.Role,
 		Summary:        e.Summary,
 	})
 	if err != nil {
@@ -347,6 +352,7 @@ func (s *FS) Events(ctx context.Context, productID string) ([]domain.ActivityEve
 			ContributionID: rec.ContributionID,
 			FeatureID:      rec.FeatureID,
 			DraftID:        rec.DraftID,
+			Role:           rec.Role,
 			Summary:        rec.Summary,
 		})
 	}

@@ -38,7 +38,7 @@ func MainContext(in MainContextInput) ([]byte, error) {
 		Source:            SourceRulesEngine,
 		Freshness:         FreshnessCurrent,
 		Identity:          IdentitySimulated,
-		Revision:          mc.Revision,
+		SourceRevision:    mc.Revision,
 		SourceFingerprint: mc.Fingerprint,
 		Coverage:          &coverage{Covered: cov.Covered, Total: cov.Total},
 		Sources:           sources,

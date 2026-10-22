@@ -1,0 +1,42 @@
+{
+  "kind": "create",
+  "baseVersion": 0,
+  "summary": "Written by Claude Code from the Contexta repository's docs, for review.",
+  "status": "pending_review",
+  "revision": 1,
+  "id": "CTR-005",
+  "productId": "contexta",
+  "itemId": "BR-002",
+  "contributorId": "maya-chen",
+  "contributorRole": "product-manager",
+  "reviewerId": "maya-chen",
+  "reviewerReason": "Product Manager reviews product and business context",
+  "createdAt": "2026-10-20T09:40:00Z",
+  "updatedAt": "2026-10-20T09:41:00Z",
+  "submittedAt": "2026-10-20T09:41:00Z",
+  "item": {
+    "id": "BR-002",
+    "title": "The PM governs product context; the EM governs everything else",
+    "summary": "The Product Manager approves and merges product-group context, including their own. The Engineering Manager approves and merges every other group and never approves or merges product-group context.",
+    "product": "contexta",
+    "capability": "contributions",
+    "category": "business_rule",
+    "owner": {
+      "person": "maya-chen",
+      "role": "product-manager"
+    },
+    "epistemic": "decided",
+    "lifecycle": "active",
+    "version": 0,
+    "provenance": {
+      "kind": "agent",
+      "author": "claude-code",
+      "onBehalfOf": "maya-chen"
+    },
+    "updated": {
+      "at": "0001-01-01T00:00:00Z",
+      "by": ""
+    },
+    "body": "## Rule\n\n| Context group | Approves | Merges and sends back |\n|---|---|---|\n| Product: goal, users, scope, business rules, decisions, acceptance criteria, UI/UX | Product Manager, also for their own context | Product Manager |\n| Engineering practices, backend, frontend and mobile | Engineering Manager; the PM reviews the EM's own | Engineering Manager |\n| QA | The requested reviewer, else the Engineering Manager | Engineering Manager |\n\n- The Engineering Manager never approves, merges or sends back product-group context, and can't be assigned to review it.\n- **Merge all** merges the contributions awaiting merge that the acting supervisor may merge, as one batch.\n\n## Status\n\nDecided on 2026-10-20 (docs/05, decisions 2, 3 and 3a). It is built in milestone M9.1; until then the Engineering Manager merges every contribution.\n"
+  }
+}

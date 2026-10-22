@@ -282,3 +282,126 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.choiceHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.choiceHead code {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.excerpt {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 13px;
+}
+
+.segmented label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.noteLabel {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.noteCount {
+  align-self: flex-end;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+}
+
+.revisions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.revisions > li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+.revisions > li[aria-current='true'] {
+  background: var(--accent-soft);
+}
+
+.revisionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.revisionEntries {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 16px;
+  list-style: disc;
+  font-size: 12.5px;
+}
+
+.revisionEntries details summary {
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.before {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+}
+
+.update {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.bannerBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}

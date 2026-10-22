@@ -20,7 +20,9 @@ export function Breadcrumbs() {
   const sectionPath = section === 'items' ? 'explorer' : section === 'generated' ? 'overview' : section;
   crumbs.push({ label: sectionLabel[section] ?? 'Not found', to: `${base}/${sectionPath}` });
   const named: Record<string, string> = { new: 'New contribution', import: 'Add context' };
-  if (sub) crumbs.push({ label: named[sub] ?? decodeURIComponent(sub), mono: !named[sub] });
+  const role = section === 'instructions' && sub ? product.roles.find((r) => r.id === decodeURIComponent(sub)) : undefined;
+  if (role) crumbs.push({ label: role.name });
+  else if (sub) crumbs.push({ label: named[sub] ?? decodeURIComponent(sub), mono: !named[sub] });
 
   return (
     <nav aria-label="Breadcrumb" className={styles.breadcrumbs}>

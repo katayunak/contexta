@@ -27,19 +27,20 @@ func TestSendBackReturnsApprovedWorkToTheContributor(t *testing.T) {
 	createBill(t, svc)
 	c := approved(t, svc, "daniel", fields(domain.CategoryBusinessRule, "Duplicate window"))
 
-	_, err := svc.SendBackContribution(ctx, "maya", "bill", c.ID, app.SendBackInput{Feedback: "Not yet."})
+	// Product context: the Product Manager sends it back, never the EM.
+	_, err := svc.SendBackContribution(ctx, "marcus", "bill", c.ID, app.SendBackInput{Feedback: "Not yet."})
 	requireErr(t, err, domain.ErrForbidden)
-	_, err = svc.SendBackContribution(ctx, "marcus", "bill", c.ID, app.SendBackInput{})
+	_, err = svc.SendBackContribution(ctx, "maya", "bill", c.ID, app.SendBackInput{})
 	requireField(t, err, "feedback")
 
-	c, err = svc.SendBackContribution(ctx, "marcus", "bill", c.ID, app.SendBackInput{Feedback: "Name the payment states."})
+	c, err = svc.SendBackContribution(ctx, "maya", "bill", c.ID, app.SendBackInput{Feedback: "Name the payment states."})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.Status != domain.StatusChangesRequested || c.LastFeedback != "Name the payment states." || c.DecidedBy != nil {
 		t.Fatalf("sent back with feedback: %+v", c.ContributionSummary)
 	}
-	if last := c.Reviews[len(c.Reviews)-1]; last.Decision != domain.DecisionSendBack || last.Reviewer.ID != "marcus" {
+	if last := c.Reviews[len(c.Reviews)-1]; last.Decision != domain.DecisionSendBack || last.Reviewer.ID != "maya" {
 		t.Fatalf("the send back is part of the review history: %+v", c.Reviews)
 	}
 	if mine, _ := svc.GetContribution(ctx, "daniel", "bill", c.ID); !mine.Permissions.CanEdit {
@@ -60,46 +61,65 @@ func TestSendBackReturnsApprovedWorkToTheContributor(t *testing.T) {
 	}
 }
 
-func TestMergeAllMergesEveryApprovedContributionOnce(t *testing.T) {
+func TestMergeAllMergesEachSupervisorsApprovedContributionsOnce(t *testing.T) {
 	svc, _ := newService(t)
 	createBill(t, svc)
 	rule := approved(t, svc, "daniel", fields(domain.CategoryBusinessRule, "Payment states"))
 	api := approved(t, svc, "daniel", fields(domain.CategoryAPIContract, "Submit payment"))
+	status := approved(t, svc, "daniel", fields(domain.CategoryAPIContract, "Payment status"))
 	if rule.Reviewer.ID != "maya" || api.Reviewer.ID != "marcus" {
 		t.Fatalf("routing: %s, %s", rule.Reviewer.ID, api.Reviewer.ID)
 	}
+	if rule.Merger == nil || rule.Merger.ID != "maya" || api.Merger == nil || api.Merger.ID != "marcus" {
+		t.Fatalf("the PM merges product context, the EM the rest: %+v %+v", rule.Merger, api.Merger)
+	}
 	before, _ := svc.MainContext(ctx, "bill")
 
-	_, err := svc.MergeAll(ctx, "maya", "bill")
+	_, err := svc.MergeAll(ctx, "daniel", "bill")
 	requireErr(t, err, domain.ErrForbidden)
 
+	// The EM merges the API contracts in one batch and leaves the rule alone.
 	res, err := svc.MergeAll(ctx, "marcus", "bill")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(res.Merged) != 2 || res.Merged[0].Status != domain.StatusApproved || res.MainContextRevision != before.Revision+1 {
-		t.Fatalf("both contributions merge with one regeneration: %+v", res)
+		t.Fatalf("both API contracts merge with one regeneration: %+v", res)
+	}
+	if len(res.LeftAlone) != 1 || res.LeftAlone[0].ID != rule.ID || res.LeftAlone[0].Status != domain.StatusAwaitingMerge {
+		t.Fatalf("the PM's contribution is listed and left alone: %+v", res.LeftAlone)
 	}
 	after, _ := svc.MainContext(ctx, "bill")
-	if after.Revision != before.Revision+1 || after.Trigger != "Merged "+rule.ID+", "+api.ID || len(after.Sources) != 2 {
+	if after.Revision != before.Revision+1 || after.Trigger != "Merged "+api.ID+", "+status.ID || len(after.Sources) != 2 {
 		t.Fatalf("one main-context revision for the batch: r%d %q %v", after.Revision, after.Trigger, sourceIDs(after))
 	}
-	for _, id := range []string{rule.ItemID, api.ItemID} {
+	_, err = svc.MergeAll(ctx, "marcus", "bill")
+	requireErr(t, err, domain.ErrConflict) // only the PM's is waiting
+	if !strings.Contains(err.Error(), "1 contribution waits for the Product Manager") {
+		t.Fatalf("the refusal says who the rest waits for: %v", err)
+	}
+
+	// The PM merges the rule.
+	res, err = svc.MergeAll(ctx, "maya", "bill")
+	if err != nil || len(res.Merged) != 1 || res.Merged[0].ID != rule.ID || len(res.LeftAlone) != 0 {
+		t.Fatalf("the PM merges product context: %v %+v", err, res)
+	}
+	for _, id := range []string{rule.ItemID, api.ItemID, status.ItemID} {
 		if it, err := svc.GetItem(ctx, "maya", "bill", id, ""); err != nil || !it.Official || it.Version != 1 {
 			t.Fatalf("%s should be official: %v %+v", id, err, it.ItemSummary)
 		}
 	}
-
-	_, err = svc.MergeAll(ctx, "marcus", "bill")
+	_, err = svc.MergeAll(ctx, "maya", "bill")
 	requireErr(t, err, domain.ErrConflict) // nothing is waiting
 }
 
 func TestMergeRefusesChangesThatConflictWithMain(t *testing.T) {
 	svc, st := newService(t)
 	createBill(t, svc)
-	approveNew(t, svc, "daniel", fields(domain.CategoryBusinessRule, "Payment states"))                // BR-001
-	approveNew(t, svc, "daniel", fields(domain.CategoryIntegration, "Provider timeouts"))              // INT-001
-	ready := approved(t, svc, "daniel", fields(domain.CategoryProductDecision, "No partial payments")) // reviewed by Maya
+	approveNew(t, svc, "daniel", fields(domain.CategoryBusinessRule, "Payment states"))                  // BR-001
+	approveNew(t, svc, "daniel", fields(domain.CategoryIntegration, "Provider timeouts"))                // INT-001
+	ready := approved(t, svc, "daniel", fields(domain.CategoryTechnicalDecision, "No partial payments")) // reviewed by Marcus
+	product := approved(t, svc, "daniel", fields(domain.CategoryProductDecision, "No partial refunds"))  // reviewed and merged by Maya
 
 	// An API contract implements BR-001, which is archived after the approval.
 	f := fields(domain.CategoryAPIContract, "Submit payment")
@@ -167,7 +187,7 @@ func TestMergeRefusesChangesThatConflictWithMain(t *testing.T) {
 		}
 	}
 	res, err := svc.MergeAll(ctx, "marcus", "bill")
-	if err != nil || len(res.Merged) != 1 || res.Merged[0].ID != ready.ID {
+	if err != nil || len(res.Merged) != 1 || res.Merged[0].ID != ready.ID || len(res.LeftAlone) != 1 || res.LeftAlone[0].ID != product.ID {
 		t.Fatalf("the remaining contribution merges: %v %+v", err, res)
 	}
 	if d, _ := svc.GetContribution(ctx, "daniel", "bill", rev.ID); !d.Outdated || !d.Permissions.CanEdit {

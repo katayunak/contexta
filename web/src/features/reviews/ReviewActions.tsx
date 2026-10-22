@@ -45,8 +45,8 @@ export function ReviewActions({ product, contribution, onDecided }: ReviewAction
       </h2>
       <p className={styles.actionsHint}>
         {contribution.feature
-          ? `Approving adds ${contribution.itemId} to the context of the feature ${contribution.feature.name}; it reaches main when ${product.supervisor.name} merges the feature.`
-          : `Approving sends ${contribution.itemId} to ${product.supervisor.name} to merge into main; it becomes official context once merged.`}{' '}
+          ? `Approving adds ${contribution.itemId} to the context of the feature ${contribution.feature.name}; it reaches main when the feature is merged.`
+          : `Approving sends ${contribution.itemId} to ${contribution.merger ? `${contribution.merger.name}, the ${contribution.merger.roleName ?? 'supervisor'},` : 'its group\'s supervisor'} to merge into main; it becomes official context once merged.`}{' '}
         Feedback is required to reject or request changes.
       </p>
       <Field
@@ -71,7 +71,12 @@ export function ReviewActions({ product, contribution, onDecided }: ReviewAction
   );
 }
 
-/** Hands a pending review to another product member. */
+/**
+ * Hands a pending review to another product member, among those the server
+ * allows: never the contributor or the current reviewer, and for product
+ * context only the Product Manager or a product-team member, never the
+ * Engineering Manager.
+ */
 export function AssignReviewer({
   product,
   contribution,
@@ -83,9 +88,15 @@ export function AssignReviewer({
 }) {
   const [reviewerId, setReviewerId] = useState('');
   const submit = useSubmit();
-  const candidates = product.team.filter(
-    (m) => m.person.id !== contribution.contributor.id && m.person.id !== contribution.reviewer?.id && m.person.kind === 'human',
-  );
+  const candidates = product.team.filter((m) => contribution.reviewerCandidates.some((c) => c.id === m.person.id));
+  if (candidates.length === 0) {
+    return (
+      <p className={styles.actionsHint}>
+        No other member can review it. Product context is reviewed only by the Product Manager or a product-team member, never by the{' '}
+        {product.supervisorTitle}, and nobody reviews their own contribution.
+      </p>
+    );
+  }
 
   const assign = async () => {
     const result = await submit.run(() =>
