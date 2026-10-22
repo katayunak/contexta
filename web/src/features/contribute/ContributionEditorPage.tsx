@@ -323,7 +323,7 @@ function EditorForm(props: EditorFormProps) {
             : 'Contribute context'
         }
         title={title}
-        description="Drafts are private work in progress. Nothing becomes official product context until its reviewer approves it and the supervisor merges it into main."
+        description="Drafts are private work in progress. Nothing becomes official product context until its reviewer approves it and its group's supervisor merges it into main: the Product Manager for product context, the Engineering Manager for the rest."
         meta={detail && <ContributionStatusBadge status={detail.status} />}
       />
 
@@ -335,8 +335,7 @@ function EditorForm(props: EditorFormProps) {
               In feature branch <Link to={`/p/${product.id}/features/${feature.id}`}>{feature.name}</Link>
             </p>
             <p>
-              Once approved, this becomes part of the feature's context. It reaches main when {product.supervisor.name} merges the
-              feature.{baseItem?.feature && ` You are revising the feature's version of ${baseItem.id}.`}
+              Once approved, this becomes part of the feature's context. It reaches main when the feature is merged.{baseItem?.feature && ` You are revising the feature's version of ${baseItem.id}.`}
             </p>
           </div>
         </div>

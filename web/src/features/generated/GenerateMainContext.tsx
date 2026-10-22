@@ -1,14 +1,13 @@
 import { OctagonAlert, Sparkles } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { apiSend, toApiError, type ApiError } from '../../api/client';
-import type { AIRun, GenerateStatus } from '../../api/types';
+import type { AIRun, DraftSectionId, GenerateStatus } from '../../api/types';
 import { useShell } from '../../components/layout/shellContext';
 import { Button } from '../../components/ui/Button';
 import { plural } from '../../lib/labels';
+import { DataNotice } from './DataNotice';
 import { aiErrorTitle } from './documentText';
 import styles from './GenerateMainContext.module.css';
-
-const geminiTerms = 'https://ai.google.dev/gemini-api/terms';
 
 /**
  * The current time, updated every second while `active`. Callers set it when
@@ -68,7 +67,6 @@ export function GenerateMainContext({
     }
   };
 
-  const model = status.model ? ` (${status.model})` : '';
   return (
     <div className={styles.generate}>
       <div className={styles.row}>
@@ -91,45 +89,35 @@ export function GenerateMainContext({
       </div>
 
       {confirming && (
-        <section className={styles.notice} aria-labelledby="generate-notice-title">
-          <h4 id="generate-notice-title" className={styles.noticeTitle}>
-            Before you generate
-          </h4>
-          <p>
-            Contexta sends {plural(status.items ?? 0, 'approved, merged item', 'approved, merged items')} of {product.name}, its brief
-            and the rules engine's findings to <strong>{status.provider}</strong>
-            {model}. Drafts, pending reviews, contributions awaiting merge, rejected and feature-branch work, activity, people's names and
-            emails, and keys are never sent.
-          </p>
-          {status.provider === 'gemini' ? (
-            <p>
-              <strong>On Gemini's unpaid tier</strong>, Google may use prompts and responses to improve its products, and human reviewers
-              may read them. In the EEA, Switzerland and the UK, the paid terms apply to all use. Don't send confidential product context on
-              the free tier until you have checked the{' '}
-              <a href={geminiTerms} target="_blank" rel="noreferrer noopener">
-                Gemini API terms
-              </a>{' '}
-              and your company's policy. Counting tokens sends the same content.
-            </p>
-          ) : status.provider === 'fake' ? (
-            <p>
-              The fake provider runs inside Contexta: nothing leaves this machine, and no model writes the text. Use it to try the approval
-              workflow.
-            </p>
-          ) : null}
+        <DataNotice
+          title="Before you generate"
+          headingId="generate-notice-title"
+          provider={status.provider}
+          model={status.model}
+          sends={
+            <>
+              Contexta sends {plural(status.items ?? 0, 'approved, merged item', 'approved, merged items')} of {product.name}, its brief
+              and the rules engine's findings
+            </>
+          }
+          request={status.request}
+          actions={
+            <>
+              <Button variant="primary" size="sm" icon={Sparkles} onClick={generate}>
+                Send and generate
+              </Button>
+              <Button size="sm" onClick={() => setConfirming(false)}>
+                Cancel
+              </Button>
+            </>
+          }
+        >
+          {status.basedOn && <KeepAndRewrite basedOn={status.basedOn} keep={status.keep ?? []} rewrite={status.rewrite ?? []} />}
           <p>
             The result is a draft. It becomes the main context only when the Product Manager and the {product.supervisorTitle} both approve
             it.
           </p>
-          <div className={styles.noticeActions}>
-            <Button variant="primary" size="sm" icon={Sparkles} onClick={generate}>
-              Send and generate
-            </Button>
-            <Button size="sm" onClick={() => setConfirming(false)}>
-              Cancel
-            </Button>
-          </div>
-        </section>
+        </DataNotice>
       )}
 
       {error && <GenerationError error={error} />}
@@ -166,3 +154,17 @@ export function GenerationError({ error, context }: { error: ApiError; context?:
     </div>
   );
 }
+
+/** A new main context starts from the active version: what it keeps exactly, and what the AI rewrites. */
+function KeepAndRewrite({ basedOn, keep, rewrite }: { basedOn: string; keep: Section[]; rewrite: Section[] }) {
+  const titles = (list: Section[]) => list.map((s) => s.title).join(', ');
+  return (
+    <p>
+      The new draft starts from the active version {basedOn}.{' '}
+      {keep.length > 0 ? <>Kept exactly as approved: {titles(keep)}. </> : 'No section is kept as it is. '}
+      {rewrite.length > 0 && <>The AI rewrites: {titles(rewrite)}.</>}
+    </p>
+  );
+}
+
+type Section = { id: DraftSectionId; title: string };

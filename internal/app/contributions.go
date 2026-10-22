@@ -89,6 +89,7 @@ func contributionDetail(snap snapshot, ct domain.Contribution, actorID string) C
 		Reviews:             []ReviewView{},
 		FactChanges:         []FactChangeView{},
 		RelationProposals:   v.relationProposals(ct.RelationProposals, ct.Item.Category, snap.targetCatalog(ct)),
+		ReviewerCandidates:  []ActorRef{},
 	}
 	var before []domain.Fact
 	if ct.Kind == domain.KindUpdate {
@@ -128,6 +129,17 @@ func contributionDetail(snap snapshot, ct domain.Contribution, actorID string) C
 		CanMerge:           merging && d.MergeConflict == "" && ct.UndecidedRelations() == 0,
 		CanSendBack:        merging,
 		CanDecideRelations: ct.CheckDecideRelations(p, actorID) == nil && !superseded(snap, ct),
+	}
+	if d.Permissions.CanAssign {
+		for _, m := range p.Team {
+			person, ok := snap.people[m.PersonID]
+			if !ok || person.Kind != domain.ActorHuman || m.PersonID == ct.ReviewerID {
+				continue
+			}
+			if domain.CheckReviewer(p, ct.RoutingCategory(), ct.ContributorID, m.PersonID) == nil {
+				d.ReviewerCandidates = append(d.ReviewerCandidates, v.person(m.PersonID))
+			}
+		}
 	}
 	return d
 }

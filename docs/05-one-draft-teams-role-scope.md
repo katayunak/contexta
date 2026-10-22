@@ -1,6 +1,6 @@
 # Proposal: one draft per document, fixing selected parts, role scope and teams
 
-Status: **approved 2026-10-20; M9.0 committed (`5e3d0f6`); M9.1 committed (`ccc6a99`); M9.2 committed (`da48731`); M9.3 committed (`c035c12`); M9.4 background generation implemented and tested (section 13).** It revises [docs/04-ai-main-context.md](04-ai-main-context.md) where they differ (sections 3, 6, 7, 9, 10, 11, 12 and 14), and each of those sections points here. The constitution was amended to v3.0.0 (section 9) and clarified in v3.0.1 (section 13).
+Status: **approved 2026-10-20; M9.0 committed (`5e3d0f6`); M9.1 committed (`ccc6a99`); M9.2 committed (`da48731`); M9.3 committed (`c035c12`); M9.4 committed (`407829a`); M10 UI implemented and tested (section 14).** It revises [docs/04-ai-main-context.md](04-ai-main-context.md) where they differ (sections 3, 6, 7, 9, 10, 11, 12 and 14), and each of those sections points here. The constitution was amended to v3.0.0 (section 9) and clarified in v3.0.1 (section 13).
 
 Goals, in the maintainer's words: no clutter in the context flow; each role gets the context it needs, including what reaches it through relationships, with as few tokens as possible; the AI proposes **one** draft, and when it isn't right, the supervisor selects the wrong parts and the AI fixes only those.
 
@@ -405,4 +405,45 @@ Where this section left a detail open, M9.4 decided as follows. Each can be revi
 - **Error codes** come from one place, `ai.Kind.Code`, for HTTP refusals and run outcomes alike. Refusals keep their HTTP statuses; the canceled request's 499 is gone, since no request waits for a provider.
 - **Tests** don't wait: `app.WithAIRetryDelay(d)` replaces every wait with d (the run still records the scheduled time), and `app.Service.Await` waits for a run in the same process.
 - **Web.** The panel shows the run as stored on the server (`AIRunStatus.tsx`) and counts down a failed run's `retryAfterSeconds` before offering Generate again. The draft page shows a fix or update of that draft. The role-instructions UI follows in M10.
+
+## 14. M10 UI: implementation choices
+
+Status: **implemented and tested 2026-10-22.** Section 8 is the spec. Each choice below can be revisited in review.
+
+### Current state (baseline)
+
+Before M10 (`407829a`, M9.4), the backend of sections 2 to 7 and 13 was complete and the web app followed it only as far as the main context needed: the Overview's Generate with its run, the draft page with Approve (no Reject), and "Waiting for your approval". Fix, Update, role instructions, the team picker for old custom roles, local-only, feature kinds after creation, the guide's `reads` and the reassign filter worked only through the API. The Supervisor panel was the Engineering Manager's alone, although M9.1 made the PM merge product context.
+
+### Pages
+
+| Page | Effect |
+|---|---|
+| Role instructions (`/p/:id/instructions`) | **New.** The roles you are shown, grouped by team ("No team" for old custom roles), each with its label (every label of section 4), the notice and Generate, Export, and Review and approve; the active main context and its freshness; the visibility note; the manifest |
+| One role (`/p/:id/instructions/:role`, `?draft=`) | **New.** Label, notice and Generate, Export, the role's scope counts, and the draft reviewed like a main-context draft |
+| Draft page | **Changed.** Select entries, Fix (note 1–500 characters) or Remove; Update for an outdated main-context draft; revisions with what they changed, the notes, the earlier text and the tokens. A role-instructions draft opens on its role's page |
+| Overview, main-context panel | **Changed.** The data notice shows the request's size, the largest items and, for a draft based on the active version, what it keeps and rewrites. The role export moved to the Role instructions page |
+| Supervisor panel | **Changed.** Open to the PM and the EM. Each merges their own group (Merge all counts only theirs) and sees the other group read-only; features show their kind and confirmations, and the button confirms or merges |
+| Team & Roles | **Changed.** Local-only, adding a template role the product lacks, picking the team of a custom role saved without one |
+| Feature branches, feature page | **Changed.** Kind and confirmations ("Product Manager ✓ · Engineering Manager: waiting"); a lead changes the kind |
+| Context guide | **Changed.** "What the role reads" |
+| Review page | **Changed.** The reassign picker lists the server's candidates; copy names the group's supervisor as merger |
+| My work, Review Queue, contribution editor | Copy only: the group's supervisor merges |
+| Explorer, Graph, Impact, Add context, Catalog | Unchanged. Activity gets one label (`role_team_set`) |
+
+### Choices
+
+- **Approval happens on the role's page.** The list offers "Review and approve" (a link to the draft), not an Approve button, so the supervisor approves the text they read, as with the main context.
+- **Role drafts have one review place.** `/p/:id/generated/RID-…` (activity, history, "Waiting for your approval") opens `/p/:id/instructions/:role?draft=RID-…`, which reuses the draft page's body (`DraftReview`).
+- **Exports.** Each role's export moved from the Overview to the Role instructions page, which lists only the roles the person is shown (the Overview's selector listed every role, and others answer 403 since M9.1). The Overview keeps the main context and the manifest.
+- **Selection.** Each AI paragraph gets a checkbox labeled with its reference while the person may fix the draft and no fix or update of it runs. A selected entry defaults to Fix, or to Remove when AI can't be used (`aiReason`). Notes are kept per entry until sent; a removal's note is optional and not sent. Errors from the server (`entries[i].note`) are shown on the entry.
+- **One button for a mixed selection** ("Fix 1 entry, remove 1"). With any fix the data notice comes first; removals alone are sent at once, since nothing leaves the machine.
+- **Update** sits in the "Outdated" banner of an open main-context draft, with its own data notice.
+- **Small backend additions the UI needed:**
+  - `PUT /api/products/{p}/roles/{role}/team` picks the team of a custom role saved without one, once. Leads only; 409 for template roles and roles that already have a team; activity `role_team_set`.
+  - `ProductDetail.missingTemplates`: template roles the product lacks, for Team & Roles.
+  - `ContributionDetail.reviewerCandidates`: the members a review may be reassigned to (`domain.CheckReviewer`), for those who may reassign it.
+  - `FeatureSummary.permissions`: the acting person's feature permissions, so the Supervisor panel shows each supervisor their own confirmation (`GET …/features` now reads the actor).
+  - `ContributionSummary.merger` is also set while a contribution to main is pending review, so the review page names who will merge it.
+- **The Supervisor panel stays one page for both supervisors**, titled as before; the nav shows it to the PM and the EM.
+- **Not in M10:** notifications, a per-role history page beyond the draft's History card, and the M11 reference trees.
 

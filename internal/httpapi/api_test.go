@@ -154,6 +154,14 @@ func TestLocalOnlyOverHTTP(t *testing.T) {
 	}
 }
 
+func TestRoleTeamOverHTTP(t *testing.T) {
+	api := newAPI(t)
+	expectError(t, api.do("PUT", "/api/products/bill/roles/backend-developer/team", "daniel-okafor", `{"team":"tech"}`), http.StatusForbidden, "forbidden")
+	// Template roles have a fixed team.
+	expectError(t, api.do("PUT", "/api/products/bill/roles/backend-developer/team", "maya-chen", `{"team":"product"}`), http.StatusConflict, "conflict")
+	expectError(t, api.do("PUT", "/api/products/bill/roles/astronaut/team", "maya-chen", `{"team":"tech"}`), http.StatusNotFound, "not_found")
+}
+
 func TestValidationErrorsListFields(t *testing.T) {
 	api := newAPI(t)
 	body := `{"item":{"title":"","category":"business_rule","capability":"nope","references":[{"label":"x","url":"javascript:alert(1)"}]}}`

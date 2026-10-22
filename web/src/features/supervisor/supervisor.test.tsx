@@ -15,12 +15,25 @@ import { mockApi } from '../../test/mockApi';
 import { renderApp } from '../../test/renderApp';
 
 const approvedByMaya = { status: 'awaiting_merge' as const, decidedAt: '2026-10-14T10:00:00Z', decidedBy: actors.maya! };
-const rule = contributionDetail({ id: 'CTR-010', itemId: 'BR-010', title: 'Saved biller limit', reviewer: actors.maya!, ...approvedByMaya });
-const timeout = pendingRevision({ ...approvedByMaya, decidedBy: actors.marcus!, platforms: ['backend'] });
+// Who merges each one: the PM product context, the EM the rest.
+const pm = { ...actors.maya!, roleName: 'Product Manager' };
+const em = { ...actors.marcus!, roleName: 'Engineering Manager' };
+const rule = contributionDetail({ id: 'CTR-010', itemId: 'BR-010', title: 'Saved biller limit', reviewer: actors.maya!, ...approvedByMaya, merger: pm });
+const timeout = pendingRevision({ ...approvedByMaya, decidedBy: actors.marcus!, platforms: ['backend'], merger: em });
 const conflicting = pendingRevision({
   ...approvedByMaya,
   decidedBy: actors.marcus!,
+  merger: em,
   mergeConflict: 'INT-001 changed to v5 after this revision was written against v4',
+});
+const refunds = contributionDetail({
+  id: 'CTR-012',
+  itemId: 'API-012',
+  title: 'Refund endpoint',
+  category: 'api_contract',
+  ...approvedByMaya,
+  decidedBy: actors.maya!,
+  merger: em,
 });
 const toReview = contributionDetail({ id: 'CTR-011', itemId: 'API-011', title: 'Refund endpoint', status: 'pending_review', reviewer: actors.marcus! });
 
@@ -38,25 +51,30 @@ function routes(list: () => ContributionSummary[], extra: Record<string, unknown
 }
 
 describe('supervisor panel', () => {
-  it('is only for the supervisor', async () => {
+  it('is for the Product Manager and the Engineering Manager', async () => {
     const api = mockApi(routes(() => [rule]));
-    renderApp('/p/bill/supervisor', 'maya-chen');
-    expect(await screen.findByText('The Supervisor panel is for Marcus Lee')).toBeInTheDocument();
+    renderApp('/p/bill/supervisor', 'amara-nwosu');
+    expect(await screen.findByText('The Supervisor panel is for Maya Chen and Marcus Lee')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Merge/ })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Approved, awaiting merge' })).toHaveAttribute('href', '/p/bill/reviews?view=merge');
     expect(api.callsTo('GET', '/api/products/bill/contributions')).toHaveLength(0);
+    expect(within(screen.getByRole('navigation', { name: 'Bill sections' })).queryByRole('link', { name: /Supervisor panel/ })).not.toBeInTheDocument();
   });
 
-  it('lists approved contributions, reviews for the supervisor and the context health', async () => {
+  it("shows the EM their own group to merge, and the PM's group read-only", async () => {
     mockApi(routes(() => [rule, timeout, toReview]));
     renderApp('/p/bill/supervisor', 'marcus-lee');
 
     const ready = await screen.findByRole('region', { name: 'Ready to merge' });
-    expect(await within(ready).findByRole('link', { name: /CTR-010/ })).toHaveAttribute('href', '/p/bill/reviews/CTR-010');
-    expect(within(ready).getByRole('link', { name: /CTR-001/ })).toBeInTheDocument();
-    expect(within(ready).getByText(/approved by Maya Chen/)).toBeInTheDocument();
-    expect(within(ready).getAllByText('Ready')).toHaveLength(2);
-    expect(within(ready).getByRole('button', { name: 'Merge all (2)' })).toBeEnabled();
+    expect(await within(ready).findByRole('link', { name: /CTR-001/ })).toHaveAttribute('href', '/p/bill/reviews/CTR-001');
+    expect(within(ready).queryByRole('link', { name: /CTR-010/ })).not.toBeInTheDocument();
+    expect(within(ready).getAllByText('Ready')).toHaveLength(1);
+    expect(within(ready).getByRole('button', { name: 'Merge all (1)' })).toBeEnabled();
+
+    const other = screen.getByRole('region', { name: "The other group's contributions" });
+    expect(within(other).getByRole('link', { name: /CTR-010/ })).toBeInTheDocument();
+    expect(other).toHaveTextContent('merged by Maya Chen (Product Manager)');
+    expect(within(other).queryByRole('button')).not.toBeInTheDocument();
 
     const reviews = screen.getByRole('region', { name: 'Waiting for your review' });
     expect(within(reviews).getByRole('link', { name: /CTR-011/ })).toBeInTheDocument();
@@ -67,30 +85,34 @@ describe('supervisor panel', () => {
     expect(within(nav).getByLabelText('2 awaiting merge')).toBeInTheDocument();
   });
 
-  it('merges one contribution into main', async () => {
-    let list: ContributionSummary[] = [rule];
+  it('lets the PM merge product context', async () => {
+    let list: ContributionSummary[] = [rule, timeout];
     const api = mockApi(
       routes(() => list, {
         'POST /api/products/bill/contributions/CTR-010/merge': () => {
-          list = [{ ...rule, status: 'approved', mergedBy: actors.marcus!, mergedAt: '2026-10-14T11:00:00Z' }];
+          list = [{ ...rule, status: 'approved', mergedBy: actors.maya!, mergedAt: '2026-10-14T11:00:00Z', merger: undefined }, timeout];
           return { body: { ...rule, ...list[0] } };
         },
       }),
     );
-    const { user } = renderApp('/p/bill/supervisor', 'marcus-lee');
+    const { user } = renderApp('/p/bill/supervisor', 'maya-chen');
+    expect(await screen.findByRole('heading', { name: 'Supervisor panel' })).toBeInTheDocument();
+    expect(screen.getByText(/You merge product context/)).toBeInTheDocument();
+    const other = await screen.findByRole('region', { name: "The other group's contributions" });
+    expect(await within(other).findByRole('link', { name: /CTR-001/ })).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Merge CTR-010' }));
 
     await waitFor(() => expect(api.callsTo('POST', '/api/products/bill/contributions/CTR-010/merge')).toHaveLength(1));
-    expect(api.callsTo('POST', '/api/products/bill/contributions/CTR-010/merge')[0]!.actor).toBe('marcus-lee');
+    expect(api.callsTo('POST', '/api/products/bill/contributions/CTR-010/merge')[0]!.actor).toBe('maya-chen');
     expect(await screen.findByText(/Merged CTR-010\. BR-010 v1 is now in main/)).toBeInTheDocument();
     expect(await screen.findByText('Nothing to merge')).toBeInTheDocument();
   });
 
-  it('merges everything at once', async () => {
+  it("merges all of the supervisor's own group at once and leaves the other group alone", async () => {
     const api = mockApi(
-      routes(() => [rule, timeout], {
+      routes(() => [rule, timeout, refunds], {
         'POST /api/products/bill/contributions/merge-all': () => ({
-          body: { merged: [{ ...rule, status: 'approved' }, { ...timeout, status: 'approved' }], mainContextRevision: 5 },
+          body: { merged: [{ ...timeout, status: 'approved' }, { ...refunds, status: 'approved' }], leftAlone: [rule], mainContextRevision: 5 },
         }),
       }),
     );
@@ -98,13 +120,15 @@ describe('supervisor panel', () => {
     await user.click(await screen.findByRole('button', { name: 'Merge all (2)' }));
 
     await waitFor(() => expect(api.callsTo('POST', '/api/products/bill/contributions/merge-all')).toHaveLength(1));
-    expect(await screen.findByText('Merged 2 contributions into main. The main context is now at revision 5.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Merged 2 contributions into main. The main context is now at revision 5. 1 contribution of the other group was left for its supervisor.'),
+    ).toBeInTheDocument();
   });
 
   it('blocks merging a conflicting contribution and sends it back with feedback', async () => {
     const sendBack = '/api/products/bill/contributions/CTR-001/send-back';
     const api = mockApi(
-      routes(() => [rule, conflicting], {
+      routes(() => [refunds, conflicting], {
         [`POST ${sendBack}`]: () => ({ body: { ...conflicting, status: 'changes_requested', mergeConflict: undefined } }),
       }),
     );
@@ -116,7 +140,7 @@ describe('supervisor panel', () => {
     expect(within(ready).getByText(/Merge all is unavailable while 1 contribution conflicts with main/)).toBeInTheDocument();
     expect(within(ready).getByRole('button', { name: 'Merge all (2)' })).toBeDisabled();
     expect(within(ready).getByRole('button', { name: 'Merge CTR-001' })).toBeDisabled();
-    expect(within(ready).getByRole('button', { name: 'Merge CTR-010' })).toBeEnabled();
+    expect(within(ready).getByRole('button', { name: 'Merge CTR-012' })).toBeEnabled();
 
     await user.click(within(ready).getByRole('button', { name: 'Send back CTR-001' }));
     await user.click(within(ready).getByRole('button', { name: 'Send back to Daniel Okafor' }));
@@ -130,38 +154,59 @@ describe('supervisor panel', () => {
     expect(await screen.findByText('Sent CTR-001 back to Daniel Okafor.')).toBeInTheDocument();
   });
 
-  it('keeps feature work out of the main merge queue and merges features as a whole', async () => {
+  it('keeps feature work out of the main merge queue and confirms features per supervisor', async () => {
     const featureWork = contributionDetail({ id: 'CTR-030', itemId: 'API-030', title: 'Schedule a payment', ...approvedByMaya, feature: scheduledPayments });
     const blocked = featureDetail({ id: 'dark-mode', name: 'Dark mode', openWork: 1, changedItems: 0, counts: { ...featureDetail().counts, approved: 0, drafts: 1 } });
+    const both = featureDetail({
+      id: 'scheduled-payments',
+      confirmations: [
+        { as: 'product_manager', asLabel: 'Product Manager', person: actors.maya!, confirmed: false },
+        { as: 'engineering_manager', asLabel: 'Engineering Manager', person: actors.marcus!, confirmed: false },
+      ],
+      permissions: { canContribute: true, canMerge: true, mergesNow: false, canClose: false, canChangeKind: false },
+    });
     const api = mockApi(
-      routes(() => [rule, featureWork], {
-        'GET /api/products/bill/features': { features: [featureDetail(), blocked] },
-        'POST /api/products/bill/features/scheduled-payments/merge': () => ({ body: featureDetail({ status: 'merged', context: undefined }) }),
+      routes(() => [timeout, featureWork], {
+        'GET /api/products/bill/features': { features: [both, blocked] },
+        'POST /api/products/bill/features/scheduled-payments/merge': () => ({
+          status: 202,
+          body: featureDetail({
+            confirmations: [
+              { as: 'product_manager', asLabel: 'Product Manager', person: actors.maya!, confirmed: false },
+              { as: 'engineering_manager', asLabel: 'Engineering Manager', person: actors.marcus!, confirmed: true, at: '2026-10-15T09:00:00Z' },
+            ],
+          }),
+        }),
       }),
     );
     const { user } = renderApp('/p/bill/supervisor', 'marcus-lee');
 
     const ready = await screen.findByRole('region', { name: 'Ready to merge' });
-    expect(await within(ready).findByRole('link', { name: /CTR-010/ })).toBeInTheDocument();
+    expect(await within(ready).findByRole('link', { name: /CTR-001/ })).toBeInTheDocument();
     expect(within(ready).queryByRole('link', { name: /CTR-030/ })).not.toBeInTheDocument();
     expect(within(ready).getByRole('button', { name: 'Merge all (1)' })).toBeEnabled();
 
     const features = screen.getByRole('region', { name: 'Feature branches' });
     expect(within(features).getByRole('button', { name: 'Merge feature Dark mode' })).toBeDisabled();
+    expect(within(features).queryByRole('button', { name: 'Close feature Dark mode' })).not.toBeInTheDocument();
     expect(within(features).getByText(/Can't be merged yet: 1 in progress, no approved changes yet/)).toBeInTheDocument();
-    await user.click(within(features).getByRole('button', { name: 'Merge feature Scheduled payments' }));
+    expect(features).toHaveTextContent('Product feature · 2 approved changes');
+    expect(features).toHaveTextContent('Merge: Product Manager: waiting · Engineering Manager: waiting');
+    await user.click(within(features).getByRole('button', { name: 'Confirm merge of feature Scheduled payments' }));
     await waitFor(() => expect(api.callsTo('POST', '/api/products/bill/features/scheduled-payments/merge')).toHaveLength(1));
-    expect(await screen.findByText('Merged Scheduled payments into main: 2 items changed.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Confirmed the merge of Scheduled payments. Product Manager: waiting · Engineering Manager ✓.'),
+    ).toBeInTheDocument();
   });
 });
 
 describe('relationships waiting for a decision', () => {
   it('keep an approved contribution out of the merge until the PM or EM decides', async () => {
-    mockApi(routes(() => [{ ...rule, undecidedRelations: 2 }, timeout]));
+    mockApi(routes(() => [{ ...refunds, undecidedRelations: 2 }, timeout]));
     renderApp('/p/bill/supervisor', 'marcus-lee');
     const ready = await screen.findByRole('region', { name: 'Ready to merge' });
-    expect(await within(ready).findByRole('link', { name: '2 relationships to decide' })).toHaveAttribute('href', '/p/bill/reviews/CTR-010');
-    expect(within(ready).getByRole('button', { name: 'Merge CTR-010' })).toBeDisabled();
+    expect(await within(ready).findByRole('link', { name: '2 relationships to decide' })).toHaveAttribute('href', '/p/bill/reviews/CTR-012');
+    expect(within(ready).getByRole('button', { name: 'Merge CTR-012' })).toBeDisabled();
     expect(within(ready).getByRole('button', { name: 'Merge CTR-001' })).toBeEnabled();
     expect(within(ready).getByRole('button', { name: 'Merge all (2)' })).toBeDisabled();
     expect(within(ready).getByText(/Merge all is unavailable while 1 contribution has relationships waiting for a decision/)).toBeInTheDocument();

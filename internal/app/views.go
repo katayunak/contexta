@@ -208,7 +208,8 @@ type ContributionSummary struct {
 	MergedBy         *ActorRef                 `json:"mergedBy,omitempty"`
 	// Merger is who merges the contribution into main or sends it back: the
 	// Product Manager for product-group context, the Engineering Manager
-	// otherwise. Set while an approved contribution on main awaits merge.
+	// otherwise. Set while a contribution to main is pending review or
+	// awaits merge.
 	Merger        *ActorRef `json:"merger,omitempty"`
 	MergeConflict string    `json:"mergeConflict,omitempty"` // why an approved contribution cannot be merged into main now
 	// UndecidedRelations counts relationships found in the contribution that
@@ -238,17 +239,22 @@ type ContributionPermissions struct {
 
 type ContributionDetail struct {
 	ContributionSummary
-	RequestedReviewerID   string                  `json:"requestedReviewerId,omitempty"`
-	Item                  ItemFields              `json:"item"`
-	BaseItem              *ItemFields             `json:"baseItem,omitempty"`
-	CurrentVersion        int                     `json:"currentVersion"` // official version today; differs from baseVersion when outdated
-	Outdated              bool                    `json:"outdated"`
-	Reviews               []ReviewView            `json:"reviews"`
-	FactChanges           []FactChangeView        `json:"factChanges"`
-	ReviewerPreview       *ActorRef               `json:"reviewerPreview,omitempty"`
-	ReviewerPreviewReason string                  `json:"reviewerPreviewReason,omitempty"`
-	RelationProposals     []RelationProposalView  `json:"relationProposals"`
-	Permissions           ContributionPermissions `json:"permissions"`
+	RequestedReviewerID   string                 `json:"requestedReviewerId,omitempty"`
+	Item                  ItemFields             `json:"item"`
+	BaseItem              *ItemFields            `json:"baseItem,omitempty"`
+	CurrentVersion        int                    `json:"currentVersion"` // official version today; differs from baseVersion when outdated
+	Outdated              bool                   `json:"outdated"`
+	Reviews               []ReviewView           `json:"reviews"`
+	FactChanges           []FactChangeView       `json:"factChanges"`
+	ReviewerPreview       *ActorRef              `json:"reviewerPreview,omitempty"`
+	ReviewerPreviewReason string                 `json:"reviewerPreviewReason,omitempty"`
+	RelationProposals     []RelationProposalView `json:"relationProposals"`
+	// ReviewerCandidates are the members the review may be reassigned to,
+	// when the acting person may reassign it: never the contributor or the
+	// current reviewer, and for product context only the Product Manager or
+	// a product-team member.
+	ReviewerCandidates []ActorRef              `json:"reviewerCandidates"`
+	Permissions        ContributionPermissions `json:"permissions"`
 }
 
 type ActivityView struct {
@@ -455,11 +461,13 @@ func (v views) contributionSummary(ct domain.Contribution) ContributionSummary {
 		m := v.person(ct.MergedBy)
 		s.MergedAt, s.MergedBy = ct.MergedAt, &m
 	}
-	if ct.Status == domain.StatusAwaitingMerge && ct.Feature == "" {
+	if (ct.Status == domain.StatusAwaitingMerge || ct.Status == domain.StatusPendingReview) && ct.Feature == "" {
 		p := v.snap.product
 		m := v.person(p.GroupSupervisor(ct.RoutingCategory()))
 		m.RoleName = p.GroupSupervisorTitle(ct.RoutingCategory())
 		s.Merger = &m
+	}
+	if ct.Status == domain.StatusAwaitingMerge && ct.Feature == "" {
 		s.MergeConflict = mergeConflict(v.snap, ct)
 	}
 	s.UndecidedRelations = undecidedRelations(v.snap, ct)

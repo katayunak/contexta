@@ -86,6 +86,16 @@ func (h *handler) createRole(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusCreated, product, err)
 }
 
+// setRoleTeam picks the team of a custom role saved without one.
+func (h *handler) setRoleTeam(w http.ResponseWriter, r *http.Request) {
+	var in app.RoleTeamInput
+	if !h.decode(w, r, &in) {
+		return
+	}
+	product, err := h.svc.SetRoleTeam(r.Context(), actor(r), r.PathValue("product"), r.PathValue("role"), in)
+	h.respond(w, r, http.StatusOK, product, err)
+}
+
 func (h *handler) addCapability(w http.ResponseWriter, r *http.Request) {
 	var in app.CapabilityInput
 	if !h.decode(w, r, &in) {
@@ -471,7 +481,7 @@ func (h *handler) exportManifest(w http.ResponseWriter, r *http.Request) {
 // Feature branches
 
 func (h *handler) listFeatures(w http.ResponseWriter, r *http.Request) {
-	features, err := h.svc.ListFeatures(r.Context(), r.PathValue("product"))
+	features, err := h.svc.ListFeatures(r.Context(), actor(r), r.PathValue("product"))
 	h.respond(w, r, http.StatusOK, map[string]any{"features": features}, err)
 }
 

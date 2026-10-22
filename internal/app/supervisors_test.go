@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +19,9 @@ func TestTheProductManagerApprovesAndMergesTheirOwnProductContext(t *testing.T) 
 	c := submit(t, svc, "maya", draft(t, svc, "maya", fields(domain.CategoryBusinessRule, "Payment states")).ID)
 	if c.Reviewer == nil || c.Reviewer.ID != "maya" || !c.Permissions.CanReview {
 		t.Fatalf("the PM reviews their own product context: %+v %+v", c.Reviewer, c.Permissions)
+	}
+	if c.Merger == nil || c.Merger.ID != "maya" {
+		t.Fatalf("a contribution under review names who will merge it: %+v", c.Merger)
 	}
 	if em, _ := svc.GetContribution(ctx, "marcus", "bill", c.ID); em.Permissions.CanReview || em.Permissions.CanAssign {
 		t.Fatalf("the EM can neither review nor reassign it: %+v", em.Permissions)
@@ -390,4 +394,42 @@ func hasSummary(events []app.ActivityView, kind domain.ActivityKind, text string
 		}
 	}
 	return false
+}
+
+func TestReviewerCandidatesNeverIncludeTheEMForProductContext(t *testing.T) {
+	svc, _ := newService(t)
+	createBill(t, svc)
+	ids := func(c app.ContributionDetail) []string {
+		var out []string
+		for _, r := range c.ReviewerCandidates {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+
+	product := submit(t, svc, "daniel", draft(t, svc, "daniel", fields(domain.CategoryScope, "Bill payments only")).ID)
+	asPM, err := svc.GetContribution(ctx, "maya", "bill", product.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(ids(asPM), ","); !asPM.Permissions.CanAssign || got != "lena" {
+		t.Fatalf("product context goes to the PM or a product-team member, never the EM, the contributor or the current reviewer: %q", got)
+	}
+	if asEM, _ := svc.GetContribution(ctx, "marcus", "bill", product.ID); len(asEM.ReviewerCandidates) != 0 {
+		t.Fatalf("the EM may not reassign product context, so no candidates: %+v", asEM.ReviewerCandidates)
+	}
+
+	technical := submit(t, svc, "daniel", draft(t, svc, "daniel", fields(domain.CategoryArchitecture, "Service layout")).ID)
+	asEM, err := svc.GetContribution(ctx, "marcus", "bill", technical.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ids(asEM)
+	slices.Sort(got)
+	if strings.Join(got, ",") != "amara,lena,maya" {
+		t.Fatalf("technical context goes to any other member: %v", got)
+	}
+	if asDaniel, _ := svc.GetContribution(ctx, "daniel", "bill", technical.ID); len(asDaniel.ReviewerCandidates) != 0 {
+		t.Fatalf("only those who may reassign get candidates: %+v", asDaniel.ReviewerCandidates)
+	}
 }

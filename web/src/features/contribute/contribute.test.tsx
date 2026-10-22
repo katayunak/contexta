@@ -171,7 +171,7 @@ describe('my work', () => {
 
     const waiting = await screen.findByRole('region', { name: 'Approved, awaiting merge (1)' });
     expect(within(waiting).getByRole('link', { name: /CTR-010/ })).toHaveAttribute('href', '/p/bill/reviews/CTR-010');
-    expect(within(waiting).getByText(/Marcus Lee merges them into main/)).toBeInTheDocument();
+    expect(within(waiting).getByText(/Their group's supervisor merges them into main \(the Product Manager for product context, the Engineering Manager for the rest\)/)).toBeInTheDocument();
     const merged = screen.getByRole('region', { name: 'Merged or rejected (1)' });
     expect(within(merged).getByText('Merged')).toBeInTheDocument();
     expect(within(merged).getByText(/merged by Marcus Lee/)).toBeInTheDocument();
@@ -191,7 +191,7 @@ describe('my work', () => {
     });
     renderApp('/p/bill/contribute', 'marcus-lee');
     const assigned = await screen.findByRole('region', { name: 'Assigned to you' });
-    expect(within(assigned).getByRole('link', { name: /2 approved contributions are waiting for you to merge/ })).toHaveAttribute(
+    expect(within(assigned).getByRole('link', { name: /2 approved contributions are waiting to be merged/ })).toHaveAttribute(
       'href',
       '/p/bill/supervisor',
     );

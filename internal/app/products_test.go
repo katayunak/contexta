@@ -157,10 +157,17 @@ func TestOnlyLeadsGovernTheTeamAndOnlyThePMOwnsTheBrief(t *testing.T) {
 
 func TestAddingATemplateRoleToAnOlderProduct(t *testing.T) {
 	svc, _ := seededService(t) // Bill predates the Associate Product Manager
+	before, err := svc.GetProduct(ctx, "bill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before.MissingTemplates) != 1 || before.MissingTemplates[0].ID != domain.RoleAssociateProductManager || before.MissingTemplates[0].Team != domain.TeamProduct {
+		t.Fatalf("Team & Roles offers the template Bill doesn't have: %+v", before.MissingTemplates)
+	}
 	if _, err := svc.CreateRole(ctx, "maya-chen", "bill", app.RoleInput{Template: domain.RoleProductManager}); err == nil {
 		t.Fatalf("a template Bill already has can't be added twice")
 	}
-	_, err := svc.CreateRole(ctx, "maya-chen", "bill", app.RoleInput{Template: "astronaut"})
+	_, err = svc.CreateRole(ctx, "maya-chen", "bill", app.RoleInput{Template: "astronaut"})
 	requireField(t, err, "template")
 	p, err := svc.CreateRole(ctx, "maya-chen", "bill", app.RoleInput{Template: domain.RoleAssociateProductManager})
 	if err != nil {
@@ -172,6 +179,49 @@ func TestAddingATemplateRoleToAnOlderProduct(t *testing.T) {
 	again, _ := svc.GetProduct(ctx, "bill")
 	if r := roleOf(t, again, domain.RoleAssociateProductManager); r.Team != domain.TeamProduct {
 		t.Fatalf("the template's team survives a reload: %+v", r)
+	}
+	if len(again.MissingTemplates) != 0 {
+		t.Fatalf("no template is missing any more: %+v", again.MissingTemplates)
+	}
+}
+
+func TestALeadPicksTheTeamOfACustomRoleSavedWithoutOne(t *testing.T) {
+	svc, st := newService(t)
+	createBill(t, svc)
+	p, err := st.Product(ctx, "bill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Saved before teams existed.
+	p.Roles = append(p.Roles, domain.RoleDef{ID: "payments-analyst", Name: "Payments Analyst", Custom: true})
+	if err := st.SaveProduct(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if before, _ := svc.GetProduct(ctx, "bill"); roleOf(t, before, "payments-analyst").TeamTitle != "No team" {
+		t.Fatalf("a role saved without a team has none: %+v", roleOf(t, before, "payments-analyst"))
+	}
+
+	_, err = svc.SetRoleTeam(ctx, "daniel", "bill", "payments-analyst", app.RoleTeamInput{Team: domain.TeamTech})
+	requireErr(t, err, domain.ErrForbidden)
+	_, err = svc.SetRoleTeam(ctx, "maya", "bill", "payments-analyst", app.RoleTeamInput{Team: "finance"})
+	requireField(t, err, "team")
+	_, err = svc.SetRoleTeam(ctx, "maya", "bill", "astronaut", app.RoleTeamInput{Team: domain.TeamTech})
+	requireErr(t, err, domain.ErrNotFound)
+
+	got, err := svc.SetRoleTeam(ctx, "marcus", "bill", "payments-analyst", app.RoleTeamInput{Team: domain.TeamTech})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := roleOf(t, got, "payments-analyst"); r.Team != domain.TeamTech || r.TeamTitle != "Tech team" || !r.Custom {
+		t.Fatalf("the role is in the tech team: %+v", r)
+	}
+	// A team is picked once, and template roles have a fixed team.
+	_, err = svc.SetRoleTeam(ctx, "maya", "bill", "payments-analyst", app.RoleTeamInput{Team: domain.TeamProduct})
+	requireErr(t, err, domain.ErrConflict)
+	_, err = svc.SetRoleTeam(ctx, "maya", "bill", "backend-developer", app.RoleTeamInput{Team: domain.TeamProduct})
+	requireErr(t, err, domain.ErrConflict)
+	if !containsKind(activityKinds(t, svc), domain.ActivityRoleTeamSet) {
+		t.Fatalf("the activity records the team picked")
 	}
 }
 

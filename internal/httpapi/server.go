@@ -53,6 +53,7 @@ func New(svc *app.Service, meta Meta, log *slog.Logger) http.Handler {
 	mux.HandleFunc("PUT /api/products/{product}/leadership", h.setLeadership)
 	mux.HandleFunc("PUT /api/products/{product}/local-only", h.setLocalOnly)
 	mux.HandleFunc("POST /api/products/{product}/roles", h.createRole)
+	mux.HandleFunc("PUT /api/products/{product}/roles/{role}/team", h.setRoleTeam)
 	mux.HandleFunc("POST /api/products/{product}/capabilities", h.addCapability)
 	mux.HandleFunc("PUT /api/products/{product}/members/{person}", h.setMember)
 	mux.HandleFunc("DELETE /api/products/{product}/members/{person}", h.removeMember)

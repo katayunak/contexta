@@ -47,7 +47,7 @@ export function ReviewQueuePage() {
       <PageHeader
         eyebrow={product.name}
         title="Review Queue"
-        description={`Product and business context is reviewed by the Product Manager (${product.productManager.name}); technical context by the ${product.supervisorTitle} (${product.supervisor.name}); other context by an assigned reviewer. Either of them approves the relationships Contexta finds. Approved contributions reach main when ${product.supervisor.name} merges them.`}
+        description={`Product and business context is reviewed by the Product Manager (${product.productManager.name}); technical context by the ${product.supervisorTitle} (${product.supervisor.name}); other context by an assigned reviewer. Either of them approves the relationships Contexta finds. Approved contributions reach main when their group's supervisor merges them: the Product Manager for product context, the ${product.supervisorTitle} for the rest.`}
       />
       <div className={styles.tabs} role="tablist" aria-label="Review views">
         {views.map((v) => {

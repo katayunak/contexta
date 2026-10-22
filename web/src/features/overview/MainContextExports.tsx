@@ -1,11 +1,12 @@
-import { Check, Copy, Download, FileBraces } from 'lucide-react';
+import { Bot, Check, Copy, Download, FileBraces } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { apiGetText } from '../../api/client';
 import type { ActiveVersion } from '../../api/types';
 import { useSubmit } from '../../api/useSubmit';
 import { useShell } from '../../components/layout/shellContext';
 import { Button } from '../../components/ui/Button';
-import { FormError, Select } from '../../components/ui/Field';
+import { FormError } from '../../components/ui/Field';
 import { saveTextFile } from '../../lib/download';
 import styles from './MainContextExports.module.css';
 
@@ -31,17 +32,17 @@ export const exportFiles = {
 type ExportFile = ReturnType<typeof exportFiles.mainContext>;
 
 /**
- * Downloads of the main context, one role's view and the manifest. The main
- * context is the active approved version when there is one, exactly as
- * approved; otherwise, like the role views, it is labelled as the
- * rules-engine view. Exports are for product members.
+ * Downloads of the main context and the manifest. The main context is the
+ * active approved version when there is one, exactly as approved; otherwise
+ * it is labelled as the rules-engine view. Each role's export is on the
+ * Role instructions page, which lists only the roles the person is shown.
+ * Exports are for product members.
  */
 export function MainContextExports({ active }: { active?: ActiveVersion | null }) {
   const { product, membership } = useShell();
   const exporting = useSubmit();
   const [busy, setBusy] = useState<string>();
   const [copied, setCopied] = useState<'done' | 'failed'>();
-  const [roleId, setRoleId] = useState(() => membership?.roles[0]?.id ?? product.roles[0]?.id ?? '');
 
   if (!membership) return null;
 
@@ -78,7 +79,7 @@ export function MainContextExports({ active }: { active?: ActiveVersion | null }
         {active ? (
           <>
             Markdown with frontmatter. The main context is the approved AI-written version {active.draft}, exactly as approved
-            {!active.freshness.current && ', marked outdated with the reasons'}; role views are labelled as the rules-engine view.
+            {!active.freshness.current && ', marked outdated with the reasons'}.
           </>
         ) : (
           'Markdown with frontmatter, labelled as the rules-engine view (not an approved AI document).'
@@ -97,19 +98,11 @@ export function MainContextExports({ active }: { active?: ActiveVersion | null }
           </Button>
         </div>
         <div className={styles.row}>
-          <label className={styles.rowLabel} htmlFor="export-role">
-            Role view
-          </label>
-          <Select id="export-role" className={styles.roleSelect} value={roleId} onChange={(e) => setRoleId(e.target.value)}>
-            {product.roles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </Select>
-          <Button size="sm" icon={Download} onClick={() => download('role', exportFiles.role(product.id, roleId))} busy={busy === 'role'} disabled={!roleId}>
-            Download role view (.md)
-          </Button>
+          <span className={styles.rowLabel}>Each role</span>
+          <Link to={`/p/${product.id}/instructions`} className={styles.link}>
+            <Bot size={14} aria-hidden="true" />
+            Role instructions and their exports
+          </Link>
         </div>
         <div className={styles.row}>
           <span className={styles.rowLabel}>Every document</span>

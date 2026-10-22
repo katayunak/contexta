@@ -16,6 +16,8 @@ import {
   missingApprovers,
   openDraft,
   overview,
+  requestSize,
+  roleDraftView,
 } from '../../test/fixtures';
 import { mockApi } from '../../test/mockApi';
 import { renderApp } from '../../test/renderApp';
@@ -617,5 +619,104 @@ describe('waiting for your approval', () => {
     await screen.findByRole('heading', { level: 1, name: 'My work' });
     await waitFor(() => expect(api.callsTo('GET', '/api/products/bill/generated')).toHaveLength(1));
     expect(screen.queryByRole('region', { name: 'Waiting for your approval' })).not.toBeInTheDocument();
+  });
+});
+
+describe('update an outdated draft', () => {
+  it('shows the data notice, then updates in a run; approval waits for it', async () => {
+    const outdated = draftView({
+      label: 'draft_outdated',
+      freshness: { current: false, reasons: ['BR-002 v3 → v4'] },
+      approvable: false,
+      notApprovable: 'MCD-002 is outdated (BR-002 v3 → v4); update it first.',
+      permissions: { canApprove: false, canFix: true, canUpdate: true, reason: 'MCD-002 is outdated; update it first.' },
+      notice: { provider: 'gemini', model: 'gemini-2.5-flash', update: requestSize({ text: '6 items in full, 0 as summaries, 31 KB' }), fix: requestSize() },
+    });
+    const run = aiRun({ action: 'update', what: 'Updating MCD-002', draft: 'MCD-002', revision: 1 });
+    const api = mockApi(
+      draftRoutes(outdated, {
+        'POST /api/products/bill/generated/MCD-002/update': () => ({ status: 202, body: run }),
+        'GET /api/products/bill/ai-run': { run },
+      }),
+    );
+    const { user } = renderApp('/p/bill/generated/MCD-002', 'maya-chen');
+
+    expect((await screen.findByText('Outdated:')).parentElement).toHaveTextContent('BR-002 v3 → v4');
+    await user.click(screen.getByRole('button', { name: 'Update MCD-002' }));
+    const notice = screen.getByRole('region', { name: 'Before you update' });
+    expect(notice).toHaveTextContent('Request: 6 items in full, 0 as summaries, 31 KB');
+    expect(notice).toHaveTextContent('The AI rewrites only the sections whose sources changed and "In short"');
+    expect(notice).toHaveTextContent('approvals given to revision 1 are cleared');
+    expect(api.callsTo('POST', '/api/products/bill/generated/MCD-002/update')).toHaveLength(0);
+
+    await user.click(within(notice).getByRole('button', { name: 'Send and update' }));
+    expect(api.callsTo('POST', '/api/products/bill/generated/MCD-002/update')[0]!.body).toEqual({ revision: 1 });
+    expect(await screen.findByText(/Updating MCD-002 with gemini/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update MCD-002' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Fix selected parts' })).not.toBeInTheDocument();
+  });
+
+  it('says why a person may not update', async () => {
+    mockApi(
+      draftRoutes(
+        draftView({
+          label: 'draft_outdated',
+          freshness: { current: false, reasons: ['BR-002 v3 → v4'] },
+          permissions: { canApprove: false, canFix: false, canUpdate: false, updateReason: 'Only the Product Manager or the Engineering Manager can update the main context.' },
+        }),
+      ),
+    );
+    renderApp('/p/bill/generated/MCD-002', 'daniel-okafor');
+    expect(await screen.findByText('Only the Product Manager or the Engineering Manager can update the main context.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Update/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+});
+
+describe('data notice for a new main context', () => {
+  it('shows the request size, the largest items, and what a draft based on the active version keeps', async () => {
+    mockApi({
+      ...baseRoutes(),
+      ...overviewWith({
+        active: activeVersion({ freshness: { current: false, reasons: ['BR-002 v2 → v3'] } }),
+        openDraft: null,
+        generate: generateStatus({
+          request: requestSize({ text: '5 items in full, 0 as summaries, 24 KB' }),
+          basedOn: 'MCD-001',
+          keep: [{ id: 'purpose', title: 'Purpose and goals' }],
+          rewrite: [
+            { id: 'summary', title: 'In short' },
+            { id: 'business_rules', title: 'Business rules and decisions' },
+          ],
+        }),
+      }),
+      'GET /api/products/bill/generated/MCD-001': activeDraft(),
+    });
+    const { user } = renderApp('/p/bill/overview', 'maya-chen');
+    await user.click(await screen.findByRole('button', { name: 'Generate main context' }));
+    const notice = screen.getByRole('region', { name: 'Before you generate' });
+    expect(notice).toHaveTextContent('Request: 5 items in full, 0 as summaries, 24 KB, computed by Contexta before sending.');
+    expect(notice).toHaveTextContent('BR-002 is 31% of this request');
+    expect(notice).toHaveTextContent('The new draft starts from the active version MCD-001. Kept exactly as approved: Purpose and goals. The AI rewrites: In short, Business rules and decisions.');
+  });
+});
+
+describe('waiting for your approval: role instructions', () => {
+  it("lists role instructions for their team's supervisor, linked to the role's page", async () => {
+    mockApi({
+      ...baseRoutes(),
+      'GET /api/products/bill/generated': { drafts: [draftSummary(roleDraftView())] },
+      'GET /api/products/bill/contributions': { contributions: [] },
+      'GET /api/products/bill/main-context': mainContext(),
+      'GET /api/products/bill/features': { features: [] },
+    });
+    renderApp('/p/bill/supervisor', 'marcus-lee');
+    const card = await screen.findByRole('region', { name: 'Waiting for your approval' });
+    const row = within(card).getByRole('listitem');
+    expect(within(row).getByRole('link', { name: /RID-003 Backend Developer instructions/ })).toHaveAttribute(
+      'href',
+      '/p/bill/instructions/backend-developer?draft=RID-003',
+    );
+    expect(row).toHaveTextContent('revision 1 · 0 of 1 approval');
   });
 });

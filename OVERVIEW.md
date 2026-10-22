@@ -103,7 +103,7 @@ The replay test gives a first answer within weeks; bug counts take months to mov
 - **AI drafts, people approve.** AI never changes a decision, and every paragraph it writes names its sources. Contexta checks each answer and warns when the AI takes a side in a contradiction or states something its sources don't. The main context counts only once people approve it, and everything else AI writes is built from it and says so.
 - **Out of date is labelled out of date.** When the knowledge behind the main context changes, Contexta says so and why. It never presents an old version as current.
 - **Your data stays under control.** AI is optional and off by default, and Contexta works fully without it. When it is on, only approved product knowledge is sent: never people's names or emails, drafts or reviews. Free AI plans may let the provider use what you send, so confidential products need a paid plan your company has approved.
-- **Predictable AI costs.** AI runs only when a lead clicks **Generate**, and once per role when the leads approve a new main context. It never runs on its own because knowledge changed.
+- **Predictable AI costs.** AI runs only when someone clicks **Generate**, **Fix** or **Update**: a lead for the main context, a role's member or its team lead for that role's instructions. It never runs on its own because knowledge changed.
 - **No lock-in.** Knowledge is stored as plain text files. Contexta uses Google Gemini today and is built so other AI providers can be added.
 
 ## How it fits with the tools you already use
@@ -130,7 +130,7 @@ Where this is heading: a decision made in the morning reaches every person and e
 
 **Next**
 
-- **AI instructions for each role.** Short, focused instructions for each role's AI assistant (backend, iOS, QA and so on), written by AI from the approved main context as soon as it is approved, and marked as not reviewed by a person: the people already decided when they approved the main context. Being built.
+- **AI instructions for each role.** Short, focused instructions for each role's AI assistant (backend, iOS, QA and so on), written by AI from the approved main context when the role asks, and approved by the team's lead: the Product Manager for the product team, the Engineering Manager for the tech team. When a part isn't right, the lead selects it and the AI fixes only that part. Being built.
 - **Ready for team use.** Sign-in, secure hosting and an approved AI plan, so a whole team can work in Contexta together.
 
 **Planned**

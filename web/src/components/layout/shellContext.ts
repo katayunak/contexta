@@ -34,6 +34,7 @@ export const sectionLabel: Record<string, string> = {
   generated: 'Main context',
   contribute: 'My work',
   guide: 'Context guide',
+  instructions: 'Role instructions',
   features: 'Feature branches',
   reviews: 'Review Queue',
   supervisor: 'Supervisor panel',

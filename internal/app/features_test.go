@@ -72,9 +72,12 @@ func TestCreatingFeatureBranches(t *testing.T) {
 	_, err = svc.CreateFeature(ctx, "amara", "bill", app.FeatureInput{Name: "Receipts", Kind: "epic"})
 	requireField(t, err, "kind")
 
-	list, err := svc.ListFeatures(ctx, "bill")
+	list, err := svc.ListFeatures(ctx, "amara", "bill")
 	if err != nil || len(list) != 1 || list[0].ID != f.ID {
 		t.Fatalf("list features: %v %+v", err, list)
+	}
+	if p := list[0].Permissions; !p.CanContribute || p.CanMerge || p.CanChangeKind {
+		t.Fatalf("the list carries the acting person's permissions: %+v", p)
 	}
 	ov, _ := svc.Overview(ctx, "bill")
 	if ov.Counts.OpenFeatures != 1 {

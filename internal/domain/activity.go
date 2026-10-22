@@ -14,6 +14,7 @@ const (
 	ActivityMemberUpdated         ActivityKind = "member_updated"
 	ActivityMemberRemoved         ActivityKind = "member_removed"
 	ActivityRoleCreated           ActivityKind = "role_created"
+	ActivityRoleTeamSet           ActivityKind = "role_team_set" // a lead picked the team of a custom role saved without one
 	ActivityCapabilityAdded       ActivityKind = "capability_added"
 	ActivityContributionCreated   ActivityKind = "contribution_created"
 	ActivityContributionSubmitted ActivityKind = "contribution_submitted"

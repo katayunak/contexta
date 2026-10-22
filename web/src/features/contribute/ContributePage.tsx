@@ -20,7 +20,7 @@ import styles from './ContributePage.module.css';
 
 /** Route: /p/:productId/contribute. Everyone's own work: adding context and following it to main. */
 export function ContributePage() {
-  const { product, membership, isSupervisor, summary } = useShell();
+  const { product, membership, isLead, summary } = useShell();
   const { actorId, actor } = useActor();
   const [params] = useSearchParams();
   const { data, error, loading, reload } = useApi<{ contributions: ContributionSummary[] }>(
@@ -43,7 +43,7 @@ export function ContributePage() {
     {
       title: 'Approved, awaiting merge',
       statuses: ['awaiting_merge'],
-      hint: `Approved by the reviewer. ${product.supervisor.name} merges them into main, with their feature branch if they have one; until then they are not official context.`,
+      hint: `Approved by the reviewer. Their group's supervisor merges them into main (the Product Manager for product context, the ${product.supervisorTitle} for the rest), with their feature branch if they have one; until then they are not official context.`,
     },
     { title: 'Merged or rejected', statuses: ['approved', 'rejected'], hint: 'Merged contributions are part of the official context.' },
     { title: 'Archived', statuses: ['archived'], hint: 'Withdrawn contributions.' },
@@ -92,17 +92,17 @@ export function ContributePage() {
         </p>
       )}
 
-      {(toReview.length > 0 || (isSupervisor && summary.awaitingMerge > 0)) && (
+      {(toReview.length > 0 || (isLead && summary.awaitingMerge > 0)) && (
         <Card title="Assigned to you" description="Work that is waiting for you.">
           <ul className={styles.list}>
-            {isSupervisor && summary.awaitingMerge > 0 && (
+            {isLead && summary.awaitingMerge > 0 && (
               <li className={styles.row}>
                 <div className={styles.main}>
                   <Link to={`/p/${product.id}/supervisor`} className={styles.title}>
                     <GitMerge size={15} aria-hidden="true" className={styles.titleIcon} />
-                    {plural(summary.awaitingMerge, 'approved contribution is', 'approved contributions are')} waiting for you to merge
+                    {plural(summary.awaitingMerge, 'approved contribution is', 'approved contributions are')} waiting to be merged
                   </Link>
-                  <p className={styles.meta}>Open the Supervisor panel to merge them into main or send them back.</p>
+                  <p className={styles.meta}>Open the Supervisor panel to merge those of your group into main or send them back.</p>
                 </div>
               </li>
             )}

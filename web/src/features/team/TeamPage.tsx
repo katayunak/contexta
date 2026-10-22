@@ -1,4 +1,4 @@
-import { Crown, Pencil, Plus, ShieldCheck, UserMinus, UserPlus } from 'lucide-react';
+import { Crown, HardDrive, Pencil, Plus, ShieldCheck, UserMinus, UserPlus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { apiSend } from '../../api/client';
 import type { Member, ProductDetail, Team } from '../../api/types';
@@ -37,6 +37,7 @@ export function TeamPage() {
         </div>
         <div className={styles.aside}>
           <RolesCard />
+          <LocalOnlyCard />
           <CapabilitiesCard />
         </div>
       </div>
@@ -327,7 +328,10 @@ function RolesCard() {
   };
 
   return (
-    <Card title="Roles" description="Standard templates plus roles defined for this product.">
+    <Card
+      title="Roles"
+      description="Standard templates plus roles defined for this product. The Product Manager supervises the product team, the Engineering Manager the tech team: each approves its team's role instructions."
+    >
       <ul className={styles.roleList}>
         {product.roles.map((r) => (
           <li key={r.id}>
@@ -338,9 +342,11 @@ function RolesCard() {
               <span className={styles.roleCount}>{r.memberCount}</span>
             </p>
             {r.description && <p className={styles.roleDescription}>{r.description}</p>}
+            {!r.team && (isLead ? <PickTeam roleId={r.id} roleName={r.name} /> : <p className={styles.roleDescription}>A lead picks its team before its instructions can be generated.</p>)}
           </li>
         ))}
       </ul>
+      {isLead && product.missingTemplates.length > 0 && <AddTemplates />}
       {isLead && (
         <form className={`${form.form} ${styles.inlineForm}`} onSubmit={onSubmit} aria-label="Add a custom role">
           <Field label="New custom role" error={fieldError(m.error, 'name')}>
@@ -417,6 +423,129 @@ function CapabilitiesCard() {
           </div>
         </form>
       )}
+    </Card>
+  );
+}
+
+/** A custom role saved before teams existed gets the team a lead picks, once. */
+function PickTeam({ roleId, roleName }: { roleId: string; roleName: string }) {
+  const [team, setTeam] = useState<Team | ''>('');
+  const m = useProductMutation();
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await m.mutate('PUT', `/roles/${encodeURIComponent(roleId)}/team`, { team });
+  };
+  return (
+    <form className={`${form.form} ${styles.inlineForm}`} onSubmit={onSubmit} aria-label={`Pick the team of ${roleName}`}>
+      <Field
+        label={`Team of ${roleName}`}
+        hint="Saved before teams existed. Its instructions can't be generated until a lead picks its team, and the team can't be changed afterwards."
+        error={fieldError(m.error, 'team')}
+      >
+        {(p) => (
+          <Select {...p} value={team} onChange={(e) => setTeam(e.target.value as Team | '')}>
+            <option value="">Choose…</option>
+            <option value="product">Product team</option>
+            <option value="tech">Tech team</option>
+          </Select>
+        )}
+      </Field>
+      <FormError message={m.error && m.error.fields.length === 0 ? m.error.message : undefined} />
+      <div>
+        <Button type="submit" size="sm" busy={m.submitting} disabled={!team}>
+          Set team
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Template roles the product doesn't have yet, such as the Associate Product Manager for older products. */
+function AddTemplates() {
+  const { product } = useShell();
+  const m = useProductMutation();
+  const [adding, setAdding] = useState<string>();
+  const add = async (id: string) => {
+    setAdding(id);
+    await m.mutate('POST', '/roles', { template: id });
+    setAdding(undefined);
+  };
+  return (
+    <div className={styles.templates}>
+      <p className={styles.templatesTitle}>Template roles not in {product.name} yet</p>
+      <ul className={styles.roleList}>
+        {product.missingTemplates.map((t) => (
+          <li key={t.id}>
+            <p className={styles.roleName}>
+              {t.name}
+              <Badge tone="neutral">{t.teamTitle}</Badge>
+            </p>
+            {t.description && <p className={styles.roleDescription}>{t.description}</p>}
+            <div>
+              <Button size="sm" icon={Plus} onClick={() => add(t.id)} busy={adding === t.id} aria-label={`Add the ${t.name} role`}>
+                Add role
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <FormError message={m.error?.message} />
+    </div>
+  );
+}
+
+/**
+ * A local-only product is never sent to an AI provider, and the server
+ * refuses to listen beyond this machine while one exists. Leads set it.
+ */
+function LocalOnlyCard() {
+  const { product, isLead } = useShell();
+  const m = useProductMutation();
+  const [confirming, setConfirming] = useState(false);
+  const set = async (localOnly: boolean) => {
+    if (await m.mutate('PUT', '/local-only', { localOnly })) setConfirming(false);
+  };
+  return (
+    <Card
+      title="Local-only"
+      description="A local-only product is never sent to an AI provider: Generate, Fix and Update are refused, and the rules-engine views and exports work as with AI off. While one exists, the server refuses to listen beyond this machine."
+    >
+      <p className={styles.localOnly}>
+        <HardDrive size={14} aria-hidden="true" />
+        {product.localOnly ? `${product.name} is local-only.` : `${product.name} can be sent to the configured AI provider when a lead or a role's member asks.`}
+      </p>
+      {isLead &&
+        (product.localOnly ? (
+          confirming ? (
+            <div className={form.form}>
+              <p className={styles.roleDescription}>
+                Allow AI providers for {product.name}? Its approved context is sent to the configured provider whenever someone generates,
+                fixes or updates a document, after the data notice.
+              </p>
+              <div className={form.actions}>
+                <Button size="sm" variant="danger" onClick={() => set(false)} busy={m.submitting}>
+                  Allow AI providers
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirming(false)} disabled={m.submitting}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <Button size="sm" onClick={() => setConfirming(true)}>
+                Allow AI providers…
+              </Button>
+            </div>
+          )
+        ) : (
+          <div>
+            <Button size="sm" icon={HardDrive} onClick={() => set(true)} busy={m.submitting}>
+              Make it local-only
+            </Button>
+          </div>
+        ))}
+      <FormError message={m.error?.message} />
     </Card>
   );
 }

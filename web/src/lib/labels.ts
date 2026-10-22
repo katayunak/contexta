@@ -223,6 +223,7 @@ export const activityLabel: Record<ActivityKind, string> = {
   member_updated: 'Roles changed',
   member_removed: 'Member removed',
   role_created: 'Role created',
+  role_team_set: 'Role team picked',
   capability_added: 'Capability added',
   contribution_created: 'Draft started',
   contribution_submitted: 'Submitted for review',

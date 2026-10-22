@@ -94,6 +94,7 @@ export type ActivityKind =
   | 'member_updated'
   | 'member_removed'
   | 'role_created'
+  | 'role_team_set'
   | 'capability_added'
   | 'contribution_created'
   | 'contribution_submitted'
@@ -211,6 +212,15 @@ export interface RoleView {
   memberCount: number;
 }
 
+/** A template role the product doesn't have yet, which a lead can add. */
+export interface RoleTemplate {
+  id: string;
+  name: string;
+  description: string;
+  team: Team;
+  teamTitle: string;
+}
+
 export interface CapabilityView {
   id: string;
   name: string;
@@ -236,6 +246,8 @@ export interface ProductDetail {
   supervisorTitle: string;
   localOnly: boolean;
   roles: RoleView[];
+  /** Template roles the product doesn't have, such as the Associate Product Manager for older products. */
+  missingTemplates: RoleTemplate[];
   capabilities: CapabilityView[];
   team: Member[];
   createdAt: string;
@@ -434,6 +446,8 @@ export interface ContributionDetail extends ContributionSummary {
   reviewerPreview?: ActorRef;
   reviewerPreviewReason?: string;
   relationProposals: RelationProposal[];
+  /** Who the review may be reassigned to, when the acting person may reassign it (never the EM for product context). */
+  reviewerCandidates: ActorRef[];
   permissions: {
     canEdit: boolean;
     canSubmit: boolean;
@@ -526,8 +540,10 @@ export type DraftStatus = 'ready' | 'approved' | 'rejected';
 export type DraftLabel = 'active' | 'superseded' | 'waiting_for_approval' | 'draft_outdated' | 'rejected' | 'current' | 'outdated';
 export type ApproverRole = 'product_manager' | 'supervisor';
 export type WarningKind = 'uncited_item' | 'unsupported_number' | 'unsupported_code' | 'conflict_side' | 'out_of_scope_citation';
-/** A main-context section ID, or "summary" for "In short". */
-export type DraftSectionId = SectionId | 'summary';
+/** The sections of role instructions that the AI writes. */
+export type RoleSectionId = 'role_scope' | 'requirements' | 'responsibilities' | 'dependencies' | 'constraints' | 'tests';
+/** A main-context section ID, "summary" for "In short", or a role-instructions section ID. */
+export type DraftSectionId = SectionId | RoleSectionId | 'summary';
 
 /** Computed on every read: whether recorded inputs still match approved context. */
 export interface Freshness {
@@ -745,8 +761,9 @@ export interface DraftView extends DraftSummary {
   /** Set when the draft is compared with an active version that isn't itself. */
   comparison: { against: string; sourceChanges: string[]; removedSections: { id: SectionId; title: string }[] } | null;
   answer: {
+    /** "In short"; empty for role instructions. */
     summary: DraftParagraph[];
-    sections: { id: SectionId; title: string; paragraphs: DraftParagraph[] }[];
+    sections: { id: DraftSectionId; title: string; paragraphs: DraftParagraph[] }[];
   };
   warnings: DraftWarning[];
   /** What the rules engine found when the draft was generated. */
@@ -779,8 +796,70 @@ export interface DraftView extends DraftSummary {
   revisions: DraftRevision[];
   identity: 'simulated';
   identityNote: string;
+  /** Role instructions: the main context and sections they were built from. */
+  roleInputs?: {
+    mainContext: { draft: string; contentHash: string; sourceFingerprint: string; promptVersion: string };
+    mainContextSections: { id: DraftSectionId; title: string; hash: string }[];
+    roleFingerprint: string;
+    readingFingerprint?: string;
+    dependencyFingerprint: string;
+  };
+  /** Role instructions: the active main context's own freshness. */
+  mainContextFreshness?: Freshness;
   /** Role instructions: what they are and who approves them. */
   roleNote?: string;
+}
+
+// Role instructions (docs/05-one-draft-teams-role-scope.md, sections 4 and 5)
+
+/** What people see for one role's instructions. */
+export type RoleStatus = 'none' | 'no_context' | 'new_main_context' | 'waiting_for_approval' | 'approved_current' | 'approved_outdated';
+
+/** One role on the Role instructions page. */
+export interface RoleInstructionsRow {
+  role: string;
+  name: string;
+  custom: boolean;
+  /** Empty for a custom role saved before teams existed. */
+  team: Team | '';
+  status: RoleStatus;
+  hasContext: boolean;
+  /** The role's draft for the active main context, at revision. */
+  draft?: string;
+  revision?: number;
+  /** The newest approved instructions, and the main context they were built from. */
+  approved?: string;
+  builtFrom?: string;
+  /** Who approves the role's instructions: its team's supervisor. */
+  approver?: string;
+  canApprove: boolean;
+  /** Shown with Generate when the active main context has no draft for the role. */
+  notice?: string;
+  generate: GenerateStatus;
+  /** What the export is, or why the role gets the rules-engine view. */
+  note: string;
+  contextItems: number;
+  /** Items the role reads from other roles, sent as summaries. */
+  reading: number;
+  dependencies: number;
+  /** The export's file name. */
+  file: string;
+}
+
+export interface RoleInstructionsView {
+  productId: string;
+  /** The active main context; null while none is approved. */
+  mainContext: { draft: string; approvedAt: string; freshness: Freshness } | null;
+  ai: AIStatus;
+  /** A run is running for the product. */
+  running: boolean;
+  /** The latest role-instructions run of a role you are shown, unless it is done. */
+  run?: AIRun;
+  /** Only the roles you are shown. */
+  roles: RoleInstructionsRow[];
+  identity: 'simulated';
+  /** Says that the list isn't access control without sign-in. */
+  visibility: string;
 }
 
 export interface ActivityEvent {
@@ -794,6 +873,8 @@ export interface ActivityEvent {
   feature?: FeatureRef;
   /** The AI-written draft the event is about, e.g. MCD-004. */
   draftId?: string;
+  /** The role whose instructions the event is about. */
+  role?: string;
   summary: string;
 }
 
@@ -942,6 +1023,8 @@ export interface FeatureSummary {
   conflicts: number;
   platforms: Platform[];
   contributors: ActorRef[];
+  /** canMerge: may confirm the merge now; mergesNow: that confirmation is the last one needed. */
+  permissions: { canContribute: boolean; canMerge: boolean; mergesNow: boolean; canClose: boolean; canChangeKind: boolean };
 }
 
 /** One item a feature changes, compared with main. */
@@ -971,8 +1054,6 @@ export interface FeatureDetail extends FeatureSummary {
   context?: MainContext;
   mergeBlockers: string[];
   activity: ActivityEvent[];
-  /** canMerge: may confirm the merge now; mergesNow: that confirmation is the last one needed. */
-  permissions: { canContribute: boolean; canMerge: boolean; mergesNow: boolean; canClose: boolean; canChangeKind: boolean };
 }
 
 export interface RelationRef {

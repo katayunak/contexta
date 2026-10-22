@@ -7,12 +7,14 @@ import { useShell } from '../../components/layout/shellContext';
 import { Button } from '../../components/ui/Button';
 import { FormError } from '../../components/ui/Field';
 import { formatDateTime, formatRelative } from '../../lib/format';
-import { identityNote, requiredApprovals } from './documentText';
+import { approvalsNeeded, identityNote } from './documentText';
 import styles from './DraftPage.module.css';
 
 interface DraftApprovalsProps {
   draft: DraftView;
   onDecided: (draft: DraftView, message: string) => void;
+  /** A fix or an update of this draft is running: its next revision clears approvals anyway. */
+  revising?: boolean;
 }
 
 /**
@@ -20,15 +22,20 @@ interface DraftApprovalsProps {
  * Approve for the acting person when they may. Approving asks for
  * confirmation, says that identities are simulated and names the revision
  * reviewed, so a draft fixed meanwhile is refused. A draft that isn't right
- * is fixed in place (the selection UI comes with M10); there is no Reject.
+ * is fixed in place; there is no Reject. The main context needs the Product
+ * Manager and the supervisor; role instructions their team's supervisor.
  */
-export function DraftApprovals({ draft: d, onDecided }: DraftApprovalsProps) {
+export function DraftApprovals({ draft: d, onDecided, revising }: DraftApprovalsProps) {
   const { product, isProductManager, isSupervisor } = useShell();
   const [step, setStep] = useState<'approve'>();
   const submit = useSubmit();
   const path = `/api/products/${product.id}/generated/${encodeURIComponent(d.id)}`;
-  // The capacity the acting person approves in, as the server decides it: the PM first.
-  const capacity = isProductManager ? 'Product Manager' : isSupervisor ? product.supervisorTitle : undefined;
+  const role = d.kind === 'role_instructions';
+  const roleName = role ? (product.roles.find((r) => r.id === d.role)?.name ?? d.role) : undefined;
+  // The capacity the acting person approves in, as the server decides it: the PM first for the main
+  // context; the team's supervisor for role instructions.
+  const capacity = role ? d.missing[0]?.asLabel : isProductManager ? 'Product Manager' : isSupervisor ? product.supervisorTitle : undefined;
+  const needed = approvalsNeeded(d.kind);
 
   const approve = async () => {
     const result = await submit.run(() => apiSend<DraftView>('POST', `${path}/approve`, { revision: d.revision }));
@@ -36,9 +43,11 @@ export function DraftApprovals({ draft: d, onDecided }: DraftApprovalsProps) {
     setStep(undefined);
     onDecided(
       result,
-      result.status === 'approved'
-        ? `${result.id} is now the active main context.`
-        : `Approved ${result.id} (${result.approvals.length} of ${requiredApprovals}). It needs one more approval.`,
+      role
+        ? `Approved ${result.id}. The ${roleName} export now uses these instructions.`
+        : result.status === 'approved'
+          ? `${result.id} is now the active main context.`
+          : `Approved ${result.id} (${result.approvals.length} of ${needed}). It needs one more approval.`,
     );
   };
 
@@ -74,6 +83,7 @@ export function DraftApprovals({ draft: d, onDecided }: DraftApprovalsProps) {
       </p>
 
       {d.status === 'ready' && !d.approvable && d.notApprovable && <p className={styles.blocked}>Can't be approved: {d.notApprovable}</p>}
+      {d.status === 'ready' && revising && <p className={styles.blocked}>{d.id} is being revised; approve its next revision.</p>}
       {d.status === 'ready' && d.approvable && !d.permissions.canApprove && d.permissions.reason && (
         <p className={styles.muted}>{d.permissions.reason}</p>
       )}
@@ -86,7 +96,9 @@ export function DraftApprovals({ draft: d, onDecided }: DraftApprovalsProps) {
           </p>
           <p className={styles.muted}>{identityNote}</p>
           <p className={styles.muted}>
-            With both approvals it becomes the active main context, exactly as shown, and can't be changed afterwards.
+            {role
+              ? `Once approved, the ${roleName} export uses these instructions exactly as shown (revision ${d.revision}); they can't be changed afterwards.`
+              : `With both approvals it becomes the active main context, exactly as shown (revision ${d.revision}), and can't be changed afterwards.`}
           </p>
           <FormError message={submit.error?.message} />
           <div className={styles.buttons}>
@@ -110,7 +122,7 @@ export function DraftApprovals({ draft: d, onDecided }: DraftApprovalsProps) {
               submit.clearError();
               setStep('approve');
             }}
-            disabled={!d.permissions.canApprove}
+            disabled={!d.permissions.canApprove || revising}
             title={d.permissions.canApprove ? undefined : d.permissions.reason}
           >
             Approve

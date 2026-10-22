@@ -124,15 +124,33 @@ function RoleGuideView({ detail: d }: { detail: RoleGuideDetail }) {
         </Card>
         <AgentInstructions detail={d} />
       </div>
-      <Card title="Your categories" description="In priority order. Any member can contribute any category; these matter most for this role.">
-        <ul className={styles.categories}>
-          {d.guides.map((g, i) => (
-            <li key={g.category}>
-              <CategoryGuideDetails guide={g} open={i === 0} />
-            </li>
-          ))}
-        </ul>
-      </Card>
+      <div className={styles.aside}>
+        <Card title="Your categories" description="In priority order. Any member can contribute any category; these matter most for this role.">
+          <ul className={styles.categories}>
+            {d.guides.map((g, i) => (
+              <li key={g.category}>
+                <CategoryGuideDetails guide={g} open={i === 0} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+        <Card
+          title="What the role reads"
+          description={`Context other roles write that the ${d.role.name}'s instructions are built from too, sent to the AI as summaries and facts without their body. Link an item to yours when the role needs it in full.`}
+        >
+          {d.reads.length === 0 ? (
+            <p className={styles.muted}>Nothing beyond its own categories and the items linked to them.</p>
+          ) : (
+            <ul className={styles.reads} aria-label={`Categories the ${d.role.name} reads`}>
+              {d.reads.map((c) => (
+                <li key={c}>
+                  <CategoryIcon category={c} size={14} /> {categoryLabel[c]}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
     </div>
   );
 }

@@ -104,12 +104,12 @@ export function ReviewDetailPage() {
           {c.feature ? (
             <p>
               Approved. {c.itemId} is now part of the context of <Link to={`/p/${product.id}/features/${c.feature.id}`}>{c.feature.name}</Link>.
-              It reaches main when {product.supervisor.name} merges the feature.
+              It reaches main when the feature is merged.
             </p>
           ) : (
             <p>
-              Approved. {c.itemId} now waits for {product.supervisor.name} to merge it into main. Nothing changes in the official context
-              until then.
+              Approved. {c.itemId} now waits for {c.merger?.name ?? "its group's supervisor"} to merge it into main. Nothing changes in the
+              official context until then.
             </p>
           )}
         </div>

@@ -82,6 +82,9 @@ type FeatureSummary struct {
 	Conflicts     int                       `json:"conflicts"`    // changed items that conflict with main
 	Platforms     []domain.Platform         `json:"platforms"`    // platforms its contributions are about
 	Contributors  []ActorRef                `json:"contributors"`
+	// Permissions are the acting person's, so the Supervisor panel can show
+	// each supervisor their own confirmation.
+	Permissions FeaturePermissions `json:"permissions"`
 }
 
 // FeatureChangeView is one item the feature changes, compared with main.
@@ -119,7 +122,6 @@ type FeatureDetail struct {
 	Context       *MainContextView      `json:"context,omitempty"` // main plus the feature, while it is open
 	MergeBlockers []string              `json:"mergeBlockers"`     // why the feature cannot be merged now
 	Activity      []ActivityView        `json:"activity"`
-	Permissions   FeaturePermissions    `json:"permissions"`
 }
 
 const featureActivityLimit = 30
@@ -369,7 +371,7 @@ func (st featureState) mergeBlockers() []string {
 
 // ListFeatures lists the product's feature branches: open ones first, most
 // recently changed first.
-func (s *Service) ListFeatures(ctx context.Context, productID string) ([]FeatureSummary, error) {
+func (s *Service) ListFeatures(ctx context.Context, actorID, productID string) ([]FeatureSummary, error) {
 	snap, err := s.load(ctx, productID)
 	if err != nil {
 		return nil, err
@@ -377,7 +379,10 @@ func (s *Service) ListFeatures(ctx context.Context, productID string) ([]Feature
 	v := views{snap}
 	out := make([]FeatureSummary, 0, len(snap.features))
 	for _, f := range snap.features {
-		out = append(out, v.featureSummary(snap.featureState(f)))
+		st := snap.featureState(f)
+		fs := v.featureSummary(st)
+		fs.Permissions = snap.featurePermissions(st, actorID)
+		out = append(out, fs)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		oi, oj := out[i].Status == domain.FeatureOpen, out[j].Status == domain.FeatureOpen
@@ -409,7 +414,6 @@ func (s *Service) GetFeature(ctx context.Context, actorID, productID, featureID 
 
 func (s *Service) featureDetail(snap snapshot, f domain.Feature, actorID string, events []domain.ActivityEvent) FeatureDetail {
 	v := views{snap}
-	p := snap.product
 	st := snap.featureState(f)
 	d := FeatureDetail{
 		FeatureSummary: v.featureSummary(st),
@@ -463,17 +467,27 @@ func (s *Service) featureDetail(snap snapshot, f domain.Feature, actorID string,
 			d.Activity = append(d.Activity, v.activity(events[i]))
 		}
 	}
+	d.Permissions = snap.featurePermissions(st, actorID)
+	return d
+}
+
+// featurePermissions says what the acting person may do with a feature:
+// confirm its merge (the last confirmation merges it), close it, change its
+// kind or contribute to it.
+func (snap snapshot) featurePermissions(st featureState, actorID string) FeaturePermissions {
+	p := snap.product
+	f := st.feature
+	open := f.Status == domain.FeatureOpen
 	closer := f.Closer(p).Holder(p)
 	_, confirmErr := f.CheckConfirm(p, actorID, st.changesProduct, st.changesOther)
-	canMerge := open && confirmErr == nil && len(d.MergeBlockers) == 0
-	d.Permissions = FeaturePermissions{
+	canMerge := open && confirmErr == nil && len(st.mergeBlockers()) == 0
+	return FeaturePermissions{
 		CanContribute: open && p.IsMember(actorID),
 		CanMerge:      canMerge,
 		MergesNow:     canMerge && len(f.Missing(p, st.required())) == 1,
 		CanClose:      open && ((actorID != "" && actorID == closer) || (actorID == f.CreatedBy && len(st.all) == 0)),
 		CanChangeKind: open && p.IsLead(actorID) && (f.Kind == domain.FeatureTechnical || st.productContributions() == 0),
 	}
-	return d
 }
 
 // CreateFeature starts a feature branch from main, as a product feature or

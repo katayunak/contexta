@@ -57,12 +57,11 @@ describe('main context (rules-engine view)', () => {
     expect(panel).not.toHaveTextContent(/regenerat/i);
   });
 
-  it('exports the main context, a role view and the manifest as the acting person', async () => {
+  it('exports the main context and the manifest as the acting person, and points to the role exports', async () => {
     const api = mockApi({
       ...baseRoutes(),
       'GET /api/products/bill/overview': overview(),
       'GET /api/products/bill/exports/main-context.md': () => ({ text: '---\ncontexta: main-context\n---\n\n# Bill: main context\n' }),
-      'GET /api/products/bill/exports/roles/qa-engineer.md': () => ({ text: '---\ncontexta: role-instructions\n---\n' }),
       'GET /api/products/bill/exports/manifest.json': () => ({ text: '{"contexta":"manifest"}' }),
     });
     const saved = vi.mocked(saveTextFile);
@@ -77,10 +76,9 @@ describe('main context (rules-engine view)', () => {
     );
     expect(api.callsTo('GET', '/api/products/bill/exports/main-context.md')[0]!.actor).toBe('amara-nwosu');
 
-    // The acting person's own role is preselected.
-    expect(within(exportsRegion).getByRole('combobox', { name: 'Role view' })).toHaveValue('qa-engineer');
-    await user.click(within(exportsRegion).getByRole('button', { name: 'Download role view (.md)' }));
-    await waitFor(() => expect(saved).toHaveBeenLastCalledWith('bill-qa-engineer-instructions.md', '---\ncontexta: role-instructions\n---\n', 'text/markdown'));
+    // Each role's export is on the Role instructions page, which lists only the roles the person is shown.
+    expect(within(exportsRegion).queryByRole('combobox')).not.toBeInTheDocument();
+    expect(within(exportsRegion).getByRole('link', { name: 'Role instructions and their exports' })).toHaveAttribute('href', '/p/bill/instructions');
 
     await user.click(within(exportsRegion).getByRole('button', { name: 'Download manifest (.json)' }));
     await waitFor(() => expect(saved).toHaveBeenLastCalledWith('bill-contexta-manifest.json', '{"contexta":"manifest"}', 'application/json'));

@@ -17,6 +17,7 @@ describe('product navigation', () => {
       [/Context Explorer/, '/p/bill/explorer'],
       [/My work/, '/p/bill/contribute'],
       [/Context guide/, '/p/bill/guide'],
+      [/Role instructions/, '/p/bill/instructions'],
       [/Feature branches/, '/p/bill/features'],
       [/Review Queue/, '/p/bill/reviews'],
       [/Changes & Impact/, '/p/bill/impact'],
@@ -26,15 +27,17 @@ describe('product navigation', () => {
       expect(within(nav).getByRole('link', { name })).toHaveAttribute('href', href);
     }
     expect(screen.getByRole('link', { name: /All products/ })).toHaveAttribute('href', '/products');
-    // Maya is the Product Manager, not the supervisor.
-    expect(within(nav).queryByRole('link', { name: /Supervisor panel/ })).not.toBeInTheDocument();
+    // Maya is the Product Manager: she merges product context.
+    expect(within(nav).getByRole('link', { name: /Supervisor panel/ })).toHaveAttribute('href', '/p/bill/supervisor');
   });
 
-  it('shows the Supervisor panel only to the supervisor', async () => {
+  it('shows the Supervisor panel to the Product Manager and the Engineering Manager only', async () => {
     mockApi(baseRoutes());
-    renderApp('/p/bill/team', 'marcus-lee');
+    const { user } = renderApp('/p/bill/team', 'marcus-lee');
     const nav = await screen.findByRole('navigation', { name: 'Bill sections' });
     expect(within(nav).getByRole('link', { name: /Supervisor panel/ })).toHaveAttribute('href', '/p/bill/supervisor');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Acting as' }), 'daniel-okafor');
+    await waitFor(() => expect(within(nav).queryByRole('link', { name: /Supervisor panel/ })).not.toBeInTheDocument());
   });
 
   it('keeps the current section when switching product', async () => {

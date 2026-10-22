@@ -15,6 +15,8 @@ import { ContextGraphPage } from './features/graph/ContextGraphPage';
 import { GuidePage } from './features/guide/GuidePage';
 import { ItemDetailPage } from './features/explorer/ItemDetailPage';
 import { ImpactPage } from './features/impact/ImpactPage';
+import { RoleInstructionsPage } from './features/instructions/RoleInstructionsPage';
+import { RolePage } from './features/instructions/RolePage';
 import { OverviewPage } from './features/overview/OverviewPage';
 import { ReviewDetailPage } from './features/reviews/ReviewDetailPage';
 import { ReviewQueuePage } from './features/reviews/ReviewQueuePage';
@@ -43,6 +45,8 @@ export function AppRoutes() {
         <Route path="contribute/:contributionId" element={<ContributionEditorPage />} />
         <Route path="guide" element={<GuidePage />} />
         <Route path="generated/:draftId" element={<DraftPage />} />
+        <Route path="instructions" element={<RoleInstructionsPage />} />
+        <Route path="instructions/:roleId" element={<RolePage />} />
         <Route path="reviews" element={<ReviewQueuePage />} />
         <Route path="reviews/:contributionId" element={<ReviewDetailPage />} />
         <Route path="supervisor" element={<SupervisorPage />} />

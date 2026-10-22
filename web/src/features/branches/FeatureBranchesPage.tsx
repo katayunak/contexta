@@ -16,7 +16,7 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { formatDate, formatRelative } from '../../lib/format';
 import { featureStatusLabel, plural } from '../../lib/labels';
-import { featureProgress } from './featureText';
+import { confirmationsText, featureKindLabel, featureProgress } from './featureText';
 import styles from './FeatureBranches.module.css';
 
 /** Route: /p/:productId/features. */
@@ -32,7 +32,7 @@ export function FeatureBranchesPage() {
       <PageHeader
         eyebrow={product.name}
         title="Feature branches"
-        description={`A feature branch is a separate line of ${product.name} context for a feature being built, started from main. Everyone can add context to it; approved contributions become part of the feature at once, so backend, frontend and mobile stay in sync. The ${product.supervisorTitle} merges it into main. It is not a Git branch.`}
+        description={`A feature branch is a separate line of ${product.name} context for a feature being built, started from main. Everyone can add context to it; approved contributions become part of the feature at once, so backend, frontend and mobile stay in sync. A product feature is merged into main once the Product Manager and the ${product.supervisorTitle} have confirmed the context they supervise; a technical feature never changes product context and the ${product.supervisorTitle} merges it. It is not a Git branch.`}
       />
       {membership && <NewFeatureForm />}
       {loading ? (
@@ -55,8 +55,9 @@ export function FeatureBranchesPage() {
                       </Link>
                       {f.description && <p className={styles.description}>{f.description}</p>}
                       <p className={styles.meta}>
-                        {featureProgress(f)} · started by {f.createdBy.name} · updated {formatRelative(f.updatedAt)}
+                        {featureKindLabel[f.kind]} · {featureProgress(f)} · started by {f.createdBy.name} · updated {formatRelative(f.updatedAt)}
                       </p>
+                      {f.confirmations.length > 0 && <p className={styles.meta}>Merge: {confirmationsText(f)}</p>}
                     </div>
                     <div className={styles.rowSide}>
                       <PlatformBadges platforms={f.platforms} />
@@ -78,8 +79,8 @@ export function FeatureBranchesPage() {
                       </Link>
                       <p className={styles.meta}>
                         {f.status === 'merged'
-                          ? `Merged by ${f.mergedBy?.name ?? 'the supervisor'}${f.mergedAt ? ` on ${formatDate(f.mergedAt)}` : ''} · ${plural(f.changedItems, 'item', 'items')}`
-                          : `Closed by ${f.closedBy?.name ?? 'the supervisor'}${f.closedAt ? ` on ${formatDate(f.closedAt)}` : ''}`}
+                          ? `Merged by ${f.mergedBy?.name ?? 'its supervisors'}${f.mergedAt ? ` on ${formatDate(f.mergedAt)}` : ''} · ${plural(f.changedItems, 'item', 'items')}`
+                          : `Closed by ${f.closedBy?.name ?? 'a lead'}${f.closedAt ? ` on ${formatDate(f.closedAt)}` : ''}`}
                       </p>
                     </div>
                     <Badge tone={f.status === 'merged' ? 'ok' : 'neutral'}>{featureStatusLabel[f.status]}</Badge>

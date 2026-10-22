@@ -7,6 +7,9 @@ import type {
   Freshness,
   MissingApprover,
   OpenDraft,
+  RevisionKind,
+  RoleInstructionsRow,
+  RoleStatus,
   SectionChange,
   WarningKind,
 } from '../../api/types';
@@ -73,6 +76,52 @@ export const warningKindLabel: Record<WarningKind, string> = {
 
 /** Approvals a document needs: the main context's are the Product Manager's and the supervisor's. */
 export const requiredApprovals = 2;
+
+/** Approvals a draft needs: two for the main context, one (the team's supervisor) for role instructions. */
+export function approvalsNeeded(kind: DraftKind): number {
+  return kind === 'main_context' ? requiredApprovals : 1;
+}
+
+/** One role's instructions as people see them (section 4 of docs/05-one-draft-teams-role-scope.md). */
+export const roleStatusText: Record<RoleStatus, string> = {
+  none: 'None',
+  no_context: 'No approved context',
+  new_main_context: 'New main context: Generate',
+  waiting_for_approval: 'Waiting for approval',
+  approved_current: 'Approved · current',
+  approved_outdated: 'Approved · outdated',
+};
+
+export const roleStatusTone: Record<RoleStatus, Tone> = {
+  none: 'neutral',
+  no_context: 'neutral',
+  new_main_context: 'info',
+  waiting_for_approval: 'info',
+  approved_current: 'ok',
+  approved_outdated: 'warn',
+};
+
+/** The detail after a role's label: who approves the waiting draft, or what the export is. */
+export function roleStatusDetail(r: RoleInstructionsRow): string {
+  switch (r.status) {
+    case 'none':
+      return '(rules-engine view)';
+    case 'waiting_for_approval':
+      return `by the ${r.approver ?? "role's team supervisor"}, ${r.draft} revision ${r.revision}`;
+    case 'approved_current':
+      return `${r.draft}${r.revision && r.revision > 1 ? ` revision ${r.revision}` : ''}`;
+    case 'approved_outdated':
+      return `${r.approved}, built from ${r.builtFrom}`;
+    default:
+      return '';
+  }
+}
+
+export const revisionKindLabel: Record<RevisionKind, string> = {
+  generated: 'Generated',
+  fix: 'Fixed',
+  update: 'Updated',
+};
 
 /** The document's label: "Active · current", "Active · outdated" or "None". */
 export function documentLabel(active: ActiveVersion | null | undefined): { text: string; tone: Tone } {
